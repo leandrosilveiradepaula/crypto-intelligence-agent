@@ -12,6 +12,7 @@ from crypto_intelligence_agent.bybit_public_j1_transport import BoundedBybitPubl
 from crypto_intelligence_agent.j3_derivatives_history_d536 import collect_derivatives,trade_coverage
 from crypto_intelligence_agent.j3_history_campaign_d546 import GETS_PER_BATCH,REQUEST_SPACING_SECONDS
 from crypto_intelligence_agent.j3_long_history_d528 import load_plan
+from crypto_intelligence_agent.j3_acquisition_permit_d551 import permit_for_campaign,permit_evidence
 from crypto_intelligence_agent.j3_mark_campaign_d547 import run_mark_campaign,replay_readiness
 from crypto_intelligence_agent.j4_private_paper_ws_operator_d425 import _private_directory
 from crypto_intelligence_agent.market_data import MarketDataError,DataValidationError
@@ -48,11 +49,20 @@ def main(argv=None):
             plan=load_plan(home)
             if plan.source_mode!="public_rest_observed_unverified":
                 raise DataValidationError("D547 real retrospective plan required")
+            permit=(permit_for_campaign(home,plan,dataset="mark-5m",days=365,
+                        now_ms=time.time_ns()//1_000_000) if network else None)
+            if permit is not None:
+                emit({"kind":"d551_acquisition_permit","dataset":"mark-5m",
+                      "plan_sha256":plan.digest,**permit_evidence(permit)})
             def derivatives(kind,client=None):
                 if load_plan(home).digest!=plan.digest:
                     raise DataValidationError("D547 plan changed")
+                if client is not None and permit_for_campaign(home,plan,dataset=kind,days=365,
+                        now_ms=time.time_ns()//1_000_000)!=permit:
+                    raise DataValidationError("D551 acquisition permit changed during campaign")
                 return collect_derivatives(home=home,plan=plan,days=365,kind=kind,
-                    client=client,wall_ms=lambda:time.time_ns()//1_000_000,budget=GETS_PER_BATCH)
+                    client=client,wall_ms=lambda:time.time_ns()//1_000_000,budget=GETS_PER_BATCH,
+                    acquisition_permit=permit if client is not None else None)
             trade=trade_coverage(home,plan,365,"5m")
             mark=derivatives("mark-5m")
             if network:
