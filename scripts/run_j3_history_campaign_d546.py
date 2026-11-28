@@ -11,6 +11,7 @@ import time
 from crypto_intelligence_agent.bybit_public_j1_transport import BoundedBybitPublicClient,J1BybitCaptureError
 from crypto_intelligence_agent.j3_exact_history_d543 import collect_exact_batch
 from crypto_intelligence_agent.j3_long_history_d528 import load_plan
+from crypto_intelligence_agent.j3_acquisition_permit_d551 import permit_for_campaign,permit_evidence
 from crypto_intelligence_agent.j3_derivatives_history_d536 import trade_coverage
 from crypto_intelligence_agent.j3_history_campaign_d546 import run_campaign,GETS_PER_BATCH,REQUEST_SPACING_SECONDS
 from crypto_intelligence_agent.j4_private_paper_ws_operator_d425 import _private_directory
@@ -47,16 +48,25 @@ def main(argv=None):
             plan=load_plan(home)
             if plan.source_mode!="public_rest_observed_unverified":
                 raise DataValidationError("D546 public retrospective plan required")
+            permit=permit_for_campaign(home,plan,dataset="trade-5m",days=a.days,
+                                       now_ms=time.time_ns()//1_000_000)
+            if permit is not None:
+                emit({"kind":"d551_acquisition_permit","dataset":"trade-5m",
+                      "plan_sha256":plan.digest,**permit_evidence(permit)})
             before=trade_coverage(home,plan,a.days,"5m")
             def collect():
                 nonlocal client
                 if load_plan(home).digest!=plan.digest:
                     raise DataValidationError("D546 history plan changed")
+                if permit_for_campaign(home,plan,dataset="trade-5m",days=a.days,
+                        now_ms=time.time_ns()//1_000_000)!=permit:
+                    raise DataValidationError("D551 acquisition permit changed during campaign")
                 client=BoundedBybitPublicClient(allow_long_history_research=True,
                                     min_interval_seconds=REQUEST_SPACING_SECONDS)
                 return collect_exact_batch(home=home,plan=plan,days=a.days,interval="5m",
                             client=client,wall_ms=lambda:time.time_ns()//1_000_000,
-                            max_gets=GETS_PER_BATCH,oldest_first=False)
+                            max_gets=GETS_PER_BATCH,oldest_first=False,
+                            acquisition_permit=permit)
             out=run_campaign(days=a.days,plan_sha256=plan.digest,cutoff_ms=plan.cutoff_ms,
                             baseline=before["saved_candles"],expected=before["expected_candles"],
                             collect=collect,emit=emit,clock=time.monotonic,sleep=time.sleep)
