@@ -163,10 +163,18 @@ class ProviderGap(DataGapError):
 
 
 class HistorySource:
-    def __init__(self, plan, client, wall_ms, started, max_gets, home):
+    def __init__(self, plan, client, wall_ms, started, max_gets, home, *, acquisition_permit=None):
         self.plan, self.client, self.wall_ms = plan, client, wall_ms
         self.started, self.max_gets, self.home = started, max_gets, home
         self.initial_requests = client.requests_attempted
+        self.acquisition_permit = acquisition_permit
+        self.acquisition_deadline = plan.observed_at_ms + MAX_PLAN_AGE_MS
+        if acquisition_permit is not None:
+            from .j3_acquisition_permit_d551 import acquisition_deadline
+            self.acquisition_deadline = acquisition_deadline(
+                plan, acquisition_permit, dataset="trade-5m", days=365,
+                now_ms=started, max_gets=max_gets,
+                min_interval_seconds=client.min_interval_seconds)
 
     @property
     def gets(self):
@@ -186,15 +194,26 @@ class HistorySource:
         duration = interval_duration_ms(interval)
         if not 1 <= (end-start_time_ms)//duration <= min(PAGE,limit):
             raise DataValidationError("D528 page exceeds budget")
+        if self.acquisition_permit is not None:
+            # Scope the extension to the original annual five-minute window.
+            # This is not a refresh or confirmation of current trading metadata.
+            if (interval != "5m" or start_time_ms < max(self.plan.cutoff_ms-365*DAY,
+                    dict(self.plan.members)[symbol])
+                    or not self.acquisition_permit.created_ms <= self.wall_ms() < self.acquisition_deadline):
+                raise DataValidationError("D551 retrospective trade page outside permit")
         _, payload = self.client.get(research_history_kline_url(symbol, interval, start_time_ms, end))
         received = self.wall_ms()
+        if self.acquisition_permit is not None and received >= self.acquisition_deadline:
+            raise DataValidationError("D551 acquisition permit expired during trade request")
         if not self.started <= received < self.started+MAX_BATCH_MS+60_000:
             raise DataValidationError("D528 invalid retrieval clock")
         try:
             page = stage_bybit_linear_kline(payload, symbol=symbol, quote_currency="USDT",
                 contract_type="LinearPerpetual", contract_status="Trading",
                 contract_observed_at_ms=self.plan.observed_at_ms, observed_at_ms=received,
-                max_contract_age_ms=MAX_PLAN_AGE_MS, interval=interval,
+                max_contract_age_ms=(self.acquisition_deadline-self.plan.observed_at_ms
+                                     if self.acquisition_permit is not None else MAX_PLAN_AGE_MS),
+                interval=interval,
                 start_open_ms=start_time_ms, end_open_ms=end)
         except DataGapError as exc:
             # Not a local checkpoint failure; no synthetic candles and no retry
