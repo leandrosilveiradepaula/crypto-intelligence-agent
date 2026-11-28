@@ -12,9 +12,11 @@ class InstallerTests(unittest.TestCase):
     @unittest.skipUnless(os.name=="posix" and shutil.which("bash"),
                          "POSIX Bash required for Linux VPS installer")
     def test_shell_syntax(self):
-        p=ROOT/"deploy/vps/research/upgrade_j3_executor_d546_once.sh"
-        subprocess.run(["bash","-n"],input=p.read_text(encoding="utf-8"),
-                       text=True,check=True)
+        for version in ("d546","d551"):
+            with self.subTest(version=version):
+                p=ROOT/f"deploy/vps/research/upgrade_j3_executor_{version}_once.sh"
+                subprocess.run(["bash","-n"],input=p.read_text(encoding="utf-8"),
+                               text=True,check=True)
 
 
 if __name__=="__main__":
