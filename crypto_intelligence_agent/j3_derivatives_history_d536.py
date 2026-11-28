@@ -25,6 +25,9 @@ from .j3_long_history_d528 import (
     decode_plan, windows, read_window,
 )
 from .j4_automatic_entry_materializer_d448 import _read_owner_bytes
+from .j3_acquisition_permit_d551 import (
+    acquisition_deadline, decode_permit, permit_evidence,
+)
 from .market_data import DataValidationError, interval_duration_ms
 from .synthetic_intrabar_barriers import ResearchDirection
 
@@ -127,7 +130,10 @@ def _atomic_page(home,name,raw):
             os.unlink(tmp)
 
 
-def _page(home,plan,kind,symbol,start,end,*,client,wall_ms,budget,started):
+_EXTENDED_PAGE_SCHEMA = "d551-derivatives-history-page-v2"
+
+
+def _page(home,plan,kind,symbol,start,end,*,client,wall_ms,budget,started,acquisition_permit=None):
     name=_page_name(plan,kind,symbol,start,end)
     identity=[plan.digest,kind,symbol,start,end,plan.source_mode]
     target=home/name
@@ -135,14 +141,28 @@ def _page(home,plan,kind,symbol,start,end,*,client,wall_ms,budget,started):
         raw=_read_owner_bytes(home,name,MAX_PAGE_BYTES)
         env=decode_public_market_json_exact(raw,max_bytes=MAX_PAGE_BYTES)
         body=env.get("payload")
-        if (set(env)!={"schema","payload","sha256"} or env["schema"]!=SCHEMA
+        extended=env.get("schema")==_EXTENDED_PAGE_SCHEMA
+        fields={"identity","received_ms","raw_sha256","rows"}
+        if extended:
+            fields.add("acquisition_permit")
+        if (set(env)!={"schema","payload","sha256"} or env["schema"] not in (SCHEMA,_EXTENDED_PAGE_SCHEMA)
                 or type(body) is not dict or env["sha256"]!=sha256(canonical(body)).hexdigest()
-                or raw!=canonical(env) or set(body)!={"identity","received_ms","raw_sha256","rows"}
+                or raw!=canonical(env) or set(body)!=fields
                 or body["identity"]!=identity or type(body["received_ms"]) is not int
-                or not plan.observed_at_ms<=body["received_ms"]<plan.observed_at_ms+MAX_PLAN_AGE_MS
                 or type(body["raw_sha256"]) is not str or _SHA.fullmatch(body["raw_sha256"]) is None
                 or type(body["rows"]) is not list):
             raise DataValidationError("D536 saved page identity/integrity")
+        if extended:
+            # A late historical mark page carries its own immutable permit evidence.
+            # Reading it never requires a currently active acquisition permit.
+            p=decode_permit(canonical(body["acquisition_permit"]),plan)
+            if (kind!="mark-5m" or start<plan.cutoff_ms-390*DAY or end>plan.cutoff_ms
+                    or not plan.observed_at_ms+MAX_PLAN_AGE_MS<=body["received_ms"]):
+                raise DataValidationError("D551 extended mark page outside annual scope")
+            acquisition_deadline(plan,p,dataset=kind,days=365,now_ms=body["received_ms"],
+                                 max_gets=50,min_interval_seconds=10)
+        elif not plan.observed_at_ms<=body["received_ms"]<plan.observed_at_ms+MAX_PLAN_AGE_MS:
+            raise DataValidationError("D536 saved page outside original acquisition window")
         # Revalidate stored records using the same source contract.
         try:
             rows=body["rows"]
@@ -159,17 +179,27 @@ def _page(home,plan,kind,symbol,start,end,*,client,wall_ms,budget,started):
     if (client is None or client.requests_attempted>=budget
             or wall_ms()>=started+MAX_BATCH_MS or shutil.disk_usage(home).free<MIN_FREE_BYTES):
         return None
+    deadline=plan.observed_at_ms+MAX_PLAN_AGE_MS
+    if acquisition_permit is not None:
+        if kind!="mark-5m" or start<plan.cutoff_ms-390*DAY or end>plan.cutoff_ms:
+            raise DataValidationError("D551 mark request outside annual scope")
+        deadline=acquisition_deadline(plan,acquisition_permit,dataset=kind,days=365,
+            now_ms=wall_ms(),max_gets=budget,min_interval_seconds=client.min_interval_seconds)
     url=(research_funding_url(symbol,start,end) if kind=="funding"
          else research_mark_url(symbol,kind[5:],start,end))
     raw,payload=client.get(url)
     received=wall_ms()
-    if not started<=received<min(started+MAX_BATCH_MS+60_000,
-                                  plan.observed_at_ms+MAX_PLAN_AGE_MS):
+    if not started<=received<min(started+MAX_BATCH_MS+60_000,deadline):
         raise DataValidationError("D536 retrieval outside batch")
     rows=normalize_page(payload,kind,symbol,start,end)
     body={"identity":identity,"received_ms":received,
           "raw_sha256":sha256(raw).hexdigest(),"rows":rows}
-    env={"schema":SCHEMA,"payload":body,"sha256":sha256(canonical(body)).hexdigest()}
+    schema=SCHEMA
+    if received>=plan.observed_at_ms+MAX_PLAN_AGE_MS:
+        # Only a permitted mark-5m acquisition can reach this branch.
+        schema=_EXTENDED_PAGE_SCHEMA
+        body["acquisition_permit"]=acquisition_permit.envelope()
+    env={"schema":schema,"payload":body,"sha256":sha256(canonical(body)).hexdigest()}
     _atomic_page(home,name,canonical(env))
     return rows
 
@@ -194,7 +224,8 @@ def jobs(plan,days,kind):
             yield symbol,a,min(a+step,end)
 
 
-def collect_derivatives(*,home,plan,days,kind,client=None,wall_ms,budget=MAX_GETS):
+def collect_derivatives(*,home,plan,days,kind,client=None,wall_ms,budget=MAX_GETS,
+                        acquisition_permit=None):
     """Network only on explicit bounded client; otherwise read existing pages."""
     plan=decode_plan(plan.encode())
     started=wall_ms()
@@ -202,14 +233,21 @@ def collect_derivatives(*,home,plan,days,kind,client=None,wall_ms,budget=MAX_GET
             or (client is not None and
                 (type(client) is not BoundedBybitPublicClient
                  or not client.allow_derivatives_history_research or client.requests_attempted!=0
-                 or not plan.observed_at_ms<=started<plan.observed_at_ms+MAX_PLAN_AGE_MS
+                 or not plan.observed_at_ms<=started
                  or (client.transport is None)!=(plan.source_mode=="public_rest_observed_unverified")))):
         raise DataValidationError("D536 invalid collection scope")
+    if acquisition_permit is not None and client is None:
+        raise DataValidationError("D551 permit is for acquisition, not coverage")
+    if client is not None:
+        deadline=acquisition_deadline(plan,acquisition_permit,dataset=kind,days=days,
+            now_ms=started,max_gets=budget,min_interval_seconds=client.min_interval_seconds)
+        if started>=deadline:
+            raise DataValidationError("D536 historical plan acquisition expired")
     counts={"planned_windows":0,"query_complete_windows":0,"missing_windows":0,
             "mark_gap_windows":0,"funding_saturated_pages":0,"saved_rows":0,"expected_mark_rows":0}
     def visit(symbol,start,end):
         rows=_page(home,plan,kind,symbol,start,end,client=client,
-                   wall_ms=wall_ms,budget=budget,started=started)
+                   wall_ms=wall_ms,budget=budget,started=started,acquisition_permit=acquisition_permit)
         if rows is None:
             counts["missing_windows"]+=1
             return False
@@ -239,7 +277,8 @@ def collect_derivatives(*,home,plan,days,kind,client=None,wall_ms,budget=MAX_GET
             counts["planned_windows"]==counts["query_complete_windows"] else "query_coverage_partial",
             **counts,"public_gets":0 if client is None else client.requests_attempted,
             "funding_calendar_verified":False,"historical_risk_tiers_verified":False,
-            "liquidation_verified":False,"orders_sent":False,"j1_touched":False}
+            "liquidation_verified":False,"orders_sent":False,"j1_touched":False,
+            **permit_evidence(acquisition_permit)}
 
 
 def read_derivatives_window(home,plan,kind,symbol,start,end):
