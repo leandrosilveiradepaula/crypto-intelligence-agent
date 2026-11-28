@@ -14,10 +14,11 @@ import sqlite3
 from .backfill import _validate_exact_page
 from .bybit_public_j1_transport import BoundedBybitPublicClient
 from .j3_long_history_d528 import (
-    DAY, MAX_PLAN_AGE_MS, MAX_BATCH_MS, MIN_FREE_BYTES, PAGE, EXCHANGE, MARKET,
+    DAY, MAX_BATCH_MS, MIN_FREE_BYTES, PAGE, EXCHANGE, MARKET,
     QUALITY, HistorySource, BatchLimit, ProviderGap, decode_plan, windows,
     shard_path, _store,
 )
+from .j3_acquisition_permit_d551 import acquisition_deadline, permit_evidence
 from .market_data import DataValidationError, interval_duration_ms
 from .storage import _candle_values
 
@@ -69,20 +70,26 @@ def _commit_missing_page(store,rows,*,symbol,interval,start,end):
 
 
 def collect_exact_batch(*,home,plan,days,interval,client,wall_ms,
-                        max_gets=MAX_EXACT_GETS,oldest_first=False):
+                        max_gets=MAX_EXACT_GETS,oldest_first=False,acquisition_permit=None):
     plan=decode_plan(plan.encode())
     started=wall_ms()
     if (type(oldest_first) is not bool or type(max_gets) is not int
             or not 1<=max_gets<=MAX_EXACT_GETS
-            or not plan.observed_at_ms<=started<plan.observed_at_ms+MAX_PLAN_AGE_MS
+            or not plan.observed_at_ms<=started
             or type(client) is not BoundedBybitPublicClient or not client.allow_long_history_research
             or client.requests_attempted!=0
             or (client.transport is None)!=(plan.source_mode=="public_rest_observed_unverified")):
         raise DataValidationError("D543 invalid batch scope")
+    deadline=acquisition_deadline(plan,acquisition_permit,dataset="trade-"+interval,
+                                  days=days,now_ms=started,max_gets=max_gets,
+                                  min_interval_seconds=client.min_interval_seconds)
+    if started>=deadline:
+        raise DataValidationError("D543 historical plan acquisition expired")
     jobs=exact_windows(plan,days,interval)
     if oldest_first:
         jobs=tuple(sorted(jobs,key=lambda x:(x[0],x[2])))
-    source=HistorySource(plan,client,wall_ms,started,max_gets,home)
+    source=HistorySource(plan,client,wall_ms,started,max_gets,home,
+                         acquisition_permit=acquisition_permit)
     dt=interval_duration_ms(interval)
     stats={s:{"expected":0,"saved":0,"complete_shards":0,"gap_shards":0}
            for s,_ in plan.members}
@@ -151,4 +158,5 @@ def collect_exact_batch(*,home,plan,days,interval,client,wall_ms,
             "cohort_origin":"current_D451_provisional_survivors",
             "historical_marketwide_top50_verified":False,
             "retrospective_not_contemporaneous":True,"orders_sent":False,
-            "profile_modified":False,"j1_touched":False}
+            "profile_modified":False,"j1_touched":False,
+            **permit_evidence(acquisition_permit)}
