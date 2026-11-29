@@ -1,0 +1,142 @@
+/* D552: owner-local annual report viewer. Read only, no profile changes. */
+(() => {
+  "use strict";
+  const $ = id => document.getElementById("annual-" + id);
+  const integer = new Intl.NumberFormat("pt-BR");
+  const decimal = new Intl.NumberFormat("pt-BR", {maximumFractionDigits: 4});
+  const count = n => integer.format(n);
+  const money = n => n === null ? "Indisponível" : decimal.format(Number(n)) + " USDT";
+  const range = a => !a || a.some(v => v === null) ? "Indisponível" : money(a[0]) + " a " + money(a[1]);
+  const text = (tag, value, cls) => {
+    const el = document.createElement(tag);
+    el.textContent = value;
+    if (cls) el.className = cls;
+    return el;
+  };
+  const opts = (node, items) => {
+    node.replaceChildren(...items.map(item => {
+      const el = text("option", item.label);
+      el.value = String(item.id);
+      return el;
+    }));
+    node.disabled = !items.length;
+  };
+  const horizon = h => count(h / 24) + " dias";
+  const labels = {positive: "Positivo nas duas referências", negative: "Negativo nas duas referências",
+    mixed: "Misto ou zero", unavailable: "Funding/amostra insuficiente"};
+  let model = null, sequence = 0;
+  function clear(message) {
+    model = null;
+    ["horizon", "strategy", "exit"].forEach(id => opts($(id), []));
+    $("rows").replaceChildren();
+    $("metrics").replaceChildren();
+    $("metrics").hidden = true;
+    $("status").textContent = message;
+  }
+  function metric(name, value) {
+    const el = document.createElement("div");
+    el.className = "decision-metric";
+    el.append(text("strong", count(value)), text("span", name));
+    return el;
+  }
+  function show() {
+    if (!model) return;
+    const rows = model.rows.filter(r => r.horizon_hours === Number($("horizon").value) &&
+      r.strategy === $("strategy").value && ($("exit").value === "*" || r.exit_variant === $("exit").value));
+    const names = new Map(model.exit_variants.map(v => [v.id, v.label]));
+    const items = rows.map(row => {
+      const card = document.createElement("article");
+      card.className = "position-card";
+      const title = text("strong", names.get(row.exit_variant) || row.exit_variant);
+      card.append(title, text("span", labels[row.sign], "muted"),
+        text("span", range(row.conditional_net_range_quote), "mono"),
+        text("span", "Líquido condicional agregado · não é saldo de carteira", "muted"),
+        text("span", "Trajetórias completas: " + count(row.complete_trade_paths) +
+          " de " + count(row.candidate_count) + " · sem cobertura: " + count(row.missing_trade_paths)),
+        text("span", "Meses com limite inferior positivo: " +
+          count(row.monthly_entry_cohorts.positive_lower_bound_months) + " de " +
+          count(row.monthly_entry_cohorts.entry_months_with_complete_paths), "muted"));
+      const detail = document.createElement("details");
+      detail.append(text("summary", "Ver realizado, residual, funding e risco"));
+      for (const order of ["adverse_first", "favorable_first"]) {
+        const v = row.orders[order];
+        const lines = document.createElement("div");
+        lines.style.marginTop = "10px";
+        lines.append(text("strong", order === "adverse_first" ? "Ordem adversa primeiro" : "Ordem favorável primeiro"),
+          text("p", "Realizado antes do funding: " + money(v.pre_funding_realized_after_cost_quote), "muted"),
+          text("p", "Residual marcado, após custo de saída estimado e antes do funding: " +
+            money(v.pre_funding_open_after_assumed_exit_cost_quote) +
+            " · posições ainda abertas: " + count(v.open_at_horizon), "muted"),
+          text("p", "Funding observado: " + range(v.observed_funding_cost_interval_quote) +
+            " · trajetórias casadas: " + count(v.funding_matched_paths) +
+            " · indisponíveis: " + count(v.funding_unavailable_paths), "muted"));
+        for (const bps of ["50", "100", "150"]) {
+          const s = v.stress[bps];
+          lines.append(text("p", "Manutenção hipotética " + decimal.format(Number(bps) / 100) +
+            "%: " + count(s.possible_breaches) + " possíveis violações de " + count(s.evaluated) +
+            " avaliadas · " + count(s.unavailable) + " indisponíveis", "muted"));
+        }
+        detail.append(lines);
+      }
+      card.append(detail);
+      return card;
+    });
+    $("rows").replaceChildren(...items);
+    $("status").textContent = count(rows.length) + " cenários exibidos de " +
+      count(model.scenario_count) + " · relatório anual de desenvolvimento " + model.resolution + ".";
+  }
+  function valid(d, resolution) {
+    return d && d.schema_version === "d552-annual-results-v1" &&
+      d.status === "annual_report_available" && d.resolution === resolution &&
+      d.partition === "development" && d.scenario_count === 240 &&
+      d.profile_modified === false && d.orders_sent === false &&
+      d.portfolio_simulated === false && d.winner_selected === false &&
+      d.out_of_sample_results_validated === false &&
+      d.liquidation_verified === false && d.public_gets === 0 &&
+      Array.isArray(d.rows) && d.rows.length === 240 &&
+      Array.isArray(d.strategies) && d.strategies.length === 8 &&
+      Array.isArray(d.exit_variants) && d.exit_variants.length === 6 &&
+      Array.isArray(d.horizons_hours) && d.horizons_hours.length === 5;
+  }
+  async function refresh() {
+    const seq = ++sequence, resolution = $("resolution").value;
+    clear("Lendo relatório privado existente…");
+    $("refresh").disabled = true;
+    try {
+      const response = await fetch("/api/annual-research/" + resolution, {
+        method: "GET", cache: "no-store", credentials: "same-origin"
+      });
+      const d = await response.json();
+      if (seq !== sequence) return;
+      if (!response.ok || !valid(d, resolution)) {
+        clear(d.status === "annual_report_reader_disabled" ?
+          "Leitura anual não habilitada neste laboratório." :
+          "Relatório indisponível ou incompatível. Nenhum resultado inventado.");
+        return;
+      }
+      model = d;
+      opts($("horizon"), d.horizons_hours.map(h => ({id: h, label: horizon(h)})));
+      opts($("strategy"), d.strategies);
+      opts($("exit"), [{id: "*", label: "Todas as saídas"}, ...d.exit_variants]);
+      $("metrics").replaceChildren(metric("Positivos", d.sign_counts.positive),
+        metric("Negativos", d.sign_counts.negative), metric("Mistos ou zero", d.sign_counts.mixed),
+        metric("Indisponíveis", d.sign_counts.unavailable));
+      $("metrics").hidden = false;
+      show();
+    } catch (_) {
+      if (seq === sequence) clear("Não foi possível consultar o relatório anual.");
+    } finally {
+      if (seq === sequence) $("refresh").disabled = false;
+    }
+  }
+  document.addEventListener("DOMContentLoaded", () => {
+    if (!$("refresh")) return;
+    $("refresh").addEventListener("click", refresh);
+    $("resolution").addEventListener("change", () => {
+      sequence++;
+      clear("Consulte o relatório da resolução escolhida.");
+      $("refresh").disabled = false;
+    });
+    ["horizon", "strategy", "exit"].forEach(id => $(id).addEventListener("change", show));
+  });
+})();

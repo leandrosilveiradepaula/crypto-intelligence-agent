@@ -846,6 +846,7 @@ document.addEventListener("DOMContentLoaded",()=>{
   $("custom-indicators").addEventListener("input",refreshCustom);
   $("custom-indicators").addEventListener("change",refreshCustom);
   document.querySelectorAll("input,select").forEach(node=>{
+    if (node.id.startsWith("annual-")) return;
     node.addEventListener("input",()=>{edited=true;});
     node.addEventListener("change",()=>{edited=true;});
   });

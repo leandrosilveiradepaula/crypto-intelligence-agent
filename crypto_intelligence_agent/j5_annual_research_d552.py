@@ -1,0 +1,121 @@
+"""D552: private, read-only projections of existing annual research reports.
+
+No download, replay, portfolio inference, ranking or configuration mutation.
+The HTTP client chooses only a known report resolution, never a filename.
+"""
+from __future__ import annotations
+
+from decimal import Decimal
+from hashlib import sha256
+import re
+
+from .j3_financial_evidence_d542 import summarize_financial_replay
+from .j3_frozen_validation_d549 import decode_json
+from .j3_resolution_comparison_d550 import HORIZONS, STRESS, MAX_REPORT_BYTES
+from .j4_private_paper_ws_operator_d425 import _private_directory
+from .market_data import DataValidationError
+from scripts.compare_j3_annual_resolution_d550 import read_private_report
+
+SCHEMA = "d552-annual-results-v1"
+_ANNUAL = re.compile(r"annual-[0-9]{8}T[0-9]{6}-[0-9]{1,12}\.json\Z")
+_ORDERS = ("adverse_first", "favorable_first")
+
+
+def _require(ok):
+    if not ok:
+        raise DataValidationError("D552 incompatible annual research report")
+
+
+def _label(value, fallback):
+    if value is None:
+        return fallback
+    _require(type(value) is str and 0 < len(value) <= 160
+             and not any(ord(c) < 32 or ord(c) == 127 for c in value))
+    return value
+
+
+def _select_report(directory, resolution):
+    home = _private_directory(directory)
+    if resolution == "5m":
+        return home / "annual5m-d547.json"
+    _require(resolution == "1h")
+    names = sorted(p.name for p in home.iterdir() if _ANNUAL.fullmatch(p.name))
+    _require(len(names) == 1)
+    return home / names[0]
+
+
+def project_annual_report(raw, resolution):
+    """Validate financial evidence and emit only the display contract."""
+    try:
+        report = decode_json(raw, MAX_REPORT_BYTES)
+        _require(resolution in ("1h", "5m")
+                 and report.get("resolution") == resolution
+                 and report.get("requested_days") == 365
+                 and report.get("partition") == "development"
+                 and report.get("separate_open_mark") is True
+                 and report.get("horizons_hours") == list(HORIZONS)
+                 and report.get("maintenance_stress_bps") == list(STRESS)
+                 and report.get("stop_grid_bps") == [150]
+                 and report.get("scenario_count") == 240)
+        summary = summarize_financial_replay(report)
+        rows = summary["rows"]
+        names = sorted({x["strategy"] for x in rows})
+        variants = sorted({x["exit_variant"] for x in rows})
+        _require(len(names) == 8 and len(variants) == 6
+                 and {(x["strategy"], x["exit_variant"], x["horizon_hours"])
+                      for x in rows} ==
+                 {(n, v, h) for n in names for v in variants for h in HORIZONS}
+                 and len(rows) == 240)
+        labels = {}
+        for case in report["scenarios"]:
+            for row in case["rows"]:
+                name = row["name"]
+                label = _label(row.get("label"), name)
+                _require(labels.setdefault(name, label) == label)
+        exit_labels = {}
+        for variant in variants:
+            entry = report.get("exit_variants", {}).get(variant, {})
+            exit_labels[variant] = _label(entry.get("label"), variant)
+        entries = []
+        counts = {s: 0 for s in ("positive", "negative", "mixed", "unavailable")}
+        for x in rows:
+            bounds = x["full_match_conditional_net_range_quote"]
+            sign = ("unavailable" if bounds is None else
+                    "positive" if Decimal(bounds[0]) > 0 else
+                    "negative" if Decimal(bounds[1]) < 0 else "mixed")
+            counts[sign] += 1
+            item = {k: x[k] for k in ("strategy", "exit_variant", "horizon_hours",
+                                     "candidate_count", "complete_trade_paths",
+                                     "missing_trade_paths", "monthly_entry_cohorts")}
+            item.update({"conditional_net_range_quote": bounds, "sign": sign,
+                         "orders": {}})
+            for order in _ORDERS:
+                v = x["orders"][order]
+                item["orders"][order] = {k: v[k] for k in (
+                    "funding_matched_paths", "funding_unavailable_paths",
+                    "observed_funding_cost_interval_quote",
+                    "open_at_horizon", "pre_funding_realized_after_cost_quote",
+                    "pre_funding_open_after_assumed_exit_cost_quote")}
+                item["orders"][order]["stress"] = {
+                    bps: {k: a[k] for k in ("evaluated", "possible_breaches", "unavailable")}
+                    for bps, a in v["stress"].items()}
+            entries.append(item)
+        return {"schema_version": SCHEMA, "status": "annual_report_available",
+                "resolution": resolution, "partition": "development",
+                "requested_days": 365, "scenario_count": 240,
+                "source_report_sha256": sha256(raw).hexdigest(),
+                "sign_counts": counts, "horizons_hours": list(HORIZONS),
+                "strategies": [{"id": n, "label": labels[n]} for n in names],
+                "exit_variants": [{"id": v, "label": exit_labels[v]} for v in variants],
+                "stop_bps": 150, "leverage": 50,
+                "funding_calendar_verified": False, "liquidation_verified": False,
+                "portfolio_simulated": False, "out_of_sample_results_validated": False,
+                "winner_selected": False, "profile_modified": False,
+                "orders_sent": False, "public_gets": 0, "rows": entries}
+    except (KeyError, TypeError, ValueError, ArithmeticError, AttributeError, RecursionError) as exc:
+        raise DataValidationError("D552 malformed annual report") from exc
+
+
+def read_annual_results(directory, resolution):
+    return project_annual_report(read_private_report(_select_report(directory, resolution)),
+                                 resolution)

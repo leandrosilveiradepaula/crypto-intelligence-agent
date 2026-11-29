@@ -1,0 +1,102 @@
+"""D552 browser QA: actual lab HTML/JS, synthetic reports, all network intercepted."""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import shutil
+
+from crypto_intelligence_agent.j5_annual_research_d552 import project_annual_report
+
+ROOT=Path(__file__).resolve().parents[1]/"web/app"
+ORIGIN="http://127.0.0.1:8766"
+WIDTHS=((320,720),(390,844),(768,1024),(1280,900))
+
+
+def run(out_dir):
+    from playwright.sync_api import sync_playwright, expect
+    # CI explicitly adds tests/ to PYTHONPATH. Only synthetic fixtures here.
+    from test_j3_resolution_comparison_d550 import report, raw
+    d=project_annual_report(raw(report("1h")),"1h")
+    out_dir.mkdir(parents=True,exist_ok=True)
+    assets={"/":("profile-lab.html","text/html; charset=utf-8"),
+            "/profile-lab.js":("profile-lab.js","text/javascript; charset=utf-8"),
+            "/annual-results.js":("annual-results.js","text/javascript; charset=utf-8")}
+    records=[]
+    with sync_playwright() as p:
+        executable=next((x for n in ("chromium","chromium-browser","google-chrome")
+                         if (x:=shutil.which(n))),None)
+        args=["--disable-background-networking","--disable-sync","--no-first-run"]
+        browser=p.chromium.launch(executable_path=executable,headless=True,args=args) if executable else p.chromium.launch(channel="chrome",headless=True,args=args)
+        try:
+            for width,height in WIDTHS:
+                ctx=browser.new_context(viewport={"width":width,"height":height},
+                                         color_scheme="dark",reduced_motion="reduce")
+                page=ctx.new_page()
+                errors=[]
+                calls=[]
+                forbidden=[]
+                page.on("pageerror",lambda e:errors.append(str(e)))
+                def route(r):
+                    url=r.request.url
+                    if not url.startswith(ORIGIN+"/") or r.request.method!="GET":
+                        forbidden.append((r.request.method,url))
+                        r.abort()
+                        return
+                    path=url[len(ORIGIN):]
+                    if path in assets:
+                        name,ctype=assets[path]
+                        r.fulfill(status=200,content_type=ctype,body=(ROOT/name).read_bytes())
+                    elif path=="/api/annual-research/1h":
+                        calls.append("1h")
+                        r.fulfill(status=200,json=d)
+                    else:
+                        if path=="/api/annual-research/5m":
+                            calls.append("5m")
+                        r.fulfill(status=503,json={"status":"annual_report_unavailable","orders_sent":False})
+                page.route("**/*",route)
+                page.goto(ORIGIN+"/",wait_until="load")
+                expect(page.locator("#annual-metrics")).to_be_hidden()
+                assert not calls
+                page.locator("#annual-refresh").click()
+                expect(page.locator("#annual-rows article")).to_have_count(6)
+                expect(page.locator("#annual-metrics")).to_be_visible()
+                expect(page.locator("#annual-status")).to_contain_text("6 cenários exibidos de 240")
+                page.locator("#annual-horizon").select_option("2160")
+                page.locator("#annual-strategy").select_option(d["strategies"][-1]["id"])
+                page.locator("#annual-exit").select_option(d["exit_variants"][-1]["id"])
+                expect(page.locator("#annual-rows article")).to_have_count(1)
+                page.locator("#annual-rows summary").focus()
+                page.keyboard.press("Enter")
+                expect(page.locator("#annual-rows details")).to_have_attribute("open","")
+                expect(page.locator("#annual-rows")).to_contain_text("Realizado antes do funding")
+                section=page.locator("section[aria-labelledby=annual-title]")
+                overflow=section.evaluate("""el=>Math.max(el.scrollWidth-el.clientWidth,
+                    ...Array.from(el.querySelectorAll('select,button,article')).map(
+                      n=>n.getBoundingClientRect().right-el.getBoundingClientRect().right))""")
+                assert overflow<=1, f"annual section overflow {width}: {overflow}"
+                section.screenshot(path=str(out_dir/f"annual-{width}.png"))
+                page.locator("#annual-resolution").select_option("5m")
+                expect(page.locator("#annual-rows article")).to_have_count(0)
+                page.locator("#annual-refresh").click()
+                expect(page.locator("#annual-status")).to_contain_text("Relatório indisponível")
+                expect(page.locator("#annual-metrics")).to_be_hidden()
+                expect(page.locator("#annual-rows article")).to_have_count(0)
+                assert calls==["1h","5m"], calls
+                assert not forbidden, forbidden
+                assert not errors, errors
+                records.append({"width":width,"overflow":overflow,"fixture_only":True,
+                                "no_profile_post":True,"missing_report_cleared":True})
+                ctx.close()
+        finally:
+            browser.close()
+    result={"status":"PASS","records":records,"public_network_requests":0,
+            "real_report_read":False,"orders_sent":False}
+    (out_dir/"summary.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
+    return result
+
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--out-dir",type=Path,required=True)
+    print(json.dumps(run(p.parse_args().out_dir),sort_keys=True))

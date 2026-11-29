@@ -7,6 +7,7 @@
 <meta name="color-scheme" content="dark">
 <title>Crypto Intelligence — Configurar PAPER</title>
 <script src="/profile-lab.js" defer></script>
+<script src="/annual-results.js" defer></script>
 <style>
 :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color-scheme:dark;--bg:#0c1421;--card:#17253a;--line:#33475f;--text:#eff6fc;--muted:#aebed3;--green:#81e7cd;--warn:#ffe0a0}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);line-height:1.5}
@@ -34,6 +35,10 @@ a{color:var(--green)}:focus-visible{outline:3px solid #ffdfa2;outline-offset:3px
 .muted{color:var(--muted);font-size:.8rem}
 .check{display:flex;gap:9px;align-items:center;padding:13px;background:#1c3343;border-radius:10px;margin:8px 0}
 .check input{width:19px;height:19px;accent-color:#81e7cd}footer{padding:24px 0;color:var(--muted);font-size:.77rem}
+.decision-steps[hidden]{display:none}
+section[aria-labelledby="annual-title"]{min-width:0;overflow-wrap:anywhere}
+section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-title"] select{min-width:0;max-width:100%}
+#annual-rows details{min-width:0}#annual-rows summary{cursor:pointer;min-height:32px}
 .decision-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:13px 0}
 .decision-metric{padding:13px;background:#102033;border-radius:10px;border:1px solid #365069;min-width:0}
 .decision-metric strong{display:block;font-size:1.35rem;color:var(--green);font-variant-numeric:tabular-nums}
@@ -188,6 +193,22 @@ a{color:var(--green)}:focus-visible{outline:3px solid #ffdfa2;outline-offset:3px
 <p id="matrix-status" class="muted" role="status" aria-live="polite">Nenhuma pesquisa consultada.</p>
 <div id="matrix-results" class="results" aria-live="polite"></div>
 <p class="muted">Ordenação exploratória por amostra e média líquida estimada no cenário adverso. Não seleciona nem ativa estratégia. Sem funding, liquidação ou validação fora da amostra. O último resultado é mantido em memória até nova execução ou reinício.</p>
+</section>
+<section class="card" aria-labelledby="annual-title">
+<h2 id="annual-title">7. Resultados anuais das estratégias</h2>
+<p>Consulte os backtests já concluídos. Nenhuma nova simulação é iniciada nesta tela.</p>
+<div class="notice">Pesquisa retrospectiva: 50x, stop de 1,5% do preço, entradas de 1h. O resultado líquido é condicionado às duas ordens intrabar e ao funding observado. Inclui valores estimados de posições ainda abertas; não é saldo de carteira, liquidação comprovada nem garantia de retorno.</div>
+<div class="grid" style="margin-top:12px">
+<label>Resolução das saídas<select id="annual-resolution"><option value="1h">1 hora</option><option value="5m">5 minutos</option></select></label>
+<label>Horizonte de observação<select id="annual-horizon" disabled></select></label>
+<label>Estratégia de entrada<select id="annual-strategy" disabled></select></label>
+<label>Gestão de saída<select id="annual-exit" disabled></select></label>
+</div>
+<div class="actions" style="margin-top:12px"><button type="button" id="annual-refresh" class="secondary">Consultar relatório existente</button></div>
+<p id="annual-status" class="muted" role="status" aria-live="polite">Selecione a resolução para consultar os resultados salvos.</p>
+<div id="annual-metrics" class="decision-steps" aria-label="Resumo dos cenários" hidden></div>
+<div id="annual-rows" class="results" aria-live="polite"></div>
+<p class="muted">Horizonte é o limite de observação, não fechamento obrigatório. Os cenários são trajetórias hipotéticas independentes, não operações de uma carteira. Resultados de resoluções diferentes não formam comparação pareada automaticamente.</p>
 </section>
 <footer>Ferramenta local e privada · R$ 0,00 adicional · Dados Bybit somente públicos · Ordens reais desativadas. O monitor de saídas e o coletor J1 não são alterados por esta página.</footer>
 </main>

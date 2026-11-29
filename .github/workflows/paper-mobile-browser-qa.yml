@@ -34,6 +34,9 @@ jobs:
       - name: Audit functional mobile PAPER app (local only)
         run: |
           /tmp/crypto-paper-qa-venv/bin/python -m scripts.audit_j5_product_app_browser --out-dir paper-app-qa
+      - name: Audit private annual results section with synthetic reports
+        run: |
+          PYTHONPATH=tests /tmp/crypto-paper-qa-venv/bin/python -m scripts.audit_j5_annual_results_browser --out-dir paper-annual-qa
       - name: Verify every browser-local asset is included in preview
         run: |
           python3 -m unittest discover -s tests -p 'test_j5_mobile_preview_bundle_d419.py' -v
@@ -69,5 +72,6 @@ jobs:
             paper-multi-qa
             paper-recovery-qa
             paper-app-qa
+            paper-annual-qa
           if-no-files-found: warn
           retention-days: 7
