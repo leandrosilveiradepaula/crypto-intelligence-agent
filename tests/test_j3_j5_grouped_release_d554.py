@@ -1,6 +1,7 @@
 """D554 local cutover contracts, mocked gate/dispatch, no root or systemd execution."""
 from pathlib import Path
 import ast
+import json
 import os
 import re
 import shutil
@@ -16,9 +17,9 @@ BASH=shutil.which("bash") if os.name=="posix" else None
 class GroupedReleaseTests(unittest.TestCase):
     def test_exact_product_and_legacy_installation_pins(self):
         self.assertEqual(re.findall(r'^PRODUCT_SHA="([0-9a-f]{40})"$',SOURCE,re.M),
-                         ["cd30de2e1727f743e82712c72e4116c2ec396e66"]*2)
+                         ["6c1b0b23cc5bfdd9874b9a13d8fa35a937407eec"]*2)
         self.assertEqual(re.findall(r'^PRODUCT_TREE="([0-9a-f]{40})"$',SOURCE,re.M),
-                         ["bc1a36b303fd5c076ea1162b6e00465268c0a4ef"]*2)
+                         ["9616cc2ca12deeeb0e43df5741b87ac5fdedba81"]*2)
         self.assertIn('RESEARCH_OLD_SHA="c227a797fa3a44e3762b84c996229fe8a8bcb3ab"',SOURCE)
         self.assertIn('OLD_SHA="4c3b123785318249c20b343ceb721dbf1a431f73"',SOURCE)
         self.assertIn('upgrade_j3_executor_d551_once.sh',SOURCE)
@@ -26,6 +27,9 @@ class GroupedReleaseTests(unittest.TestCase):
         self.assertIn('--annual-report-directory %s',SOURCE)
         self.assertIn('AUTORIZO CONTINUIDADE HISTORICA',SOURCE)
         self.assertIn('AUTORIZO CUTOVER PAPER',SOURCE)
+        self.assertIn('--confirm-approved-paper-only',SOURCE)
+        self.assertIn('test "$MODE" = paper && test "$3" = --confirm-approved-paper-only',SOURCE)
+        self.assertIn('D554_PAPER_APPROVAL_SOURCE=EXPLICIT_ADMIN_JOB',SOURCE)
         self.assertIn('D554_ANNUAL_REPORT_ENDPOINT=PASS_240_SCENARIOS',SOURCE)
         self.assertIn('D554_CAMPAIGN_STARTED=NO',SOURCE)
         self.assertNotIn('--allow-public-network',SOURCE)
@@ -90,6 +94,10 @@ paper_cutover() { echo paper_cutover; }
         harness=r'''
 set -euo pipefail
 WS="$1"; ROT="$2"; RESULT="$3"; EXEC="$4"; REST="$5"
+EVIDENCE="$6"
+ROOT_PY="$(command -v python3)"
+date() { echo 1795957300; }
+journalctl() { printf '%s\n' "$EVIDENCE"; }
 systemctl() {
   case "$*" in
     "is-active cia-j1-n50-ws.timer") echo "$WS";;
@@ -101,10 +109,20 @@ systemctl() {
   esac
 }
 paper_gate() {'''+gate+"\n}\npaper_gate\n"
-        def run(*args):
-            return subprocess.run([BASH,"-s","--",*args],input=harness,
+        proof={"status":"ws_owner_hour_50_observed_local_only",
+               "utc_closed_hour_end_ms":1795957200000,"confirmed_contracts":50,
+               "expected_contracts":50,"missing_contracts":0,"orders_sent":False,
+               "hour_evidence_sha256":"a"*64}
+        def run(*args, evidence=None):
+            payload=json.dumps(proof if evidence is None else evidence)
+            return subprocess.run([BASH,"-s","--",*args,payload],input=harness,
                                   text=True,capture_output=True).returncode
         self.assertEqual(run("active","active","success","0","inactive"),0)
+        for bad in ({},dict(proof,confirmed_contracts=49),
+                    dict(proof,utc_closed_hour_end_ms=1795953600000),
+                    dict(proof,orders_sent=True)):
+            self.assertNotEqual(run("active","active","success","0","inactive",
+                                    evidence=bad),0)
         for args in (("inactive","inactive","exit-code","65","active"),
                      ("active","active","exit-code","65","inactive"),
                      ("active","inactive","success","0","inactive"),

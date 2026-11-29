@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# D554: grouped, local administrative availability of the integrated D553 product.
+# D554: grouped, local administrative availability of the integrated D555 product.
 # The research and PAPER phases have independent gates. Never repair J1 here.
 # All product code is pinned; neither this script nor D551 downloads market data.
 set -Eeuo pipefail
 umask 077
 
-PRODUCT_SHA="cd30de2e1727f743e82712c72e4116c2ec396e66"
-PRODUCT_TREE="bc1a36b303fd5c076ea1162b6e00465268c0a4ef"
+PRODUCT_SHA="6c1b0b23cc5bfdd9874b9a13d8fa35a937407eec"
+PRODUCT_TREE="9616cc2ca12deeeb0e43df5741b87ac5fdedba81"
 RESEARCH_OLD_SHA="c227a797fa3a44e3762b84c996229fe8a8bcb3ab"
+RESEARCH_INTERMEDIATE_SHA="cd30de2e1727f743e82712c72e4116c2ec396e66"
 RUN_SHA="189e5ba522e4c08d00802eab1c597d20a97f843afe7e4c356fd171473bb84727"
 UNIT_SHA="76184f338e6bcf6a9053ebab5740ff00a4680d0c0c68f454cff48342a947b2af"
 PLAN_SHA="bb9a1bf5e8f69ad82f4d10f230245cdd9651d7c582ce9f6ea9a9b67256e84616"
@@ -25,9 +26,15 @@ RESEARCH_LOCK="$BASE/d539-history.lock"
 
 die() { printf 'D554_DENIED=%s\n' "$1" >&2; exit 1; }
 test "$(id -u)" = 0 || die root_shell_required
-test "$#" = 2 && test "$1" = "$PRODUCT_SHA" || die exact_reviewed_product_sha_required
+test "$#" -ge 2 && test "$#" -le 3 && test "$1" = "$PRODUCT_SHA" || die exact_reviewed_product_sha_required
 MODE="$2"
 case "$MODE" in preflight|research|paper|all) ;; *) die invalid_phase ;; esac
+OWNER_APPROVED_PAPER_ONLY=0
+if [ "$#" = 3 ]; then
+  test "$MODE" = paper && test "$3" = --confirm-approved-paper-only ||
+    die invalid_explicit_paper_authorization
+  OWNER_APPROVED_PAPER_ONLY=1
+fi
 test -n "${CIA_D554_EXPECT_HOST:-}" &&
   test "$(hostname)" = "$CIA_D554_EXPECT_HOST" || die explicit_correct_host_pin_required
 test -x "$PY" && test -x "$ROOT_PY" || die python_unavailable
@@ -37,7 +44,26 @@ paper_gate() {
     test "$(systemctl is-active cia-j1-n50-ws-rotate.timer)" = active &&
     test "$(systemctl show -P Result cia-j1-n50-ws.service)" = success &&
     test "$(systemctl show -P ExecMainStatus cia-j1-n50-ws.service)" = 0 &&
-    test "$(systemctl is-active cia-j1-rest-hourly.timer || true)" = inactive
+    test "$(systemctl is-active cia-j1-rest-hourly.timer || true)" = inactive || return 1
+  # reset-failed or a successful unit exit alone is not a new observed close.
+  local now hour
+  now="$(date -u +%s)"
+  [[ "$now" =~ ^[0-9]+$ ]] || return 1
+  hour=$((now/3600*3600))
+  journalctl -u cia-j1-n50-ws.service --since "@$((hour-120))" \
+    --grep '"status":"ws_owner_hour_50_observed_local_only"' --lines=1 --no-pager -o cat |
+    "$ROOT_PY" -I -c '
+import json,re,sys
+try:
+    d=json.load(sys.stdin)
+    assert d["status"]=="ws_owner_hour_50_observed_local_only"
+    assert d["utc_closed_hour_end_ms"]==int(sys.argv[1])*1000
+    assert d["confirmed_contracts"]==d["expected_contracts"]==50
+    assert d["missing_contracts"]==0 and d["orders_sent"] is False
+    assert re.fullmatch("[0-9a-f]{64}",d["hour_evidence_sha256"])
+except (AssertionError,KeyError,ValueError,TypeError):
+    sys.exit(1)
+' "$hour"
 }
 
 root_controlled() {
@@ -61,7 +87,7 @@ research_identity() {
   current="$(git -C "$RESEARCH/repo" rev-parse HEAD)"
   test -z "$(GIT_OPTIONAL_LOCKS=0 git -C "$RESEARCH/repo" status --porcelain --untracked-files=no)" ||
     die research_tracked_code_changed
-  case "$current" in "$RESEARCH_OLD_SHA"|"$PRODUCT_SHA") ;;
+  case "$current" in "$RESEARCH_OLD_SHA"|"$RESEARCH_INTERMEDIATE_SHA"|"$PRODUCT_SHA") ;;
     *) die unexpected_research_sha ;;
   esac
   if [ "$current" = "$PRODUCT_SHA" ]; then
@@ -129,9 +155,9 @@ research_apply() (
   test "$approval" = "AUTORIZO CONTINUIDADE HISTORICA" || die research_not_authorized
   research_idle
   current="$(research_identity)"
-  if [ "$current" = "$RESEARCH_OLD_SHA" ]; then
+  if [ "$current" != "$PRODUCT_SHA" ]; then
     bash "$ROOT_STAGE/repo/deploy/vps/research/upgrade_j3_executor_d551_once.sh" \
-      "$RESEARCH_OLD_SHA" "$PRODUCT_SHA" "$RUN_SHA" "$UNIT_SHA" "$RESEARCH_LOCK"
+      "$current" "$PRODUCT_SHA" "$RUN_SHA" "$UNIT_SHA" "$RESEARCH_LOCK"
   fi
   test "$(research_identity)" = "$PRODUCT_SHA" || die research_upgrade_not_verified
   # D551 released the outer lock. Reacquire before issuing the owner-only permit.
@@ -227,8 +253,8 @@ umask 077
 APPROVED_SHA="${1:-}"
 EXPECTED_HOST="${CIA_D554_EXPECT_HOST:-}"
 OLD_SHA="4c3b123785318249c20b343ceb721dbf1a431f73"
-PRODUCT_SHA="cd30de2e1727f743e82712c72e4116c2ec396e66"
-PRODUCT_TREE="bc1a36b303fd5c076ea1162b6e00465268c0a4ef"
+PRODUCT_SHA="6c1b0b23cc5bfdd9874b9a13d8fa35a937407eec"
+PRODUCT_TREE="9616cc2ca12deeeb0e43df5741b87ac5fdedba81"
 OWNER="cia-probe"
 BASE="/home/cia-probe/agent"
 PY="$BASE/ws-venv/bin/python"
@@ -400,13 +426,19 @@ printf 'D554_SCOPE=only_two_paper_services;annual_readonly_optin;old_overrides_p
 printf 'Nao altere o perfil enquanto a atualizacao estiver em andamento.\n'
 printf 'Para publicar o codigo PAPER acima, digite: AUTORIZO CUTOVER PAPER\n'
 APPROVAL=""
-if ! read -r -p 'Confirmacao: ' APPROVAL < /dev/tty; then
-  printf 'D554_RELEASE=NOT_AUTHORIZED_NO_TTY\n'
-  exit 75
-fi
-if [ "$APPROVAL" != "AUTORIZO CUTOVER PAPER" ]; then
-  printf 'D554_RELEASE=NOT_AUTHORIZED\n'
-  exit 75
+if [ "$OWNER_APPROVED_PAPER_ONLY" = 1 ]; then
+  # Explicit root-operator request after recorded PO approval, exact product pin.
+  # This is PAPER-only; not an implicit grant from successful CI or a fake TTY.
+  printf 'D554_PAPER_APPROVAL_SOURCE=EXPLICIT_ADMIN_JOB\n'
+else
+  if ! read -r -p 'Confirmacao: ' APPROVAL < /dev/tty; then
+    printf 'D554_RELEASE=NOT_AUTHORIZED_NO_TTY\n'
+    exit 75
+  fi
+  if [ "$APPROVAL" != "AUTORIZO CUTOVER PAPER" ]; then
+    printf 'D554_RELEASE=NOT_AUTHORIZED\n'
+    exit 75
+  fi
 fi
 printf 'D554_RELEASE_AUTHORIZED=YES\n'
 

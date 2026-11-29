@@ -28,7 +28,9 @@ def read_private_report(path):
         before = os.fstat(stream.fileno())
         if not 2 <= before.st_size <= MAX_REPORT_BYTES:
             raise ValueError("report size")
-        raw = stream.read(MAX_REPORT_BYTES + 1)
+        # Read the actual bounded file size; a 128 MiB read request allocates
+        # the ceiling even for a much smaller report under the PAPER limit.
+        raw = stream.read(before.st_size + 1)
         if (len(raw) != before.st_size or
                 _identity(before) != _identity(os.fstat(stream.fileno()))):
             raise ValueError("report changed while reading")
@@ -55,7 +57,7 @@ def main(argv=None):
         print(json.dumps(result, sort_keys=True, separators=(",", ":"), allow_nan=False))
         return 0
     except (MarketDataError, OSError, ValueError, TypeError, ArithmeticError,
-            AttributeError, RecursionError) as exc:
+            AttributeError, RecursionError, MemoryError) as exc:
         print(json.dumps({"status": "d550_comparison_unavailable",
                           "error_type": type(exc).__name__, "public_gets": 0,
                           "orders_sent": False, "winner_selected": False}))
