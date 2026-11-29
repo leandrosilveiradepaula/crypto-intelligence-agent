@@ -40,13 +40,27 @@ paper_gate() {
     test "$(systemctl is-active cia-j1-rest-hourly.timer || true)" = inactive
 }
 
+root_controlled() {
+  local mode
+  test -e "$1" && test ! -L "$1" && test "$(stat -c %u "$1")" = 0 ||
+    die research_path_not_root_controlled
+  mode="$(stat -c %a "$1")"
+  (( (8#$mode & 022) == 0 )) || die research_path_group_or_world_writable
+}
+
 research_identity() {
+  local item
+  for item in /opt "$RESEARCH" "$RESEARCH/repo" "$RESEARCH/repo/.git" "$RESEARCH/run.sh" "$UNIT"; do
+    root_controlled "$item"
+  done
   test "$(sha256sum "$RESEARCH/run.sh" | cut -d ' ' -f 1)" = "$RUN_SHA" ||
     die research_runner_changed
   test "$(sha256sum "$UNIT" | cut -d ' ' -f 1)" = "$UNIT_SHA" ||
     die research_unit_changed
   local current
   current="$(git -C "$RESEARCH/repo" rev-parse HEAD)"
+  test -z "$(GIT_OPTIONAL_LOCKS=0 git -C "$RESEARCH/repo" status --porcelain --untracked-files=no)" ||
+    die research_tracked_code_changed
   case "$current" in "$RESEARCH_OLD_SHA"|"$PRODUCT_SHA") ;;
     *) die unexpected_research_sha ;;
   esac
