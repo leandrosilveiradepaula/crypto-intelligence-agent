@@ -518,7 +518,8 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
                 return self._respond(503, {"status":"annual_report_reader_disabled","orders_sent":False})
             try:
                 return self._respond(200, read_annual_results(directory, self.path.rsplit("/",1)[1]))
-            except (MarketDataError,OSError,ValueError,TypeError,ArithmeticError,RecursionError):
+            except (MarketDataError,OSError,ValueError,TypeError,ArithmeticError,
+                    RecursionError,MemoryError):
                 return self._respond(503, {"status":"annual_report_unavailable","orders_sent":False})
         if self.path == "/api/paper-session":
             path = type(self).paper_session_directory

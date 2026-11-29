@@ -4,7 +4,8 @@ import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
+from types import SimpleNamespace
 import unittest
 
 from crypto_intelligence_agent.j5_annual_research_d552 import (
@@ -12,6 +13,7 @@ from crypto_intelligence_agent.j5_annual_research_d552 import (
 )
 from crypto_intelligence_agent.market_data import DataValidationError
 from scripts.serve_paper_profile_lab_d487 import OwnerPaperProfileHandler
+from scripts import compare_j3_annual_resolution_d550 as reader_module
 from test_j3_resolution_comparison_d550 import report, raw
 
 
@@ -108,6 +110,45 @@ class AnnualResultsTests(unittest.TestCase):
             another.chmod(0o600)
             with self.assertRaises(DataValidationError):
                 read_annual_results(home,"1h")
+
+    def test_read_allocates_only_observed_size_plus_one(self):
+        data=b'{"test":1}'
+        path=Path.cwd()/"report.json"
+        before=SimpleNamespace(st_dev=1,st_ino=2,st_size=len(data),
+                               st_mtime_ns=3,st_ctime_ns=4)
+        stream=MagicMock()
+        stream.__enter__.return_value=stream
+        stream.read.return_value=data
+        with patch.object(reader_module,"_private_directory",return_value=path.parent), \
+             patch.object(reader_module,"_owner_file",return_value=7), \
+             patch.object(reader_module.os,"fdopen",return_value=stream), \
+             patch.object(reader_module.os,"fstat",return_value=before):
+            self.assertEqual(reader_module.read_private_report(path),data)
+            stream.read.assert_called_once_with(len(data)+1)
+            stream.read.return_value=data+b" "
+            with self.assertRaises(ValueError):
+                reader_module.read_private_report(path)
+        changed=SimpleNamespace(**vars(before))
+        changed.st_ctime_ns+=1
+        stream.read.return_value=data
+        with patch.object(reader_module,"_private_directory",return_value=path.parent), \
+             patch.object(reader_module,"_owner_file",return_value=7), \
+             patch.object(reader_module.os,"fdopen",return_value=stream), \
+             patch.object(reader_module.os,"fstat",side_effect=[before,changed]):
+            with self.assertRaises(ValueError):
+                reader_module.read_private_report(path)
+
+    def test_memory_pressure_returns_unavailable_without_fabricated_result(self):
+        obj=object.__new__(OwnerPaperProfileHandler)
+        obj._allowed=Mock(return_value=True)
+        obj._respond=Mock()
+        obj.path="/api/annual-research/comparison"
+        with patch.object(OwnerPaperProfileHandler,"annual_report_directory",Path.cwd()), \
+             patch("scripts.serve_paper_profile_lab_d487.read_annual_results",
+                   side_effect=MemoryError):
+            obj.do_GET()
+        obj._respond.assert_called_once_with(503,{"status":"annual_report_unavailable",
+                                                  "orders_sent":False})
 
     def test_handler_routes_are_explicit_and_disabled_by_default(self):
         obj=object.__new__(OwnerPaperProfileHandler)
