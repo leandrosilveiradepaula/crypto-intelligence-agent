@@ -1,4 +1,4 @@
-/* D552: owner-local annual report viewer. Read only, no profile changes. */
+/* D552/D553: owner-local annual report viewer. Read only, no profile changes. */
 (() => {
   "use strict";
   const $ = id => document.getElementById("annual-" + id);
@@ -24,6 +24,8 @@
   const horizon = h => count(h / 24) + " dias";
   const labels = {positive: "Positivo nas duas referências", negative: "Negativo nas duas referências",
     mixed: "Misto ou zero", unavailable: "Funding/amostra insuficiente"};
+  const shortSign = {positive: "Positivo", negative: "Negativo", mixed: "Misto/zero",
+    mixed_or_zero: "Misto/zero", unavailable: "Indisponível"};
   let model = null, sequence = 0;
   function clear(message) {
     model = null;
@@ -31,6 +33,9 @@
     $("rows").replaceChildren();
     $("metrics").replaceChildren();
     $("metrics").hidden = true;
+    $("horizon-summary").replaceChildren();
+    $("overview").hidden = true;
+    $("overview").open = false;
     $("status").textContent = message;
   }
   function metric(name, value) {
@@ -39,15 +44,88 @@
     el.append(text("strong", count(value)), text("span", name));
     return el;
   }
+  function showOverview(d) {
+    const comparison = d.resolution === "comparison";
+    const items = d.horizons_hours.map(h => {
+      const el = document.createElement("div");
+      el.className = "position-card";
+      el.append(text("strong", horizon(h)));
+      if (comparison) {
+        const coverage = d.coverage_by_horizon[String(h)];
+        el.append(text("span", "Horas-ativo com trajetória coberta: 1h " +
+          count(coverage.hourly) + " · 5m " + count(coverage.five_minute), "muted"));
+        for (const [key, value] of Object.entries(d.conditional_sign_transitions_by_horizon[String(h)])) {
+          const [a, b] = key.split("_to_");
+          el.append(text("span", shortSign[a] + " → " + shortSign[b] + ": " + count(value), "muted"));
+        }
+      } else {
+        const counts = d.sign_counts_by_horizon[String(h)];
+        el.append(text("span", Object.entries(counts).map(([key, value]) =>
+          shortSign[key] + ": " + count(value)).join(" · "), "muted"));
+      }
+      return el;
+    });
+    $("horizon-summary").replaceChildren(...items);
+    $("overview").hidden = false;
+  }
+  function comparisonCard(row, title) {
+    const card = document.createElement("article");
+    card.className = "position-card";
+    card.append(text("strong", title),
+      text("span", "Sinais candidatos: " + count(row.candidate_count), "muted"),
+      text("span", "As amostras são descritas separadamente; contagens iguais não comprovam trajetórias idênticas.", "muted"));
+    for (const [key, label] of [["hourly", "1 hora"], ["five_minute", "5 minutos"]]) {
+      const v = row[key];
+      const block = document.createElement("div");
+      block.className = "decision-metric";
+      block.append(text("span", label + " · " + shortSign[v.conditional_sign]),
+        text("p", range(v.conditional_net_range_quote), "mono"),
+        text("span", "Média líquida condicional por trajetória: " +
+          range(v.conditional_mean_per_complete_path_quote)),
+        text("span", "Trajetórias completas: " + count(v.complete_trade_paths) +
+          " · ausentes: " + count(v.missing_trade_paths)),
+        text("span", "Meses com limite inferior positivo: " +
+          count(v.monthly_entry_cohorts.positive_lower_bound_months) + " de " +
+          count(v.monthly_entry_cohorts.entry_months_with_complete_paths)));
+      const detail = document.createElement("details");
+      detail.append(text("summary", "Ver realizado, residual bruto, funding e risco — " + label));
+      for (const order of ["adverse_first", "favorable_first"]) {
+        const o = v.orders[order], group = document.createElement("div");
+        group.style.marginTop = "10px";
+        group.append(text("strong", order === "adverse_first" ? "Ordem adversa primeiro" : "Ordem favorável primeiro"),
+          text("p", "Realizado antes do funding: " + money(o.realized_pre_funding_quote), "muted"),
+          text("p", "Residual bruto antes do funding e do custo de saída: " +
+            money(o.unrealized_gross_pre_funding_quote) + " · abertos: " + count(o.open_at_horizon), "muted"),
+          text("p", "Funding observado: " + range(o.funding_cost_range_quote) +
+            " · casadas: " + count(o.funding_matched_paths) +
+            " de " + count(v.complete_trade_paths), "muted"));
+        for (const bps of ["50", "100", "150"]) {
+          const s = o.stress[bps];
+          group.append(text("p", "Manutenção hipotética " + decimal.format(Number(bps)/100) +
+            "%: " + count(s.possible_breaches) + " possíveis violações de " + count(s.evaluated) +
+            " avaliadas · " + count(s.unavailable) + " indisponíveis", "muted"));
+        }
+        detail.append(group);
+      }
+      block.append(detail);
+      card.append(block);
+    }
+    return card;
+  }
   function show() {
     if (!model) return;
-    const rows = model.rows.filter(r => r.horizon_hours === Number($("horizon").value) &&
+    const all = $("horizon").value === "*";
+    const rows = model.rows.filter(r => (all || r.horizon_hours === Number($("horizon").value)) &&
       r.strategy === $("strategy").value && ($("exit").value === "*" || r.exit_variant === $("exit").value));
     const names = new Map(model.exit_variants.map(v => [v.id, v.label]));
+    const comparison = model.resolution === "comparison";
     const items = rows.map(row => {
+      const label = (all ? horizon(row.horizon_hours) + " · " : "") +
+        (names.get(row.exit_variant) || row.exit_variant);
+      if (comparison) return comparisonCard(row, label);
       const card = document.createElement("article");
       card.className = "position-card";
-      const title = text("strong", names.get(row.exit_variant) || row.exit_variant);
+      const title = text("strong", label);
       card.append(title, text("span", labels[row.sign], "muted"),
         text("span", range(row.conditional_net_range_quote), "mono"),
         text("span", "Líquido condicional agregado · não é saldo de carteira", "muted"),
@@ -83,11 +161,22 @@
     });
     $("rows").replaceChildren(...items);
     $("status").textContent = count(rows.length) + " cenários exibidos de " +
-      count(model.scenario_count) + " · relatório anual de desenvolvimento " + model.resolution + ".";
+      count(model.scenario_count) + (comparison ?
+        " · comparação descritiva 1h × 5m, sem efeito pareado." :
+        " · relatório anual de desenvolvimento " + model.resolution + ".");
   }
   function valid(d, resolution) {
-    return d && d.schema_version === "d552-annual-results-v1" &&
-      d.status === "annual_report_available" && d.resolution === resolution &&
+    const comparison = resolution === "comparison";
+    return d && d.resolution === resolution &&
+      (comparison ? d.schema_version === "d553-annual-comparison-view-v1" &&
+        d.status === "annual_comparison_available" &&
+        d.same_hourly_inputs_and_configuration === true &&
+        d.same_observed_funding_inputs === true &&
+        d.paired_effect_estimated === false &&
+        d.path_membership_independently_verified === false &&
+        d.coverage_by_horizon && d.conditional_sign_transitions_by_horizon :
+        d.schema_version === "d552-annual-results-v1" &&
+        d.status === "annual_report_available" && d.sign_counts_by_horizon) &&
       d.partition === "development" && d.scenario_count === 240 &&
       d.profile_modified === false && d.orders_sent === false &&
       d.portfolio_simulated === false && d.winner_selected === false &&
@@ -111,17 +200,29 @@
       if (!response.ok || !valid(d, resolution)) {
         clear(d.status === "annual_report_reader_disabled" ?
           "Leitura anual não habilitada neste laboratório." :
-          "Relatório indisponível ou incompatível. Nenhum resultado inventado.");
+          resolution === "comparison" ?
+            "Comparação indisponível: são necessários os dois relatórios anuais compatíveis." :
+            "Relatório indisponível ou incompatível. Nenhum resultado inventado.");
         return;
       }
       model = d;
-      opts($("horizon"), d.horizons_hours.map(h => ({id: h, label: horizon(h)})));
+      opts($("horizon"), [...d.horizons_hours.map(h => ({id: h, label: horizon(h)})),
+        {id: "*", label: "Todos os horizontes"}]);
       opts($("strategy"), d.strategies);
       opts($("exit"), [{id: "*", label: "Todas as saídas"}, ...d.exit_variants]);
-      $("metrics").replaceChildren(metric("Positivos", d.sign_counts.positive),
-        metric("Negativos", d.sign_counts.negative), metric("Mistos ou zero", d.sign_counts.mixed),
-        metric("Indisponíveis", d.sign_counts.unavailable));
+      if (resolution === "comparison") {
+        const total = (key, sign) => d.rows.filter(r => r[key].conditional_sign === sign).length;
+        $("metrics").replaceChildren(metric("1h · positivos", total("hourly", "positive")),
+          metric("5m · positivos", total("five_minute", "positive")),
+          metric("1h · indisponíveis", total("hourly", "unavailable")),
+          metric("5m · indisponíveis", total("five_minute", "unavailable")));
+      } else {
+        $("metrics").replaceChildren(metric("Positivos", d.sign_counts.positive),
+          metric("Negativos", d.sign_counts.negative), metric("Mistos ou zero", d.sign_counts.mixed),
+          metric("Indisponíveis", d.sign_counts.unavailable));
+      }
       $("metrics").hidden = false;
+      showOverview(d);
       show();
     } catch (_) {
       if (seq === sequence) clear("Não foi possível consultar o relatório anual.");

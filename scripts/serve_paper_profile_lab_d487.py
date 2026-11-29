@@ -511,7 +511,8 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
             return self._respond(200, JS.read_bytes(), "text/javascript; charset=utf-8")
         if self.path == "/annual-results.js":
             return self._respond(200, ANNUAL_JS.read_bytes(), "text/javascript; charset=utf-8")
-        if self.path in ("/api/annual-research/1h", "/api/annual-research/5m"):
+        if self.path in ("/api/annual-research/1h", "/api/annual-research/5m",
+                         "/api/annual-research/comparison"):
             directory = type(self).annual_report_directory
             if directory is None:
                 return self._respond(503, {"status":"annual_report_reader_disabled","orders_sent":False})

@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 import unittest
 
 from crypto_intelligence_agent.j5_annual_research_d552 import (
-    project_annual_report, read_annual_results,
+    project_annual_report, project_annual_comparison, read_annual_results,
 )
 from crypto_intelligence_agent.market_data import DataValidationError
 from scripts.serve_paper_profile_lab_d487 import OwnerPaperProfileHandler
@@ -21,6 +21,9 @@ class AnnualResultsTests(unittest.TestCase):
         out=project_annual_report(source,"1h")
         self.assertEqual(out["scenario_count"],240)
         self.assertEqual(out["sign_counts"],{"positive":240,"negative":0,"mixed":0,"unavailable":0})
+        self.assertEqual(len(out["sign_counts_by_horizon"]),5)
+        self.assertTrue(all(x=={"positive":48,"negative":0,"mixed":0,"unavailable":0}
+                            for x in out["sign_counts_by_horizon"].values()))
         self.assertEqual(out["source_report_sha256"],sha256(source).hexdigest())
         self.assertEqual(len(out["rows"]),240)
         self.assertNotIn("manifest",out)
@@ -30,6 +33,34 @@ class AnnualResultsTests(unittest.TestCase):
         self.assertEqual(out["rows"][0]["conditional_net_range_quote"],["8","12"])
         self.assertEqual(out["rows"][0]["orders"]["adverse_first"]["open_at_horizon"],1)
         self.assertEqual(out["rows"][0]["orders"]["adverse_first"]["stress"]["150"]["evaluated"],4)
+
+    def test_comparison_view_preserves_coverage_and_uncertainty(self):
+        a,b=raw(report("1h")),raw(report("5m",3,"-3"))
+        out=project_annual_comparison(a,b)
+        self.assertEqual(out["schema_version"],"d553-annual-comparison-view-v1")
+        self.assertEqual(out["resolution"],"comparison")
+        self.assertEqual(out["scenario_count"],240)
+        self.assertEqual(len(out["strategies"]),8)
+        self.assertEqual(len(out["exit_variants"]),6)
+        self.assertEqual(out["conditional_sign_transitions_by_horizon"]["48"],
+                         {"positive_to_negative":48})
+        row=out["rows"][0]
+        self.assertEqual(row["hourly"]["conditional_net_range_quote"],["8","12"])
+        self.assertEqual(row["five_minute"]["conditional_net_range_quote"],["-6","-3"])
+        self.assertEqual(row["hourly"]["complete_trade_paths"],4)
+        self.assertEqual(row["five_minute"]["complete_trade_paths"],3)
+        self.assertFalse(out["paired_effect_estimated"])
+        self.assertFalse(out["path_membership_independently_verified"])
+        self.assertFalse(out["profile_modified"])
+        self.assertNotIn("plan_sha256",out)
+        self.assertNotIn("ASSET0USDT",json.dumps(out))
+        self.assertNotIn("paired_delta_quote",row)
+        missing=project_annual_comparison(a,raw(report("5m",matched=3)))
+        self.assertIsNone(missing["rows"][0]["five_minute"]["conditional_net_range_quote"])
+        bad=report("5m")
+        bad["profile_revision"]="0"*64
+        with self.assertRaises(DataValidationError):
+            project_annual_comparison(a,raw(bad))
 
     def test_missing_funding_is_not_zero(self):
         out=project_annual_report(raw(report("5m",matched=3)),"5m")
@@ -59,10 +90,13 @@ class AnnualResultsTests(unittest.TestCase):
             self.assertEqual(read_annual_results(home,"1h")["scenario_count"],240)
             with self.assertRaises(OSError):
                 read_annual_results(home,"5m")
+            with self.assertRaises(OSError):
+                read_annual_results(home,"comparison")
             fine=home/"annual5m-d547.json"
             fine.write_bytes(raw(report("5m")))
             fine.chmod(0o600)
             self.assertEqual(read_annual_results(home,"5m")["resolution"],"5m")
+            self.assertEqual(read_annual_results(home,"comparison")["scenario_count"],240)
             with self.assertRaises(DataValidationError):
                 read_annual_results(home,"../")
             hourly.chmod(0o644)
@@ -93,6 +127,10 @@ class AnnualResultsTests(unittest.TestCase):
             obj.do_GET()
             reader.assert_called_once_with(Path("/private"),"1h")
             obj._respond.assert_called_once_with(200,{"rows":[]})
+            reader.reset_mock()
+            obj.path="/api/annual-research/comparison"
+            obj.do_GET()
+            reader.assert_called_once_with(Path("/private"),"comparison")
             reader.reset_mock()
             obj.path="/api/annual-research/../5m"
             obj.do_GET()
