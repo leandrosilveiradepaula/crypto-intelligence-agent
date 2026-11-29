@@ -7,6 +7,7 @@ D287/D314/D316 candidate is atomically committed. No service or orders.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -29,6 +30,10 @@ from scripts.run_j1_current_ranked_epoch_once import (
 )
 
 _ATTEMPT_PREFIX="rotation-attempt-"
+_RECOVERY_PREFIX="rotation-reviewed-recovery-"
+_HOUR_MS=3_600_000
+_RECOVERY_COOLDOWN_MS=24*_HOUR_MS
+_SHA=re.compile(r"[0-9a-f]{64}\Z")
 _NAME=re.compile(r"j1-n50-ws-(?:manifest|private)-[0-9]{13}\Z")
 
 
@@ -81,6 +86,50 @@ def _lock_rotation(state_directory:Path)->Iterator[None]:
         os.close(fd)
 
 
+def _reviewed_prior_claim(marker:Path, *, old:dict, now:int,
+                          expected_sha:str, not_before:int)->bool:
+    """A second fresh capture needs a distinct explicit, single-use review.
+
+    Do not erase or rename the failed claim. This is not an automatic retry
+    and never reuses the expired manifest. External orchestration must also
+    check the actual last provider limit, competition and terminal outcome.
+    """
+    if (type(expected_sha) is not str or _SHA.fullmatch(expected_sha) is None
+            or type(not_before) is not int
+            or now-old["activated_at_ms"]<48*_HOUR_MS
+            or now<not_before):
+        return False
+    try:
+        before=_safe_stat(marker,directory=False)
+        if not 1<=before.st_size<=512:
+            return False
+        fd=os.open(marker,os.O_RDONLY|getattr(os,"O_NOFOLLOW",0)
+                   |getattr(os,"O_CLOEXEC",0))
+        with os.fdopen(fd,"rb") as stream:
+            inside=os.fstat(stream.fileno())
+            if ((inside.st_dev,inside.st_ino)!=(before.st_dev,before.st_ino)
+                    or inside.st_uid!=os.geteuid() or inside.st_nlink!=1
+                    or stat.S_IMODE(inside.st_mode)!=0o600):
+                return False
+            raw=stream.read(513)
+            after=os.fstat(stream.fileno())
+            if (len(raw)!=before.st_size or
+                    (after.st_size,after.st_mtime_ns,after.st_ctime_ns)!=
+                    (inside.st_size,inside.st_mtime_ns,inside.st_ctime_ns)):
+                return False
+        if sha256(raw).hexdigest()!=expected_sha:
+            return False
+        data=json.loads(raw.decode("ascii"))
+        if (type(data) is not dict or set(data)!={"started_ms","status"}
+                or data["status"]!="claimed" or type(data["started_ms"]) is not int
+                or json.dumps(data,sort_keys=True,separators=(",",":")).encode("ascii")!=raw):
+            return False
+        return (old["activated_at_ms"]+MIN_ROTATION_AGE_MS<=data["started_ms"]
+                and data["started_ms"]+_RECOVERY_COOLDOWN_MS<=not_before<=now)
+    except (OSError,ValueError,TypeError,KeyError,UnicodeError,DataValidationError):
+        return False
+
+
 def rotate_n50_ws_owner_epoch_once(
     *, state_directory:Path,epoch_root:Path,
     allow_private_rotation:bool=False,
@@ -89,6 +138,9 @@ def rotate_n50_ws_owner_epoch_once(
     allow_private_manifest_write:bool=False,
     allow_private_ws_cache_write:bool=False,
     clock_ms:Callable[[],int]=lambda:time.time_ns()//1_000_000,
+    reviewed_recovery_claim_sha256:str|None=None,
+    recovery_not_before_ms:int|None=None,
+    confirm_owner_reviewed_recovery:bool=False,
 ) -> dict[str,Any]:
     out=_report("owner_optin_required")
     if not all((
@@ -100,6 +152,13 @@ def rotate_n50_ws_owner_epoch_once(
     )):
         return out
     out["status"]="n50_ws_rotation_preflight_abstain"
+    recovery=(reviewed_recovery_claim_sha256 is not None or recovery_not_before_ms is not None
+              or confirm_owner_reviewed_recovery is not False)
+    if recovery and (confirm_owner_reviewed_recovery is not True
+                     or type(reviewed_recovery_claim_sha256) is not str
+                     or type(recovery_not_before_ms) is not int):
+        out["status"]="n50_ws_reviewed_recovery_optin_required"
+        return out
     if (os.name!="posix" or os.getuid()!=os.geteuid()
             or os.geteuid()==0 or not callable(clock_ms)):
         return out
@@ -136,6 +195,21 @@ def rotate_n50_ws_owner_epoch_once(
             cohort_id=(old["pointer_sha256"][:24] if old is not None
                        else "initial-bootstrap")
             marker=state_directory/(_ATTEMPT_PREFIX+cohort_id+".claim")
+            claim={"started_ms":now,"status":"claimed"}
+            if recovery:
+                # Never remove a normal claim or relax the normal no-retry path.
+                if old is None or not _reviewed_prior_claim(
+                    marker,old=old,now=now,expected_sha=reviewed_recovery_claim_sha256,
+                    not_before=recovery_not_before_ms,
+                ):
+                    out["status"]="n50_ws_reviewed_recovery_preflight_denied_no_get"
+                    return out
+                marker=state_directory/(_RECOVERY_PREFIX+cohort_id+".claim")
+                claim.update({"prior_claim_sha256":reviewed_recovery_claim_sha256,
+                              "prior_pointer_sha256":old["pointer_sha256"],
+                              "not_before_ms":recovery_not_before_ms})
+                out["reviewed_recovery"]=True
+                out["prior_rotation_claim_preserved"]=True
             if marker.exists() or marker.is_symlink():
                 out["status"]="n50_ws_rotation_already_attempted_no_get"
                 return out
@@ -143,7 +217,7 @@ def rotate_n50_ws_owner_epoch_once(
                        |getattr(os,"O_NOFOLLOW",0),0o600)
             with os.fdopen(fd,"wb") as stream:
                 stream.write(json.dumps(
-                    {"started_ms":now,"status":"claimed"},
+                    claim,
                     sort_keys=True,separators=(",",":"),
                 ).encode("ascii"))
                 stream.flush()
@@ -232,6 +306,9 @@ def main(argv:list[str]|None=None)->int:
     p.add_argument("--confirm-region-and-personal-research",action="store_true")
     p.add_argument("--allow-private-manifest-write",action="store_true")
     p.add_argument("--allow-private-ws-cache-write",action="store_true")
+    p.add_argument("--reviewed-recovery-claim-sha256")
+    p.add_argument("--recovery-not-before-ms",type=int)
+    p.add_argument("--confirm-owner-reviewed-recovery",action="store_true")
     a=p.parse_args(argv)
     report=rotate_n50_ws_owner_epoch_once(
         state_directory=a.state_directory,epoch_root=a.epoch_root,
@@ -240,6 +317,9 @@ def main(argv:list[str]|None=None)->int:
         confirm_region_and_personal_research=a.confirm_region_and_personal_research,
         allow_private_manifest_write=a.allow_private_manifest_write,
         allow_private_ws_cache_write=a.allow_private_ws_cache_write,
+        reviewed_recovery_claim_sha256=a.reviewed_recovery_claim_sha256,
+        recovery_not_before_ms=a.recovery_not_before_ms,
+        confirm_owner_reviewed_recovery=a.confirm_owner_reviewed_recovery,
     )
     print(json.dumps(report,sort_keys=True,separators=(",",":"),ensure_ascii=True))
     return 0 if report["status"] in (
