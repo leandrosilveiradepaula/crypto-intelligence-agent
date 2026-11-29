@@ -1,0 +1,27 @@
+# D554 — disponibilização agrupada, sem reabrir a pesquisa
+
+## Produto e estado operacional
+
+D553 integrado em cd30de2e1727f743e82712c72e4116c2ec396e66, árvore bc1a36b303fd5c076ea1162b6e00465268c0a4ef idêntica ao head a0968cf5b79071cf0ba776d3fdef2cdf335caa1f; CI 46269223040/46269222971 SUCCESS, revisão 6103144621. Inclui D549/D550/D551/D552/D553. O pacote D554 não é outro motor nem outra coleta: uma entrada administrativa local para disponibilizar exatamente esse produto.
+
+Consulta real 29/11/2026 UTC: executor de pesquisa D547 c227a797fa3a44e3762b84c996229fe8a8bcb3ab; runner e unidade conferidos por SHA256; nenhum job de pesquisa concorrente. PAPER motor e painel ativos, ambos checkout D515/drop-ins 90 e 91, 1 posição encerrada, zero abertas, orders_sent=false. O MCP não conseguiu ler o checkout privado por permissão e não dispõe de execução administrativa root. O SHA D515 esperado pelo instalador continua sendo o pin de D525, a conferir localmente, não uma nova leitura Git bem-sucedida.
+
+Gate PAPER existente D525 não satisfeito: J1 WS e rotate inactive; última execução WS 28/11 23:59:31 UTC exit65 ws_owner_window_epoch_unavailable. Fallback REST timer ativo, última execução 29/11 13:02 UTC exit65 catchup_exceeds_48h_owner_review, zero requests. Evidência #671 e #4 comentário 7256875502. Não reiniciar J1, remover limite de catch-up ou mudar sua origem para instalar painel. D554 exige WS/rotate ativos e último serviço WS bem-sucedido, fallback REST inativo. A recuperação de J1 permanece gate independente; não confundir situação atual com reabertura do aceite histórico D360.
+
+## Uma entrada administrativa, quatro fases
+
+Arquivo: `deploy/vps/research/owner_grouped_research_ui_d554_once.sh`. Após CI, revisão e integração do instalador, obter o arquivo exclusivamente do SHA integrado D554 e verificar seu blob Git antes de executar localmente. Não usar master/main mutável. Com root local, host explicitamente pinado, SHA de produto acima e fase:
+
+    CIA_D554_EXPECT_HOST="<host conferido localmente>" bash "$SCRIPT" \
+      cd30de2e1727f743e82712c72e4116c2ec396e66 all
+
+- `preflight`: checkout público root-controlled e pinado; checar hashes/lock/estado do executor, ler plano/permit como owner, validar journal e perfil PAPER com D505, ler relatório 1h real via D552 e, se já existir 5m, comparação D550/D553. Sem alterar serviços, sem emitir permit, sem ordens, sem GET de mercado. A leitura de relatório usa limite de endereço virtual de 144 MiB como ensaio conservador frente aos 192 MiB do painel; falha real impede cutover, não aumenta permissões/memória. O gate J1 é reportado separadamente.
+- `research`: reusa D551 code-only, verifica runner/unidade/lock e ausência de concorrentes; não altera unidade, runner, plano, coorte, origem, candles ou quota. Confirmação local explícita AUTORIZO CONTINUIDADE HISTORICA. Instala exatamente o produto D553 e emite, como owner sob locks existentes, permit único até o máximo finito de 365 dias após observação original, sem renovar timestamps. Se já estiver instalado/permitido, verifica sem substituir. Recibos D554_RESEARCH=PASS e D554_RESEARCH_CODE_SHA, digest e prazo do permit. Não inicia campanha.
+- `paper`: preflight real, gate J1, pin D515/overrides/ExecStart e memória atual. Reusa transação D525, confirmação AUTORIZO CUTOVER PAPER, zero abertas antes/depois de parar motor, lock de perfil, checkout owner separado e drop-ins 92. Só acrescenta opt-in --annual-report-directory ao ExecStart original do painel. Antes do novo motor, valida GET 1h com mesmo hash do preflight, 240 cenários e 48 por horizonte; 5m/comparação ausentes devem responder 503, ou se presentes devem corresponder aos hashes e contrato. Preserva os demais endpoints e guardas. Falha aciona rollback dos dois overrides novos, sem apagar diário/perfil ou mudar J1. Recibos D554_ANNUAL_REPORT_ENDPOINT=PASS_240_SCENARIOS e D554_RELEASE=PASS. Não afirmar interface disponível sem eles e pós-verificação dos serviços.
+- `all`: research primeiro, paper depois. Se paper indisponível (incluindo J1), retorna 75 ou erro e preserva sucesso da fase de pesquisa; não repetir atualização bem-sucedida. Confirmações locais são distintas por escopo, não novas autorizações de trading. É possível usar research sozinho agora e paper somente após resolver o gate J1. Não forçar paper.
+
+O código não foi instalado, não houve emissão real de permit ou leitura real do relatório pela nova interface. Testes sintéticos e sintaxe do instalador não provam execução root ou aceitação real. D554 não amplia o MCP nem tenta contornar sua falta de root. Não publicar caminhos privados nem saída integral dos relatórios no GitHub.
+
+## Continuidade
+
+Coleta real 2.646.760/5.245.798 (50,45% trade-5m); mark-5m zero. Automação de coleta habilitada, último acompanhamento 29/11 13:42 UTC bem-sucedido, pausa até 30/11 01:00:08 UTC (29/11 22h00 BRT). Não iniciar coleta antecipadamente, não trocar IP, conta ou endpoint; manter parada ao 10006 e retomadas graduais conforme #4. Após D554_RESEARCH=PASS e verificação do SHA/permit reais, atualizar apenas pin da automação existente, sem mudar pausa/escopo. Se não houver acesso administrativo, manter executor D547/automação como estão até o gate; não impedir a aquisição por esta entrega. Sem 730d, perfil, 50x/stops/sizing, ordens reais, exposição pública ou custo. O relatório de 5m e a validação reservada dependem dos dados e de seus gates; nenhuma aprovação financeira.
