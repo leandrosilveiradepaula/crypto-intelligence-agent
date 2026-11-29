@@ -47,7 +47,7 @@ class AnnualResultsTests(unittest.TestCase):
         with self.assertRaises(DataValidationError):
             project_annual_report(b'{"x":1,"x":2}',"1h")
 
-    @unittest.skipUnless(os.name=="posix" and os.geteuid()!=0 if os.name=="posix" else False,
+    @unittest.skipUnless(os.name=="posix" and getattr(os,"geteuid",lambda:0)()!=0,
                          "POSIX unprivileged private report storage")
     def test_fixed_names_private_read_and_ambiguity(self):
         with TemporaryDirectory() as tmp:
