@@ -42,7 +42,7 @@ def read_private(home, name, limit):
     with os.fdopen(_owner_file(home, name), "rb") as stream:
         before = os.fstat(stream.fileno())
         require(2 <= before.st_size <= limit)
-        raw = stream.read(limit + 1)
+        raw = stream.read(before.st_size + 1)
         require(len(raw) == before.st_size
                 and _identity(before) == _identity(os.fstat(stream.fileno())))
     return raw
