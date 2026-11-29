@@ -17,7 +17,8 @@ import re
 import sys
 import time
 
-from crypto_intelligence_agent.market_data import DataValidationError, DataGapError
+from crypto_intelligence_agent.market_data import DataValidationError, DataGapError, MarketDataError
+from crypto_intelligence_agent.j5_annual_research_d552 import read_annual_results
 from crypto_intelligence_agent.synthetic_margin_envelope import SyntheticMarginBasis
 from crypto_intelligence_agent.j3_intrahour_replay_d518 import read_latest_intrahour
 from crypto_intelligence_agent.j3_local_research_job_d522 import ResearchJob, ResearchBusy
@@ -60,6 +61,7 @@ from crypto_intelligence_agent.j5_paper_decision_funnel_d509 import (
 HOST, PORT = "127.0.0.1", 8766
 HTML = Path(__file__).resolve().parents[1] / "web/app/profile-lab.html"
 JS = Path(__file__).resolve().parents[1] / "web/app/profile-lab.js"
+ANNUAL_JS = JS.with_name("annual-results.js")
 _NAME = re.compile(r"rest-history-d461-[0-9a-f]{18}-([0-9]{13})(?:-w([0-9]{2,3}))?[.]json\Z")
 _MAX_SESSION_POSITIONS = 50  # recent history; older active positions are always pinned
 
@@ -471,6 +473,7 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
     paper_session_directory: Path | None = None
     demo_position_directory: Path | None = None
     research_job: ResearchJob | None = None
+    annual_report_directory: Path | None = None
 
     def log_message(self, fmt, *args):
         # Never log arbitrary client path, private profile or JSON body.
@@ -506,6 +509,16 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
             return self._respond(200, HTML.read_bytes(), "text/html; charset=utf-8")
         if self.path == "/profile-lab.js":
             return self._respond(200, JS.read_bytes(), "text/javascript; charset=utf-8")
+        if self.path == "/annual-results.js":
+            return self._respond(200, ANNUAL_JS.read_bytes(), "text/javascript; charset=utf-8")
+        if self.path in ("/api/annual-research/1h", "/api/annual-research/5m"):
+            directory = type(self).annual_report_directory
+            if directory is None:
+                return self._respond(503, {"status":"annual_report_reader_disabled","orders_sent":False})
+            try:
+                return self._respond(200, read_annual_results(directory, self.path.rsplit("/",1)[1]))
+            except (MarketDataError,OSError,ValueError,TypeError,ArithmeticError,RecursionError):
+                return self._respond(503, {"status":"annual_report_unavailable","orders_sent":False})
         if self.path == "/api/paper-session":
             path = type(self).paper_session_directory
             if path is None:
@@ -698,6 +711,8 @@ def main(argv=None) -> int:
     parser.add_argument("--historical-directory", type=Path)
     parser.add_argument("--paper-session-directory", type=Path)
     parser.add_argument("--demo-position-directory", type=Path)
+    parser.add_argument("--annual-report-directory", type=Path,
+                        help="Explicit opt-in to private finalized annual research reports")
     args=parser.parse_args(argv)
     if (args.enable_owner_paper_profile is not True
             or args.policy_file is None or args.historical_directory is None
@@ -713,6 +728,8 @@ def main(argv=None) -> int:
             _private_directory(args.paper_session_directory)
         if args.demo_position_directory is not None:
             _private_directory(args.demo_position_directory)
+        if args.annual_report_directory is not None:
+            _private_directory(args.annual_report_directory)
     except (DataValidationError,OSError,ValueError,TypeError):
         print(json.dumps({"status":"safe_profile_directory_unavailable",
                           "orders_sent":False}))
@@ -721,6 +738,7 @@ def main(argv=None) -> int:
     OwnerPaperProfileHandler.history_directory = args.historical_directory
     OwnerPaperProfileHandler.paper_session_directory = args.paper_session_directory
     OwnerPaperProfileHandler.demo_position_directory = args.demo_position_directory
+    OwnerPaperProfileHandler.annual_report_directory = args.annual_report_directory
     OwnerPaperProfileHandler.research_job = ResearchJob(policy_file=args.policy_file,
         history_directory=args.historical_directory)
     try:
