@@ -402,11 +402,11 @@ printf 'Para publicar o codigo PAPER acima, digite: AUTORIZO CUTOVER PAPER\n'
 APPROVAL=""
 if ! read -r -p 'Confirmacao: ' APPROVAL < /dev/tty; then
   printf 'D554_RELEASE=NOT_AUTHORIZED_NO_TTY\n'
-  exit 0
+  exit 75
 fi
 if [ "$APPROVAL" != "AUTORIZO CUTOVER PAPER" ]; then
   printf 'D554_RELEASE=NOT_AUTHORIZED\n'
-  exit 0
+  exit 75
 fi
 printf 'D554_RELEASE_AUTHORIZED=YES\n'
 
