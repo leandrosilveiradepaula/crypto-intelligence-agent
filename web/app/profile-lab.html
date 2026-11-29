@@ -199,7 +199,7 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <p>Consulte os backtests já concluídos. Nenhuma nova simulação é iniciada nesta tela.</p>
 <div class="notice">Pesquisa retrospectiva: 50x, stop de 1,5% do preço, entradas de 1h. O resultado líquido é condicionado às duas ordens intrabar e ao funding observado. Inclui valores estimados de posições ainda abertas; não é saldo de carteira, liquidação comprovada nem garantia de retorno.</div>
 <div class="grid" style="margin-top:12px">
-<label>Resolução das saídas<select id="annual-resolution"><option value="1h">1 hora</option><option value="5m">5 minutos</option></select></label>
+<label>Resolução das saídas<select id="annual-resolution"><option value="1h">1 hora</option><option value="5m">5 minutos</option><option value="comparison">Comparar 1h × 5m</option></select></label>
 <label>Horizonte de observação<select id="annual-horizon" disabled></select></label>
 <label>Estratégia de entrada<select id="annual-strategy" disabled></select></label>
 <label>Gestão de saída<select id="annual-exit" disabled></select></label>
@@ -207,8 +207,9 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <div class="actions" style="margin-top:12px"><button type="button" id="annual-refresh" class="secondary">Consultar relatório existente</button></div>
 <p id="annual-status" class="muted" role="status" aria-live="polite">Selecione a resolução para consultar os resultados salvos.</p>
 <div id="annual-metrics" class="decision-steps" aria-label="Resumo dos cenários" hidden></div>
+<details id="annual-overview" hidden style="margin:12px 0"><summary>Ver resumo dos cinco horizontes</summary><div id="annual-horizon-summary" class="results" style="margin-top:10px"></div></details>
 <div id="annual-rows" class="results" aria-live="polite"></div>
-<p class="muted">Horizonte é o limite de observação, não fechamento obrigatório. Os cenários são trajetórias hipotéticas independentes, não operações de uma carteira. Resultados de resoluções diferentes não formam comparação pareada automaticamente.</p>
+<p class="muted">Horizonte é o limite de observação, não fechamento obrigatório. Os cenários são trajetórias hipotéticas independentes, não operações de uma carteira. Resultados de resoluções diferentes não formam comparação pareada automaticamente. O modo comparativo exige os dois relatórios compatíveis; não confunde aumento de precisão com aumento de lucro.</p>
 </section>
 <footer>Ferramenta local e privada · R$ 0,00 adicional · Dados Bybit somente públicos · Ordens reais desativadas. O monitor de saídas e o coletor J1 não são alterados por esta página.</footer>
 </main>

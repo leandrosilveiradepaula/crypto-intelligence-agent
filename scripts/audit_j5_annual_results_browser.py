@@ -6,7 +6,9 @@ import json
 from pathlib import Path
 import shutil
 
-from crypto_intelligence_agent.j5_annual_research_d552 import project_annual_report
+from crypto_intelligence_agent.j5_annual_research_d552 import (
+    project_annual_report, project_annual_comparison,
+)
 
 ROOT=Path(__file__).resolve().parents[1]/"web/app"
 ORIGIN="http://127.0.0.1:8766"
@@ -17,7 +19,9 @@ def run(out_dir):
     from playwright.sync_api import sync_playwright, expect
     # CI explicitly adds tests/ to PYTHONPATH. Only synthetic fixtures here.
     from test_j3_resolution_comparison_d550 import report, raw
-    d=project_annual_report(raw(report("1h")),"1h")
+    hourly=raw(report("1h"))
+    d=project_annual_report(hourly,"1h")
+    comparison=project_annual_comparison(hourly,raw(report("5m",3,"-3")))
     out_dir.mkdir(parents=True,exist_ok=True)
     assets={"/":("profile-lab.html","text/html; charset=utf-8"),
             "/profile-lab.js":("profile-lab.js","text/javascript; charset=utf-8"),
@@ -36,6 +40,7 @@ def run(out_dir):
                 errors=[]
                 calls=[]
                 forbidden=[]
+                comparison_available=True
                 page.on("pageerror",lambda e:errors.append(str(e)))
                 def route(r):
                     url=r.request.url
@@ -50,6 +55,12 @@ def run(out_dir):
                     elif path=="/api/annual-research/1h":
                         calls.append("1h")
                         r.fulfill(status=200,json=d)
+                    elif path=="/api/annual-research/comparison":
+                        calls.append("comparison")
+                        if comparison_available:
+                            r.fulfill(status=200,json=comparison)
+                        else:
+                            r.fulfill(status=503,json={"status":"annual_report_unavailable","orders_sent":False})
                     else:
                         if path=="/api/annual-research/5m":
                             calls.append("5m")
@@ -62,6 +73,11 @@ def run(out_dir):
                 expect(page.locator("#annual-rows article")).to_have_count(6)
                 expect(page.locator("#annual-metrics")).to_be_visible()
                 expect(page.locator("#annual-status")).to_contain_text("6 cenários exibidos de 240")
+                page.locator("#annual-overview summary").click()
+                expect(page.locator("#annual-horizon-summary > div")).to_have_count(5)
+                expect(page.locator("#annual-horizon-summary")).to_contain_text("Positivo: 48")
+                page.locator("#annual-horizon").select_option("*")
+                expect(page.locator("#annual-rows article")).to_have_count(30)
                 page.locator("#annual-horizon").select_option("2160")
                 page.locator("#annual-strategy").select_option(d["strategies"][-1]["id"])
                 page.locator("#annual-exit").select_option(d["exit_variants"][-1]["id"])
@@ -82,11 +98,39 @@ def run(out_dir):
                 expect(page.locator("#annual-status")).to_contain_text("Relatório indisponível")
                 expect(page.locator("#annual-metrics")).to_be_hidden()
                 expect(page.locator("#annual-rows article")).to_have_count(0)
-                assert calls==["1h","5m"], calls
+                page.locator("#annual-resolution").select_option("comparison")
+                page.locator("#annual-refresh").click()
+                expect(page.locator("#annual-rows article")).to_have_count(6)
+                expect(page.locator("#annual-status")).to_contain_text("sem efeito pareado")
+                expect(page.locator("#annual-rows")).to_contain_text("5 minutos")
+                expect(page.locator("#annual-rows")).to_contain_text("Trajetórias completas: 3")
+                page.locator("#annual-overview summary").click()
+                expect(page.locator("#annual-horizon-summary")).to_contain_text("Positivo → Negativo: 48")
+                page.locator("#annual-horizon").select_option("*")
+                page.locator("#annual-exit").select_option(d["exit_variants"][0]["id"])
+                expect(page.locator("#annual-rows article")).to_have_count(5)
+                page.locator("#annual-horizon").select_option("2160")
+                expect(page.locator("#annual-rows article")).to_have_count(1)
+                page.locator("#annual-rows summary").first.focus()
+                page.keyboard.press("Enter")
+                expect(page.locator("#annual-rows details").first).to_have_attribute("open","")
+                overflow_compare=section.evaluate("""el=>Math.max(el.scrollWidth-el.clientWidth,
+                    ...Array.from(el.querySelectorAll('select,button,article')).map(
+                      n=>n.getBoundingClientRect().right-el.getBoundingClientRect().right))""")
+                assert overflow_compare<=1, f"comparison section overflow {width}: {overflow_compare}"
+                section.screenshot(path=str(out_dir/f"annual-comparison-{width}.png"))
+                comparison_available=False
+                page.locator("#annual-refresh").click()
+                expect(page.locator("#annual-status")).to_contain_text("Comparação indisponível")
+                expect(page.locator("#annual-overview")).to_be_hidden()
+                expect(page.locator("#annual-rows article")).to_have_count(0)
+                assert calls==["1h","5m","comparison","comparison"], calls
                 assert not forbidden, forbidden
                 assert not errors, errors
                 records.append({"width":width,"overflow":overflow,"fixture_only":True,
-                                "no_profile_post":True,"missing_report_cleared":True})
+                                "no_profile_post":True,"missing_report_cleared":True,
+                                "comparison_overflow":overflow_compare,
+                                "missing_comparison_cleared":True})
                 ctx.close()
         finally:
             browser.close()
