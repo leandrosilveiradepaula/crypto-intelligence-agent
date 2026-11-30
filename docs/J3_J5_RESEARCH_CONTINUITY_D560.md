@@ -39,7 +39,9 @@ novos parâmetros dependem de evidência e permanecem configuráveis.
 
 ## Gates
 Código e testes candidatos; CI Linux/Windows/browser, revisão e
-integração antes de instalador root-controlado pinado. Não instalar
+integração antes de executar o instalador root-controlado pinado
+install_post_collection_d560_once.sh --confirm-offline-research-only SHA TREE HOST.
+Instala somente as duas unidades offline, marker final, sem tocar D558/PAPER. Não instalar
 durante coleta/replay, não modificar D558. Timer offline só será
 habilitado após gate administrativo, nenhum endpoint público. Testes
 mockados de espera, claim, falha, ausência de retry, congelamento,

@@ -413,7 +413,9 @@ function showPositions(id,positions,emptyText) {
     const progress=document.createElement("div");
     progress.className="muted";
     const initial=Number(p.initial_units), filled=Number(p.filled_exit_units);
-    if (Number.isFinite(initial) && initial>0 && Number.isFinite(filled) &&
+    if (p.initial_units!==null && p.initial_units!=="" &&
+        p.filled_exit_units!==null && p.filled_exit_units!=="" &&
+        Number.isFinite(initial) && initial>0 && Number.isFinite(filled) &&
         filled>=0 && filled<=initial) {
       progress.textContent="Quantidade encerrada: "+new Intl.NumberFormat("pt-BR",
         {maximumFractionDigits:2}).format(100*filled/initial)+"% da quantidade inicial (PAPER)";

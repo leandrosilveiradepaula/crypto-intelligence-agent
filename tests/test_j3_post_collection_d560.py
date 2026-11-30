@@ -108,6 +108,18 @@ class PostCollectionTests(unittest.TestCase):
         self.assertIn("stopped", orchestrate(io)["status"])
         self.assertEqual(io.calls.count("freeze"), 1)
 
+    def test_failed_comparison_latches_no_reserved_actions(self):
+        from crypto_intelligence_agent.market_data import DataValidationError
+        io = Fake()
+        io.files[FINE] = {}
+        def bad(_):
+            raise DataValidationError("incompatible")
+        io.compare = bad
+        self.assertEqual(orchestrate(io)["status"], "stopped_comparison_requires_review")
+        self.assertIn(FAILURE, io.files)
+        self.assertNotIn("freeze", io.calls)
+        self.assertEqual(orchestrate(io)["status"], "stopped_evidence_requires_review")
+
     def test_systemd_is_offline_and_separate(self):
         root = Path(__file__).resolve().parents[1] / "deploy/vps/research/post_collection"
         service = (root / "cia-post-collection.service").read_text()
@@ -115,3 +127,7 @@ class PostCollectionTests(unittest.TestCase):
                      "User=cia-probe", "RuntimeMaxSec=24h", "Restart=no"):
             self.assertIn(line, service)
         self.assertIn("Persistent=true", (root / "cia-post-collection.timer").read_text())
+        install = (root.parent / "install_post_collection_d560_once.sh").read_text()
+        self.assertIn("systemctl enable --now \"$TIMER\"", install)
+        self.assertNotIn("systemctl restart", install)
+        self.assertNotIn("systemctl start \"$SERVICE\"", install)

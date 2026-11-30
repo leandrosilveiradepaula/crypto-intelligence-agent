@@ -18,6 +18,8 @@ from crypto_intelligence_agent.j3_frozen_validation_d549 import (
     MAX_CONTRACT_BYTES, MAX_REPORT_BYTES, validate_contract, decode_json,
 )
 from crypto_intelligence_agent.j3_resolution_comparison_d550 import compare_annual_reports
+from crypto_intelligence_agent.j3_financial_evidence_d542 import summarize_financial_replay
+from crypto_intelligence_agent.j3_long_history_d528 import load_plan
 from crypto_intelligence_agent.j4_private_paper_ws_operator_d425 import _private_directory
 from crypto_intelligence_agent.market_data import DataValidationError
 from crypto_intelligence_agent.paper_profile_d487 import snapshot
@@ -54,7 +56,7 @@ def orchestrate(io):
     if io.exists(DONE):
         return {"status": "frozen_receipt_exists_register_digest_externally"}
     if io.exists(FAILURE):
-        return {"status": "stopped_preflight_requires_review"}
+        return {"status": "stopped_evidence_requires_review"}
     if not io.exists(FINE):
         if io.exists(REPLAY_CLAIM) or io.exists(FREEZE_CLAIM) or io.exists(CONTRACT):
             return {"status": "stopped_incomplete_claim_requires_review"}
@@ -71,9 +73,17 @@ def orchestrate(io):
         code = io.task("replay-annual-5m")
         if code != 0 or not io.exists(FINE):
             return {"status": "stopped_development_claim_preserved", "exit_code": code}
+    if not io.exists(CONTRACT) and io.exists(FREEZE_CLAIM):
+        return {"status": "stopped_freeze_claim_preserved"}
     # The comparison validates both reports and the complete same-config grid.
     # It is not a paired effect or a reason to pick a winning strategy.
-    evidence = io.compare(state.plan_sha256)
+    try:
+        evidence = io.compare(state.plan_sha256)
+    except (DataValidationError, OSError, ValueError, TypeError, KeyError,
+            ArithmeticError, RecursionError, MemoryError) as exc:
+        io.publish(FAILURE, {"plan_sha256": state.plan_sha256,
+                             "stage": "comparison", "error_type": type(exc).__name__})
+        return {"status": "stopped_comparison_requires_review"}
     if not io.exists(CONTRACT):
         if io.exists(FREEZE_CLAIM):
             return {"status": "stopped_freeze_claim_preserved"}
@@ -103,7 +113,7 @@ class Local:
         require(subprocess.check_output(git + ["rev-parse", "HEAD"], text=True,
                                         timeout=10).strip() == PIN)
         require(not subprocess.check_output(
-            git + ["status", "--porcelain", "--untracked-files=no"],
+            git + ["--no-optional-locks", "status", "--porcelain", "--untracked-files=no"],
             text=True, timeout=30).strip())
 
     def exists(self, name):
@@ -127,6 +137,14 @@ class Local:
 
     def verify_hourly(self, plan_digest):
         report = decode_json(self.hourly(), MAX_REPORT_BYTES)
+        require(load_plan(_private_directory(HISTORY)).digest == plan_digest)
+        summary = summarize_financial_replay(report)
+        require(summary["scenario_count"] == 240)
+        for key, name in (("matrix_sha256", "d530_entry_controls_matrix.json"),
+                          ("entry_experiments_sha256", "d532_squeeze_optimization.json"),
+                          ("exit_experiments_sha256", "d533_runner_experiments.json")):
+            require(sha256((EXECUTOR / "repo/docs/examples" / name).read_bytes()).hexdigest()
+                    == report["manifest"][key])
         require(report.get("partition") == "development"
                 and report.get("resolution") == "1h"
                 and report.get("scenario_count") == 240
