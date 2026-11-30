@@ -257,6 +257,49 @@ class N50WSEpochRotationTests(unittest.TestCase):
         self.assertEqual(capture.call_count,1)
         self.assertEqual(self.read(OBS+1000).ws_directory,self.ws1)
 
+    def test_reviewed_recovery_preserves_failed_claim_and_is_single_use(self):
+        due=T+37*HOUR+75_000
+        later=T+62*HOUR+75_000
+        opts=dict(state_directory=self.state,epoch_root=self.root,
+                  allow_private_rotation=True,allow_public_network=True,
+                  confirm_region_and_personal_research=True,
+                  allow_private_manifest_write=True,allow_private_ws_cache_write=True)
+        with patch.object(rotate,"capture_and_seal_current_rank_once",
+                          return_value={"status":"abstain","requests_attempted":4}) as capture, \
+             patch.object(rotate,"cache_current_n50_ws_metadata_once",
+                          side_effect=AssertionError("NO META GET")):
+            first=rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:due)
+            self.assertEqual(first["status"],"n50_ws_rotation_rank_abstain_no_retry")
+            marker=next(self.state.glob("rotation-attempt-*.claim"))
+            original=marker.read_bytes()
+            digest=sha256(original).hexdigest()
+            pointer=(self.state/epoch.FILE_NAME).read_bytes()
+            # Normal timer and malformed or premature reviews must not request data.
+            normal=rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:later)
+            self.assertEqual(normal["status"],"n50_ws_rotation_already_attempted_no_get")
+            review=dict(reviewed_recovery_claim_sha256=digest,
+                        recovery_not_before_ms=due+24*HOUR,
+                        confirm_owner_reviewed_recovery=True)
+            for changes in ({"reviewed_recovery_claim_sha256":"0"*64},
+                            {"recovery_not_before_ms":later+HOUR},
+                            {"recovery_not_before_ms":due+23*HOUR},
+                            {"confirm_owner_reviewed_recovery":False}):
+                out=rotate.rotate_n50_ws_owner_epoch_once(
+                    **opts,clock_ms=lambda:later,**{**review,**changes})
+                self.assertEqual(out["rank_network_requests"],0)
+                self.assertFalse(out["attempt_claimed"])
+            self.assertEqual(capture.call_count,1)
+            out=rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:later,**review)
+            self.assertEqual(out["status"],"n50_ws_rotation_rank_abstain_no_retry")
+            self.assertTrue(out["reviewed_recovery"])
+            self.assertTrue(out["prior_rotation_claim_preserved"])
+            retry=rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:later,**review)
+            self.assertEqual(retry["status"],"n50_ws_rotation_already_attempted_no_get")
+            self.assertEqual(capture.call_count,2)
+            self.assertEqual(marker.read_bytes(),original)
+            self.assertEqual((self.state/epoch.FILE_NAME).read_bytes(),pointer)
+            self.assertEqual(len(list(self.state.glob("rotation-reviewed-recovery-*.claim"))),1)
+
     def test_owner_ws_cli_uses_current_pointer_not_old_static_directories(self):
         from scripts import run_j1_n50_ws_owner_active_once as cli
         all_flags=[
