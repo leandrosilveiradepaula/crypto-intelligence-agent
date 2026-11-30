@@ -5,7 +5,7 @@ The HTTP client chooses only a known report resolution, never a filename.
 """
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import Context, Decimal, localcontext
 from hashlib import sha256
 import re
 
@@ -100,7 +100,12 @@ def project_annual_report(raw, resolution):
             item = {k: x[k] for k in ("strategy", "exit_variant", "horizon_hours",
                                      "candidate_count", "complete_trade_paths",
                                      "missing_trade_paths", "monthly_entry_cohorts")}
-            item.update({"conditional_net_range_quote": bounds, "sign": sign,
+            with localcontext(Context(prec=128)):
+                mean = ([format((Decimal(v) / x["complete_trade_paths"]).quantize(
+                    Decimal(".000000000001")), "f") for v in bounds]
+                    if bounds is not None and x["complete_trade_paths"] else None)
+            item.update({"conditional_net_range_quote": bounds,
+                         "conditional_mean_per_complete_path_quote": mean, "sign": sign,
                          "orders": {}})
             for order in _ORDERS:
                 v = x["orders"][order]
@@ -113,6 +118,10 @@ def project_annual_report(raw, resolution):
                     bps: {k: a[k] for k in ("evaluated", "possible_breaches", "unavailable")}
                     for bps, a in v["stress"].items()}
             entries.append(item)
+        pairs = summary["paired_exit_comparisons"]
+        # Every pair uses the existing D542 same-report comparison, not
+        # subtraction across strategies/resolutions or partially matched paths.
+        _require(len(pairs) == 600)
         return {"schema_version": SCHEMA, "status": "annual_report_available",
                 "resolution": resolution, "partition": "development",
                 "requested_days": 365, "scenario_count": 240,
@@ -123,7 +132,9 @@ def project_annual_report(raw, resolution):
                 "funding_calendar_verified": False, "liquidation_verified": False,
                 "portfolio_simulated": False, "out_of_sample_results_validated": False,
                 "winner_selected": False, "profile_modified": False,
-                "orders_sent": False, "public_gets": 0, "rows": entries}
+                "orders_sent": False, "public_gets": 0, "rows": entries,
+                "paired_exit_comparisons": pairs,
+                "paired_exit_comparison_method": summary["comparison_method"]}
     except (KeyError, TypeError, ValueError, ArithmeticError, AttributeError, RecursionError) as exc:
         raise DataValidationError("D552 malformed annual report") from exc
 

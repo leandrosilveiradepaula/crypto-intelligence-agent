@@ -41,6 +41,17 @@ def run(out_dir):
                 calls=[]
                 forbidden=[]
                 comparison_available=True
+                paper_available=True
+                paper_session={"position_count":1,"open_position_count":1,
+                    "closed_position_count":0,"intent_count":1,
+                    "intents":[{"symbol":"TESTUSDT","side":"LONG","status":"FILLED",
+                                "filled_units":"10","requested_units":"10"}],
+                    "positions":[{"symbol":"TESTUSDT","side":"LONG","status":"PARTIAL",
+                                  "remaining_units":"4","initial_units":"10","filled_exit_units":"6",
+                                  "stop_mark_price":"90","target_prices":["110"],
+                                  "requested_margin_quote":"1","leverage_at_intent":50,
+                                  "as_of_ms":1796068800000,"exit_orders":[{"kind":"TARGET",
+                                  "status":"FILLED","filled_units":"6"}]}]}
                 page.on("pageerror",lambda e:errors.append(str(e)))
                 def route(r):
                     url=r.request.url
@@ -52,6 +63,11 @@ def run(out_dir):
                     if path in assets:
                         name,ctype=assets[path]
                         r.fulfill(status=200,content_type=ctype,body=(ROOT/name).read_bytes())
+                    elif path=="/api/paper-session":
+                        if paper_available:
+                            r.fulfill(status=200,json=paper_session)
+                        else:
+                            r.fulfill(status=503,json={"status":"unavailable"})
                     elif path=="/api/annual-research/1h":
                         calls.append("1h")
                         r.fulfill(status=200,json=d)
@@ -68,17 +84,43 @@ def run(out_dir):
                 page.route("**/*",route)
                 page.goto(ORIGIN+"/",wait_until="load")
                 expect(page.locator("#annual-metrics")).to_be_hidden()
+                expect(page.locator("#paper-position-rows")).to_contain_text("Quantidade encerrada: 60%")
+                expect(page.locator("#paper-position-rows")).to_contain_text("Último checkpoint do diário")
+                page.locator("#paper-position-rows summary").click()
+                expect(page.locator("#paper-position-rows")).to_contain_text("Alvo · FILLED · quantidade preenchida: 6")
+                paper_available=False
+                page.locator("#paper-session-refresh").click()
+                expect(page.locator("#paper-position-rows")).to_contain_text("Estado não disponível")
+                expect(page.locator("#paper-session-rows > div")).to_have_count(0)
                 assert not calls
                 page.locator("#annual-refresh").click()
                 expect(page.locator("#annual-rows article")).to_have_count(6)
                 expect(page.locator("#annual-metrics")).to_be_visible()
                 expect(page.locator("#annual-status")).to_contain_text("6 cenários exibidos de 240")
+                page.locator("#annual-entry-overview summary").click()
+                expect(page.locator("#annual-entry-summary > div")).to_have_count(8)
+                expect(page.locator("#annual-entry-summary")).to_contain_text("Positivos: 6")
+                page.locator("#annual-entry-overview summary").click()
+                page.locator("#annual-pairs summary").click()
+                expect(page.locator("#annual-pair-result")).to_contain_text("Diferença líquida condicional A − B")
+                expect(page.locator("#annual-pair-result")).to_contain_text("Trajetórias completas: 4")
+                a,b = d["exit_variants"][0]["id"], d["exit_variants"][1]["id"]
+                page.locator("#annual-pair-a").select_option(b)
+                expect(page.locator("#annual-pair-result")).to_contain_text("Escolha duas saídas diferentes")
+                page.locator("#annual-pair-b").select_option(a)
+                expect(page.locator("#annual-pair-result")).to_contain_text("Diferença líquida condicional A − B")
+                page.locator("#annual-pairs summary").click()
                 page.locator("#annual-overview summary").click()
                 expect(page.locator("#annual-horizon-summary > div")).to_have_count(5)
                 expect(page.locator("#annual-horizon-summary")).to_contain_text("Positivo: 48")
                 page.locator("#annual-horizon").select_option("*")
                 expect(page.locator("#annual-rows article")).to_have_count(30)
                 page.locator("#annual-horizon").select_option("2160")
+                page.locator("#annual-strategy").select_option("*")
+                expect(page.locator("#annual-rows article")).to_have_count(48)
+                expect(page.locator("#annual-rows")).to_contain_text("Média condicional por trajetória completa")
+                page.locator("#annual-exit").select_option(d["exit_variants"][0]["id"])
+                expect(page.locator("#annual-rows article")).to_have_count(8)
                 page.locator("#annual-strategy").select_option(d["strategies"][-1]["id"])
                 page.locator("#annual-exit").select_option(d["exit_variants"][-1]["id"])
                 expect(page.locator("#annual-rows article")).to_have_count(1)
@@ -97,6 +139,8 @@ def run(out_dir):
                 page.locator("#annual-refresh").click()
                 expect(page.locator("#annual-status")).to_contain_text("Relatório indisponível")
                 expect(page.locator("#annual-metrics")).to_be_hidden()
+                expect(page.locator("#annual-pairs")).to_be_hidden()
+                expect(page.locator("#annual-entry-overview")).to_be_hidden()
                 expect(page.locator("#annual-rows article")).to_have_count(0)
                 page.locator("#annual-resolution").select_option("comparison")
                 page.locator("#annual-refresh").click()
