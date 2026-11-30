@@ -1,0 +1,11 @@
+[Unit]
+Description=Crypto Intelligence persistent offline research readiness check
+
+[Timer]
+OnCalendar=*-*-* *:12:15 UTC
+AccuracySec=1s
+Persistent=true
+Unit=cia-post-collection.service
+
+[Install]
+WantedBy=timers.target

@@ -290,6 +290,7 @@ async function loadPaperSession() {
     $("paper-session-details").textContent =
       "Diário da sessão ainda indisponível. Não presumir posições ou fills.";
     $("paper-position-rows").textContent="Estado não disponível.";
+    $("paper-session-rows").replaceChildren();
     $("paper-scorecard-metrics").replaceChildren();
     $("paper-scorecard-note").textContent="Desempenho indisponível: diário PAPER não confirmado.";
   }
@@ -409,7 +410,38 @@ function showPositions(id,positions,emptyText) {
     } else {
       pnl.textContent="Resultado financeiro não disponível para esta demonstração.";
     }
-    card.append(symbol,detail,levels,summary,pnl);
+    const progress=document.createElement("div");
+    progress.className="muted";
+    const initial=Number(p.initial_units), filled=Number(p.filled_exit_units);
+    if (Number.isFinite(initial) && initial>0 && Number.isFinite(filled) &&
+        filled>=0 && filled<=initial) {
+      progress.textContent="Quantidade encerrada: "+new Intl.NumberFormat("pt-BR",
+        {maximumFractionDigits:2}).format(100*filled/initial)+"% da quantidade inicial (PAPER)";
+    } else {
+      progress.textContent="Percentual de saída indisponível.";
+    }
+    const checkpoint=document.createElement("div");
+    checkpoint.className="muted";
+    checkpoint.textContent=Number.isSafeInteger(p.as_of_ms) && p.as_of_ms>0 ?
+      "Último checkpoint do diário: "+new Date(p.as_of_ms).toLocaleString("pt-BR") :
+      "Último checkpoint não informado.";
+    const exits=document.createElement("details");
+    const exitTitle=document.createElement("summary");
+    exitTitle.textContent="Ordens de saída simuladas (não são ordens na corretora)";
+    exits.append(exitTitle);
+    for (const order of (Array.isArray(p.exit_orders)?p.exit_orders:[])) {
+      const line=document.createElement("div");
+      line.className="muted";
+      line.textContent=(order.kind==="STOP"?"Stop":order.kind==="TARGET"?"Alvo":"Saída")+
+        " · "+String(order.status)+" · quantidade preenchida: "+String(order.filled_units);
+      exits.append(line);
+    }
+    if (exits.childElementCount===1) {
+      const line=document.createElement("div");
+      line.textContent="Nenhum registro de saída disponível.";
+      exits.append(line);
+    }
+    card.append(symbol,detail,progress,levels,summary,pnl,checkpoint,exits);
     root.append(card);
   }
 }

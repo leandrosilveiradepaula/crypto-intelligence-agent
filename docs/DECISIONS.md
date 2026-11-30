@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## D560 — fluxo de pesquisa pós-coleta e avaliação conjunta (30/11/2026 UTC)
+
+PO autorizou P1–P5 simultaneamente. Reusar aquisição instalada D558, replay D547 e contrato D549; pós-coleta offline com claim durável e engine D555 pinado. Comparar todas entradas e saídas por cobertura, média condicional, realizado/residual, coortes e stress; sem escolha automática ou alteração de perfil. Congelar reservas somente após desenvolvimento compatível e registrar digest externamente antes de validação/holdout. Sem aumentar quota, ordem real ou gasto. #791 e docs/J3_J5_RESEARCH_CONTINUITY_D560.md.
+
 ## D558 — continuidade de aquisição deve residir na VPS (30/11/2026 UTC)
 
 PO solicitou eliminar a dependência das automações do chat após ausência de coleta noturna. D558 substitui a retomada externa por timer systemd local persistente de lotes D543/D536, estado privado e pausa conservadora compartilhada com REST/rotação J1; sem novo coletor, mudança de quotas ou ampliação de permissões. Mantém recuperação de causas desconhecidas separada, preserva WS e histórico, exige gates de implantação e prova operacional. Ver docs/J3_LOCAL_SUPERVISOR_D558.md e issue #788.

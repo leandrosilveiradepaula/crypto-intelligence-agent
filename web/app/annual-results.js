@@ -116,11 +116,13 @@
     if (!model) return;
     const all = $("horizon").value === "*";
     const rows = model.rows.filter(r => (all || r.horizon_hours === Number($("horizon").value)) &&
-      r.strategy === $("strategy").value && ($("exit").value === "*" || r.exit_variant === $("exit").value));
+      ($("strategy").value === "*" || r.strategy === $("strategy").value) && ($("exit").value === "*" || r.exit_variant === $("exit").value));
     const names = new Map(model.exit_variants.map(v => [v.id, v.label]));
+    const strategies = new Map(model.strategies.map(v => [v.id, v.label]));
     const comparison = model.resolution === "comparison";
     const items = rows.map(row => {
       const label = (all ? horizon(row.horizon_hours) + " · " : "") +
+        ($("strategy").value === "*" ? (strategies.get(row.strategy) || row.strategy) + " · " : "") +
         (names.get(row.exit_variant) || row.exit_variant);
       if (comparison) return comparisonCard(row, label);
       const card = document.createElement("article");
@@ -129,6 +131,8 @@
       card.append(title, text("span", labels[row.sign], "muted"),
         text("span", range(row.conditional_net_range_quote), "mono"),
         text("span", "Líquido condicional agregado · não é saldo de carteira", "muted"),
+        text("span", "Média condicional por trajetória completa: " +
+          range(row.conditional_mean_per_complete_path_quote), "muted"),
         text("span", "Trajetórias completas: " + count(row.complete_trade_paths) +
           " de " + count(row.candidate_count) + " · sem cobertura: " + count(row.missing_trade_paths)),
         text("span", "Meses com limite inferior positivo: " +
@@ -208,7 +212,7 @@
       model = d;
       opts($("horizon"), [...d.horizons_hours.map(h => ({id: h, label: horizon(h)})),
         {id: "*", label: "Todos os horizontes"}]);
-      opts($("strategy"), d.strategies);
+      opts($("strategy"), [...d.strategies, {id: "*", label: "Todas as estratégias"}]);
       opts($("exit"), [{id: "*", label: "Todas as saídas"}, ...d.exit_variants]);
       if (resolution === "comparison") {
         const total = (key, sign) => d.rows.filter(r => r[key].conditional_sign === sign).length;

@@ -33,6 +33,8 @@ class AnnualResultsTests(unittest.TestCase):
         self.assertFalse(out["winner_selected"])
         self.assertFalse(out["portfolio_simulated"])
         self.assertEqual(out["rows"][0]["conditional_net_range_quote"],["8","12"])
+        self.assertEqual(out["rows"][0]["conditional_mean_per_complete_path_quote"],
+                         ["2.000000000000","3.000000000000"])
         self.assertEqual(out["rows"][0]["orders"]["adverse_first"]["open_at_horizon"],1)
         self.assertEqual(out["rows"][0]["orders"]["adverse_first"]["stress"]["150"]["evaluated"],4)
 
@@ -68,6 +70,7 @@ class AnnualResultsTests(unittest.TestCase):
         out=project_annual_report(raw(report("5m",matched=3)),"5m")
         self.assertEqual(out["sign_counts"]["unavailable"],240)
         self.assertIsNone(out["rows"][0]["conditional_net_range_quote"])
+        self.assertIsNone(out["rows"][0]["conditional_mean_per_complete_path_quote"])
         self.assertEqual(out["rows"][0]["orders"]["adverse_first"]["funding_unavailable_paths"],1)
 
     def test_reject_wrong_resolution_partition_and_invalid_grid(self):

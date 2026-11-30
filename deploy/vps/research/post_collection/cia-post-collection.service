@@ -1,0 +1,35 @@
+[Unit]
+Description=Crypto Intelligence offline annual replay and freeze (no reserved replay)
+ConditionPathExists=/opt/cia-post-collection/activated
+
+[Service]
+Type=exec
+User=cia-probe
+Group=cia-probe
+WorkingDirectory=/opt/cia-post-collection/repo
+ExecStart=/home/cia-probe/agent/ws-venv/bin/python -I -B /opt/cia-post-collection/repo/scripts/run_j3_post_collection_d560.py
+RuntimeMaxSec=24h
+Restart=no
+UMask=0077
+Nice=15
+CPUWeight=20
+IOWeight=20
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONNOUSERSITE=1
+ReadWritePaths=/home/cia-probe/agent/d528-history-20261124
+ReadWritePaths=/home/cia-probe/agent/d541-research-results
+ReadWritePaths=/home/cia-probe/agent/d539-history.lock
+StandardOutput=journal
+StandardError=journal

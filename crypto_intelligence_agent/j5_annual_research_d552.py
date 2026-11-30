@@ -5,7 +5,7 @@ The HTTP client chooses only a known report resolution, never a filename.
 """
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import Context, Decimal, localcontext
 from hashlib import sha256
 import re
 
@@ -100,7 +100,12 @@ def project_annual_report(raw, resolution):
             item = {k: x[k] for k in ("strategy", "exit_variant", "horizon_hours",
                                      "candidate_count", "complete_trade_paths",
                                      "missing_trade_paths", "monthly_entry_cohorts")}
-            item.update({"conditional_net_range_quote": bounds, "sign": sign,
+            with localcontext(Context(prec=128)):
+                mean = ([format((Decimal(v) / x["complete_trade_paths"]).quantize(
+                    Decimal(".000000000001")), "f") for v in bounds]
+                    if bounds is not None and x["complete_trade_paths"] else None)
+            item.update({"conditional_net_range_quote": bounds,
+                         "conditional_mean_per_complete_path_quote": mean, "sign": sign,
                          "orders": {}})
             for order in _ORDERS:
                 v = x["orders"][order]
