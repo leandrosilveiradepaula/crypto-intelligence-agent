@@ -12,8 +12,8 @@ from dataclasses import asdict, replace
 import json
 import os
 from pathlib import Path
-import stat
 import subprocess
+import sqlite3
 import sys
 import time
 
@@ -227,7 +227,13 @@ def tick():
             if not j1_quiescent_and_healthy():
                 emit(status="deferred_j1_or_competing_service",public_gets=0)
                 return 0
-            home,plan,permit=bind_plan(state)
+            try:
+                home,plan,permit=bind_plan(state)
+            except (MarketDataError,OSError,ValueError,TypeError,ArithmeticError) as exc:
+                state=halt(state,now_ms(),"unclassified_failure",block_rest=False)
+                save_state(state)
+                emit(status="halted",reason=state.reason,error_type=type(exc).__name__,public_gets=0)
+                return 1
             with owner_lock(home):
                 actual=snapshot(home,plan)
                 if actual!=state.coverage:
@@ -266,7 +272,7 @@ def tick():
                         after,outcome,gets=collect_one(home,plan,permit,pending,slot[1])
                         result=settle(pending,after,now_ms(),outcome=outcome,gets=gets)
                 except (MarketDataError,J1BybitCaptureError,OSError,ValueError,TypeError,
-                        ArithmeticError,RuntimeError,subprocess.SubprocessError) as exc:
+                        ArithmeticError,RuntimeError,sqlite3.Error,subprocess.SubprocessError) as exc:
                     result=halt(pending,now_ms(),"unclassified_failure")
                     save_state(result)
                     emit(status="halted",reason=result.reason,error_type=type(exc).__name__,

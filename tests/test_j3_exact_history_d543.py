@@ -79,6 +79,25 @@ class ExactHistoryTests(unittest.TestCase):
             self.assertNotIn(seen[0],resumed)
             self.assertEqual(result["saved_candles"],30*288+24)
 
+    @patch("crypto_intelligence_agent.j3_long_history_d528.MIN_FREE_BYTES",0)
+    @patch("crypto_intelligence_agent.j3_exact_history_d543.MIN_FREE_BYTES",0)
+    def test_short_deadline_never_starts_another_get(self):
+        with TemporaryDirectory() as tmp:
+            home=Path(tmp)
+            clock=[NOW]
+            seen=[]
+            def transport(url,limit):
+                seen.append(url)
+                clock[0]+=40_000
+                return fake(url,limit)
+            d=collect_exact_batch(home=home,plan=PLAN,days=30,interval="5m",
+                client=BoundedBybitPublicClient(transport=transport,allow_long_history_research=True),
+                wall_ms=lambda:clock[0],max_gets=10,request_deadline_ms=NOW+60_000,
+                stop_on_gap=True)
+            self.assertEqual(len(seen),1)
+            self.assertEqual(d["saved_candles"],1000)
+            self.assertEqual(d["status"],"coverage_partial")
+
     def test_no_extra_25_days_and_same_shard(self):
         from dataclasses import replace
         p=replace(PLAN,members=(("BTCUSDT",END-800*DAY),))

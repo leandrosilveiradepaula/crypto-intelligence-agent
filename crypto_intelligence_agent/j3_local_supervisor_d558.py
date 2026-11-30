@@ -74,6 +74,7 @@ class State:
                  and self.updated_ms >= self.last_slot_ms
                  and type(self.block_rest) is bool
                  and (self.mode != "inflight" or self.block_rest)
+                 and (self.mode not in ("ready", "complete") or not self.block_rest)
                  and (self.mode != "complete" or self.dataset is None)
                  and (self.mode not in ("ready", "complete") or self.coverage.mark_gaps == 0))
         return self
@@ -118,9 +119,10 @@ def window(now_ms):
 
 def rest_allowed(state, now_ms):
     state.validate()
+    provider_pause = state.reason in ("initialized", "rate_limit_progress", "rate_limit_no_progress")
     return (type(now_ms) is int and now_ms >= state.updated_ms
-            and now_ms >= state.not_before_ms and not state.block_rest
-            and state.mode != "inflight")
+            and (not provider_pause or now_ms >= state.not_before_ms)
+            and not state.block_rest and state.mode != "inflight")
 
 
 def next_action(state, now_ms):

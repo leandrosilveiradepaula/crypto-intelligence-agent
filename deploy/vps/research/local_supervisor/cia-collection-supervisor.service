@@ -2,6 +2,7 @@
 Description=Crypto Intelligence local annual acquisition supervisor (research only)
 Wants=network-online.target
 After=network-online.target
+ConditionPathExists=/opt/cia-collection-supervisor/activated
 
 [Service]
 Type=oneshot

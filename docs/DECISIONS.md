@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## D558 — continuidade de aquisição deve residir na VPS (30/11/2026 UTC)
+
+PO solicitou eliminar a dependência das automações do chat após ausência de coleta noturna. D558 substitui a retomada externa por timer systemd local persistente de lotes D543/D536, estado privado e pausa conservadora compartilhada com REST/rotação J1; sem novo coletor, mudança de quotas ou ampliação de permissões. Mantém recuperação de causas desconhecidas separada, preserva WS e histórico, exige gates de implantação e prova operacional. Ver docs/J3_LOCAL_SUPERVISOR_D558.md e issue #788.
+
 ## D551 — continuidade histórica com prazo explícito (28/11/2026 UTC)
 
 Preservar a base D528 original e completar a aquisição por partes, sem recriar o plano quando ultrapassar os 30 dias. O prazo padrão continua vigente. Somente campanhas anuais trade-5m e mark-5m podem usar permit privado, de emissão explícita, vinculado ao SHA256 do plano e prazo máximo de 365 dias após observação original, sem overwrite. Não certifica metadados atuais, não muda coorte/cutoff/digest nem 50x, perfil, sizing, stops, J1/PAPER, quota, pacing ou retry. Páginas mark tardias registram envelope v2; leitura preserva v1 e v2 mesmo após prazo, sem migrar. Upgrade administrativo somente código, após CI/revisão e gate local, mantendo runner/unidade/broker. Sem emissão, instalação, nova coleta, replay ou ordens nesta decisão. Ver docs/J3_HISTORICAL_CONTINUITY_D551.md e issue #777.

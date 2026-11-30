@@ -5,12 +5,16 @@ import os
 import shutil
 import subprocess
 import unittest
+from contextlib import nullcontext, redirect_stdout
+from io import StringIO
+from unittest.mock import patch
 
 from crypto_intelligence_agent.j3_local_supervisor_d558 import (
     Coverage, PAUSE_MS, claim, decode_state, halt, initial_state, next_action,
     rest_allowed, settle, window,
 )
 from crypto_intelligence_agent.market_data import DataValidationError
+from scripts import run_j3_local_supervisor_d558 as runner
 
 HOUR=3_600_000
 START=500_000*HOUR+18*60_000
@@ -82,6 +86,8 @@ class LocalSupervisorPolicyTests(unittest.TestCase):
                      outcome="ok",gets=3)
         self.assertEqual(state.dataset,"mark-5m")
         self.assertEqual(state.reason,"phase_complete")
+        self.assertTrue(rest_allowed(state,START+600_001))
+        self.assertEqual(next_action(state,START+600_001),"cooldown")
         self.assertEqual(next_action(state,START+18*60_000),"mark-5m")
         pending=claim(state,START+18*60_000)
         with self.assertRaises(DataValidationError):
@@ -91,6 +97,49 @@ class LocalSupervisorPolicyTests(unittest.TestCase):
                         START+19*60_000,outcome="ok",gets=3)
         self.assertIsNone(complete.dataset)
         self.assertEqual(next_action(complete,START+24*60_000),"preflight")
+
+
+class RunnerTests(unittest.TestCase):
+    def exercise(self, state, *, result=None, failure=None, healthy=True):
+        saved=[]
+        def collect(home,plan,permit,pending,deadline):
+            self.assertEqual(saved[-1],pending)
+            self.assertEqual(pending.mode,"inflight")
+            self.assertFalse(rest_allowed(pending,START))
+            if failure is not None:
+                raise failure
+            return result
+        with patch.object(runner,"history_lease",return_value=nullcontext()), \
+             patch.object(runner,"owner_lock",return_value=nullcontext()), \
+             patch.object(runner,"read_state",return_value=state), \
+             patch.object(runner,"save_state",side_effect=saved.append), \
+             patch.object(runner,"now_ms",return_value=START), \
+             patch.object(runner,"j1_quiescent_and_healthy",return_value=healthy), \
+             patch.object(runner,"bind_plan",return_value=(None,None,None)), \
+             patch.object(runner,"snapshot",return_value=state.coverage), \
+             patch.object(runner,"collect_one",side_effect=collect) as fetch, \
+             redirect_stdout(StringIO()):
+            rc=runner.tick()
+        return rc,saved,fetch.call_count
+
+    def test_claim_before_io_and_durable_cooldown(self):
+        rc,saved,gets=self.exercise(init(),result=(replace(BASE,trade_saved=3000),"rate_limit",2))
+        self.assertEqual((rc,gets),(0,1))
+        self.assertEqual(len(saved),2)
+        self.assertEqual(saved[-1].not_before_ms,START+PAUSE_MS)
+        self.assertFalse(rest_allowed(saved[-1],START))
+        self.assertEqual(decode_state(saved[-1].encode()),saved[-1])
+
+    def test_interrupted_competing_and_unknown_do_not_retry(self):
+        rc,saved,gets=self.exercise(claim(init(),START))
+        self.assertEqual((rc,gets),(0,0))
+        self.assertEqual(saved[-1].reason,"ambiguous_interrupted_batch")
+        rc,saved,gets=self.exercise(init(),healthy=False)
+        self.assertEqual((rc,saved,gets),(0,[],0))
+        rc,saved,gets=self.exercise(init(),failure=DataValidationError("fixture"))
+        self.assertEqual((rc,gets),(1,1))
+        self.assertEqual(saved[-1].mode,"halted")
+        self.assertFalse(rest_allowed(saved[-1],START+PAUSE_MS))
 
 
 class LocalUnitTests(unittest.TestCase):
@@ -104,6 +153,7 @@ class LocalUnitTests(unittest.TestCase):
         self.assertIn("CapabilityBoundingSet=\n",unit)
         self.assertIn("TimeoutStartSec=17min",unit)
         self.assertIn("ProtectSystem=strict",unit)
+        self.assertIn("ConditionPathExists=/opt/cia-collection-supervisor/activated",unit)
         self.assertIn("Persistent=true",timer)
         self.assertIn("OnCalendar=*-*-* *:18,36:15 UTC",timer)
         self.assertIn("ExecCondition=",guard)

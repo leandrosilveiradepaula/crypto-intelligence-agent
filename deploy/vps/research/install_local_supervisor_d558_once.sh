@@ -123,7 +123,11 @@ test "$(systemctl show -P DropInPaths "$REST")" = "$REST_DROP" &&
 systemctl enable --now "$TIMER"
 test "$(systemctl show -P ActiveState "$TIMER")" = active &&
   test "$(systemctl show -P UnitFileState "$TIMER")" = enabled || die timer_not_active
+# A persistent timer can catch up during activation; the marker keeps the
+# worker inert until all checks have passed. After commit, never remove
+# the REST guard as part of a failed installation rollback.
 COMMITTED=1
+install -m 0644 /dev/null "$DEST/activated"
 echo D558_LOCAL_SUPERVISOR_INSTALL=PASS
 echo D558_NO_MARKET_GET_DURING_INSTALL=YES
 echo "D558_REVIEWED_CODE_SHA=$SHA"
