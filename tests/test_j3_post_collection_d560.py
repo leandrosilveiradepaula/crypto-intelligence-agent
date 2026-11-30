@@ -6,6 +6,7 @@ from pathlib import Path
 from scripts.run_j3_post_collection_d560 import (
     orchestrate, execute_reserved, registration_record, FINE, CONTRACT,
     REPLAY_CLAIM, FREEZE_CLAIM, FAILURE, DONE, REGISTRATION, RESERVED_DONE,
+    RESERVED_FAILURE,
 )
 
 
@@ -156,6 +157,21 @@ class PostCollectionTests(unittest.TestCase):
         io.codes["validation"] = 1
         self.assertIn("stopped", orchestrate(io)["status"])
         self.assertIn("stopped", orchestrate(io)["status"])
+        self.assertIn(RESERVED_FAILURE, io.files)
+        self.assertEqual(io.calls.count("validation"), 1)
+        self.assertNotIn("holdout", io.calls)
+
+    def test_reserved_failure_before_claim_is_not_retried(self):
+        io = Fake()
+        orchestrate(io)
+        io.files[REGISTRATION] = registration_record("d"*64, 123)
+        def fail_without_claim(part, digest):
+            io.calls.append(part)
+            return 1
+        io.reserved = fail_without_claim
+        orchestrate(io)
+        self.assertIn(RESERVED_FAILURE, io.files)
+        orchestrate(io)
         self.assertEqual(io.calls.count("validation"), 1)
         self.assertNotIn("holdout", io.calls)
 

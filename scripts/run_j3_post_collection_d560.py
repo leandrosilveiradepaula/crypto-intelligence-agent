@@ -42,6 +42,7 @@ FAILURE = "d560-preflight-failure.json"
 DONE = "d560-frozen-receipt.json"
 REGISTRATION = "d560-external-registration.json"
 RESERVED_DONE = "d560-reserved-receipt.json"
+RESERVED_FAILURE = "d560-reserved-failure.json"
 PARTS = ("validation", "holdout")
 
 
@@ -134,14 +135,26 @@ def execute_reserved(io, digest, comment_id):
                 and receipt["status"] == "reserved_conditional_reports_completed"
                 and set(receipt["partitions"]) == set(PARTS))
         return {**receipt, "reserved_market_data_read": False}
+    if io.exists(RESERVED_FAILURE):
+        return {"status": "stopped_reserved_requires_review"}
     evidence = {}
+    started = False
     for part in PARTS:
         prior = io.reserved_report(part, digest)
         if prior == "interrupted":
             return {"status": "stopped_reserved_claim_preserved", "partition": part}
         if prior is None:
-            code = io.reserved(part, digest)
+            started = True
+            try:
+                code = io.reserved(part, digest)
+            except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+                io.publish(RESERVED_FAILURE, {"contract_sha256": digest,
+                           "partition": part, "error_type": type(exc).__name__})
+                return {"status": "stopped_reserved_requires_review", "partition": part,
+                        "reserved_market_data_read": "unknown"}
             if code != 0:
+                io.publish(RESERVED_FAILURE, {"contract_sha256": digest,
+                           "partition": part, "exit_code": code})
                 return {"status": "stopped_reserved_requires_review",
                         "partition": part, "exit_code": code,
                         "reserved_market_data_read": "unknown"}
@@ -155,7 +168,7 @@ def execute_reserved(io, digest, comment_id):
                "out_of_sample_results_validated": False,
                "independent_data_access_attested": False}
     io.publish(RESERVED_DONE, receipt)
-    return {**receipt, "reserved_market_data_read": True}
+    return {**receipt, "reserved_market_data_read": started}
 
 
 class Local:
@@ -247,7 +260,7 @@ class Local:
                 record = self.read_record(REGISTRATION)
                 digest, comment_id = record["contract_sha256"], record["github_comment_id"]
                 require(record == registration_record(digest, comment_id))
-                if not self.exists(RESERVED_DONE):
+                if not self.exists(RESERVED_DONE) and not self.exists(RESERVED_FAILURE):
                     require(self.verified_frozen(state)["contract_sha256"] == digest)
                 return execute_reserved(self, digest, comment_id)
         except BlockingIOError:

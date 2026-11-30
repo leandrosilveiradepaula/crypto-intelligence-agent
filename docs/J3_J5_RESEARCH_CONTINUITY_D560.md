@@ -27,7 +27,8 @@ compatíveis, grava registro exclusivo e não lê reserva. A alegação do
 operador não é verificação online. O mesmo timer offline executa D549
 validation e holdout sequencialmente sob o lock D539, 96 cenários cada,
 48/168h, sem seleção por lucro. Retoma apenas partição ainda não claimed
-após relatório anterior íntegro; claim sem relatório bloqueia. Os
+após relatório anterior íntegro; claim sem relatório ou falha antes da
+claim bloqueia sem retry automático. Os
 30/60/90d precisam de amostra separada.
 Não confundir congelamento com teste OOS concluído. Mudança de perfil
 ou engine invalida a comparabilidade; não reescrever resultados.
