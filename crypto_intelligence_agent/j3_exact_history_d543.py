@@ -70,10 +70,11 @@ def _commit_missing_page(store,rows,*,symbol,interval,start,end):
 
 
 def collect_exact_batch(*,home,plan,days,interval,client,wall_ms,
-                        max_gets=MAX_EXACT_GETS,oldest_first=False,acquisition_permit=None):
+                        max_gets=MAX_EXACT_GETS,oldest_first=False,acquisition_permit=None,
+                        request_deadline_ms=None,stop_on_gap=False):
     plan=decode_plan(plan.encode())
     started=wall_ms()
-    if (type(oldest_first) is not bool or type(max_gets) is not int
+    if (type(oldest_first) is not bool or type(stop_on_gap) is not bool or type(max_gets) is not int
             or not 1<=max_gets<=MAX_EXACT_GETS
             or not plan.observed_at_ms<=started
             or type(client) is not BoundedBybitPublicClient or not client.allow_long_history_research
@@ -89,7 +90,8 @@ def collect_exact_batch(*,home,plan,days,interval,client,wall_ms,
     if oldest_first:
         jobs=tuple(sorted(jobs,key=lambda x:(x[0],x[2])))
     source=HistorySource(plan,client,wall_ms,started,max_gets,home,
-                         acquisition_permit=acquisition_permit)
+                         acquisition_permit=acquisition_permit,
+                         request_deadline_ms=request_deadline_ms)
     dt=interval_duration_ms(interval)
     stats={s:{"expected":0,"saved":0,"complete_shards":0,"gap_shards":0}
            for s,_ in plan.members}
@@ -130,6 +132,8 @@ def collect_exact_batch(*,home,plan,days,interval,client,wall_ms,
                     limited=True
                     break
                 except ProviderGap:
+                    if stop_on_gap:
+                        raise
                     # No retry of this failed page; other independent pages may progress.
                     had_gap=True
                     continue
