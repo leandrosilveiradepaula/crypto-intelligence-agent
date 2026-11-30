@@ -71,17 +71,20 @@ root_controlled() {
   (( (8#$mode & 022)==0 ))
 }
 research_idle() {
-  test -z "$(systemctl list-units --type=service --state=active,activating,deactivating \
-    --no-legend --plain 'cia-j3-research@*.service' 'cia-j3-history-*.service')"
+  local active
+  active="$(systemctl list-units --type=service --state=active,activating,deactivating \
+    --no-legend --plain 'cia-j3-research@*.service' 'cia-j3-history-*.service')" || return 1
+  test -z "$active"
 }
 history_gate() {
-  local item exit_time
+  local item exit_time tracked
   for item in /opt "$RESEARCH" "$RESEARCH/repo" "$RESEARCH/repo/.git" "$RESEARCH/run.sh" "$UNIT"; do
     root_controlled "$item" || return 1
   done
+  tracked="$(GIT_OPTIONAL_LOCKS=0 git -C "$RESEARCH/repo" status --porcelain --untracked-files=no)" || return 1
   test "$(git -C "$RESEARCH/repo" rev-parse HEAD)" = "$PRODUCT_SHA" &&
     test "$(git -C "$RESEARCH/repo" rev-parse HEAD^{tree})" = "$PRODUCT_TREE" &&
-    test -z "$(GIT_OPTIONAL_LOCKS=0 git -C "$RESEARCH/repo" status --porcelain --untracked-files=no)" &&
+    test -z "$tracked" &&
     test "$(sha256sum "$RESEARCH/run.sh" | cut -d ' ' -f 1)" = "$RUN_SHA" &&
     test "$(sha256sum "$UNIT" | cut -d ' ' -f 1)" = "$UNIT_SHA" &&
     research_idle &&
@@ -128,7 +131,7 @@ quiescent() {
   done
 }
 j1_before() {
-  local unit code
+  local unit code tracked
   test "$(state "$REST" ActiveState)" = active &&
     test "$(state "$REST" UnitFileState)" = enabled &&
     test "$(state "$REST" Persistent)" = no || return 1
@@ -138,11 +141,12 @@ j1_before() {
   done
   quiescent cia-j1-rest-hourly.service "$WSS" cia-j1-n50-ws-rotate.service \
     cia-j1-n50-managed.service || return 1
-  code="$(state "$WSS" WorkingDirectory)"
+  code="$(state "$WSS" WorkingDirectory)" || return 1
+  tracked="$(runuser -u "$OWNER" -- git -C "$code" status --porcelain)" || return 1
   test "$code" = "$(state cia-j1-n50-ws-rotate.service WorkingDirectory)" &&
     test "$(state "$WSS" User)" = "$OWNER" &&
     test "$(runuser -u "$OWNER" -- git -C "$code" rev-parse HEAD)" = "$J1_PIN" &&
-    test -z "$(runuser -u "$OWNER" -- git -C "$code" status --porcelain)" &&
+    test -z "$tracked" &&
     test "$(timedatectl show -p NTPSynchronized --value)" = yes
 }
 owner_cmd() (
@@ -255,6 +259,7 @@ finish_work() {
   research_idle || die research_became_busy
   systemctl start --no-block "$TRADE"
   echo D557_HISTORY_START_REQUEST=ACCEPTED
+  systemctl show "$TRADE" -p ActiveState,SubState,Result,ExecMainStartTimestamp,ExecMainStatus
   echo D557_NO_LIVE_ORDERS=YES
   if (( paper_rc != 0 )); then exit 75; fi
 }
