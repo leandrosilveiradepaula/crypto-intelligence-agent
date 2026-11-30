@@ -19,9 +19,16 @@ erros ficam latched. Relatório existente é validado, não repetido.
 
 Após relatório fino, compara D550 com horário, congela as oito entradas,
 seis saídas e contrato D549 no MESMO executor D555 que fez desenvolvimento.
-Não abre validation/holdout. Digest retornado deve ser registrado fora
-da VPS (GitHub #4) antes do protocolo D549; 96 cenários por reserva 18d,
-48/168h, sem seleção por lucro. Os 30/60/90d precisam de amostra separada.
+Não abre validation/holdout até registro externo do digest (GitHub #4).
+Após registro comprovado, o owner pode usar a CLI D560 com
+--register-contract-sha256 DIGEST --registered-github-comment-id ID
+--confirm-external-registration. A CLI exige receipt/contrato/relatório
+compatíveis, grava registro exclusivo e não lê reserva. A alegação do
+operador não é verificação online. O mesmo timer offline executa D549
+validation e holdout sequencialmente sob o lock D539, 96 cenários cada,
+48/168h, sem seleção por lucro. Retoma apenas partição ainda não claimed
+após relatório anterior íntegro; claim sem relatório bloqueia. Os
+30/60/90d precisam de amostra separada.
 Não confundir congelamento com teste OOS concluído. Mudança de perfil
 ou engine invalida a comparabilidade; não reescrever resultados.
 

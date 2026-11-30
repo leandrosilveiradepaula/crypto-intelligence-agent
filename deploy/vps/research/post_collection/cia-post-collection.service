@@ -1,5 +1,5 @@
 [Unit]
-Description=Crypto Intelligence offline annual replay and freeze (no reserved replay)
+Description=Crypto Intelligence offline annual replay and registered validation
 ConditionPathExists=/opt/cia-post-collection/activated
 
 [Service]
