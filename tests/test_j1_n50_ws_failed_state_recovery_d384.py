@@ -69,7 +69,7 @@ class D384FailedRestPreflightTests(unittest.TestCase):
             "PIN=507e698bcf7ffbf55afd5b30bfa5a9f1e6ee900f",
             "HOST=srv1319424", "OWNER=cia-probe",
             "D384_PRECHECK_PIN_TIMER_AND_QUIESCENT_SERVICES_PASS",
-            'reset-failed "$N2_SERVICE" "$OLD_SERVICE" "$WS_SERVICE"',
+            'failed) $SYSTEMCTL reset-failed "$S" ;;',
             "scripts.preflight_j1_n50_ws_systemd",
             "--require-old-collectors-quiesced",
             "D384_OWNER_READONLY_SYSTEMD_PREFLIGHT_PASS",
@@ -80,7 +80,7 @@ class D384FailedRestPreflightTests(unittest.TestCase):
             self.assertIn(term, s)
         self.assertLess(
             s.index('disable --now "$N2"'),
-            s.index('reset-failed "$N2_SERVICE"'),
+            s.index('failed) $SYSTEMCTL reset-failed "$S" ;;'),
         )
         self.assertLess(
             s.index("D384_OWNER_READONLY_SYSTEMD_PREFLIGHT_PASS"),
@@ -106,6 +106,43 @@ class D384FailedRestPreflightTests(unittest.TestCase):
                 r = subprocess.run(["/usr/bin/bash", "-c", p],
                                    capture_output=True, text=True, timeout=5)
                 self.assertEqual(r.returncode, code, r.stderr)
+
+
+    @unittest.skipUnless(os.name == "posix" and Path("/usr/bin/bash").exists(),
+                         "bash mock requires POSIX")
+    def test_only_failed_units_are_reset_and_unexpected_state_blocks(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        start = source.index("# Clear only units that actually retain a failed state.")
+        finish = source.index("\nfor S in ", source.index("\ndone", start))
+        reset = source[start:finish]
+        prelude = r'''
+set -euo pipefail
+N2_SERVICE=n2
+OLD_SERVICE=old
+WS_SERVICE=ws
+SYSTEMCTL=fake_systemctl
+fake_systemctl() {
+  case "$1:$2" in
+    show:n2) echo failed ;;
+    show:old) echo inactive ;;
+    show:ws) echo "$WS_STATE" ;;
+    reset-failed:n2) echo RESET_N2 ;;
+    reset-failed:*) echo INVALID_RESET >&2; return 1 ;;
+    *) return 1 ;;
+  esac
+}
+'''
+        for state, expected in (("inactive", 0), ("active", 77)):
+            with self.subTest(state=state):
+                r = subprocess.run(
+                    ["/usr/bin/bash", "-c", prelude + "\nWS_STATE=" + state + "\n" + reset],
+                    capture_output=True, text=True, timeout=5,
+                )
+                self.assertEqual(r.returncode, expected, r.stderr)
+                self.assertEqual(r.stdout.strip(), "RESET_N2")
+                self.assertNotIn("INVALID_RESET", r.stderr)
+                if expected:
+                    self.assertIn("D384_SERVICE_RUNNING_OR_UNEXPECTED", r.stderr)
 
 
 if __name__ == "__main__":

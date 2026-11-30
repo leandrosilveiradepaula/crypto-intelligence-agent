@@ -113,7 +113,14 @@ MUTATED=1
 $SYSTEMCTL disable --now "$N2"
 # This is the difference from D381: the N2 preflight requires inactive,
 # whereas D381 accepted the previously failed but quiescent REST service.
-$SYSTEMCTL reset-failed "$N2_SERVICE" "$OLD_SERVICE" "$WS_SERVICE"
+# Clear only units that actually retain a failed state.
+for S in "$N2_SERVICE" "$OLD_SERVICE" "$WS_SERVICE"; do
+  case "$($SYSTEMCTL show "$S" -p ActiveState --value)" in
+    failed) $SYSTEMCTL reset-failed "$S" ;;
+    inactive) ;;
+    *) echo "D384_SERVICE_RUNNING_OR_UNEXPECTED" >&2; exit 77 ;;
+  esac
+done
 for S in "$N2_SERVICE" "$OLD_SERVICE" "$WS_SERVICE"; do
   test "$($SYSTEMCTL show "$S" -p ActiveState --value)" = inactive
   test "$($SYSTEMCTL show "$S" -p MainPID --value)" = 0
