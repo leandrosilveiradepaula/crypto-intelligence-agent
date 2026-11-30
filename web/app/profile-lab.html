@@ -139,7 +139,8 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <h2>3. Intenções e posições PAPER com mercado real</h2>
 <p>Somente operações hipotéticas registradas no diário do motor, com ticker da Bybit. Uma intenção PENDING ainda NÃO é posição preenchida. Atualização local a cada 15 segundos.</p>
 <div id="paper-operator-status" class="notice">Monitor: ainda não confirmado. Stops são simulações locais, nunca ordens nativas.</div>
-<div id="paper-session-details" class="muted">Aguardando diário PAPER autorizado…</div>
+<div id="paper-session-details" class="muted" role="status" aria-live="polite">Aguardando diário PAPER autorizado…</div>
+<div class="actions"><button type="button" id="paper-session-refresh" class="secondary">Atualizar posições PAPER</button></div>
 <div class="decision-steps" id="paper-scorecard-metrics" aria-label="Desempenho das operações PAPER encerradas"></div>
 <div class="muted" id="paper-scorecard-note" role="status" aria-live="polite">Aguardando resultados do diário.</div>
 <div id="paper-session-rows" class="results" aria-live="polite"></div>
@@ -208,6 +209,8 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <p id="annual-status" class="muted" role="status" aria-live="polite">Selecione a resolução para consultar os resultados salvos.</p>
 <div id="annual-metrics" class="decision-steps" aria-label="Resumo dos cenários" hidden></div>
 <details id="annual-overview" hidden style="margin:12px 0"><summary>Ver resumo dos cinco horizontes</summary><div id="annual-horizon-summary" class="results" style="margin-top:10px"></div></details>
+<details id="annual-entry-overview" hidden style="margin:12px 0"><summary>Comparar as estratégias de entrada</summary><p class="muted">Contagens dos cenários sob os filtros atuais. Não somam lucros nem selecionam uma estratégia.</p><div id="annual-entry-summary" class="results"></div></details>
+<details id="annual-pairs" hidden style="margin:12px 0"><summary>Comparar duas gestões de saída</summary><p class="muted">Escolha uma entrada e um horizonte específicos acima. A diferença A − B usa as duas referências intrabar consistentes e funding integralmente casado. Não é comparação entre resoluções ou carteira.</p><div class="grid"><label>Saída A<select id="annual-pair-a" disabled></select></label><label>Saída B<select id="annual-pair-b" disabled></select></label></div><div id="annual-pair-result" class="results" role="status" aria-live="polite"></div></details>
 <div id="annual-rows" class="results" aria-live="polite"></div>
 <p class="muted">Horizonte é o limite de observação, não fechamento obrigatório. Os cenários são trajetórias hipotéticas independentes, não operações de uma carteira. Resultados de resoluções diferentes não formam comparação pareada automaticamente. O modo comparativo exige os dois relatórios compatíveis; não confunde aumento de precisão com aumento de lucro.</p>
 </section>

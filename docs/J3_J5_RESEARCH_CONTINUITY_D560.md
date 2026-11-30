@@ -29,10 +29,13 @@ ou engine invalida a comparabilidade; não reescrever resultados.
 O filtro anual aceita todas as oito entradas, combinável com seis
 saídas e cinco horizontes, com identificação da hipótese/saída e média
 condicional por caminho completo (indisponível se funding não casado).
-Mesmo relatório/grade; sem classificação automática por lucro, efeito
-pareado ou recomendação. A projeção de posição PAPER mostra progresso
+Mesmo relatório/grade; sem classificação automática por lucro ou recomendação.
+Resumo das oito entradas segundo filtros atuais e 600 pares D542 (8 x 5 x 15)
+no mesmo relatório, diferença A-B para saídas selecionadas com funding completo.
+Não calcular diferença entre resoluções/estratégias ou pares incompletos. A projeção de posição PAPER mostra progresso
 de quantidade encerrada, checkpoint e lista de ordens de saída
-simuladas; limpa intenções antigas quando diário indisponível. Não
+simuladas; botão de atualização, refresh serializado, invalidação da
+paginação anterior e limpeza de intenções quando diário indisponível. Não
 altera regras de execução, parciais/runner, alavancagem ou perfil.
 P3 aprimora leitura/comparação, não novo motor de saídas. Decisões sobre
 novos parâmetros dependem de evidência e permanecem configuráveis.

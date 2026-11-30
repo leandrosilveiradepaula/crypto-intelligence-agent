@@ -36,6 +36,13 @@
     $("horizon-summary").replaceChildren();
     $("overview").hidden = true;
     $("overview").open = false;
+    $("entry-overview").hidden = true;
+    $("entry-overview").open = false;
+    $("entry-summary").replaceChildren();
+    $("pairs").hidden = true;
+    $("pairs").open = false;
+    $("pair-result").replaceChildren();
+    opts($("pair-a"), []); opts($("pair-b"), []);
     $("status").textContent = message;
   }
   function metric(name, value) {
@@ -112,8 +119,73 @@
     }
     return card;
   }
+  function showEntryOverview() {
+    const h = $("horizon").value, e = $("exit").value;
+    const comparison = model.resolution === "comparison";
+    $("entry-summary").replaceChildren(...model.strategies.map(s => {
+      const rows = model.rows.filter(r => r.strategy === s.id &&
+        (h === "*" || r.horizon_hours === Number(h)) && (e === "*" || r.exit_variant === e));
+      const card = document.createElement("div");
+      card.className = "position-card";
+      card.append(text("strong", s.label));
+      for (const key of (comparison ? ["hourly", "five_minute"] : [null])) {
+        const v = rows.map(r => key ? r[key].conditional_sign : r.sign);
+        const n = sign => v.filter(x => sign === "mixed" ?
+          (x === "mixed" || x === "mixed_or_zero") : x === sign).length;
+        card.append(text("span", (key === "hourly" ? "1h · " : key === "five_minute" ? "5m · " : "") +
+          "Positivos: " + count(n("positive")) + " · Negativos: " + count(n("negative")) +
+          " · Mistos/zero: " + count(n("mixed")) + " · Indisponíveis: " +
+          count(n("unavailable")) + " de " + count(v.length), "muted"));
+      }
+      return card;
+    }));
+    $("entry-overview").hidden = false;
+  }
+  function showPair() {
+    const root = $("pair-result");
+    root.replaceChildren();
+    const available = model && model.resolution !== "comparison" &&
+      Array.isArray(model.paired_exit_comparisons);
+    $("pairs").hidden = !available;
+    if (!available) return;
+    const strategy = $("strategy").value, h = $("horizon").value;
+    const a = $("pair-a").value, b = $("pair-b").value;
+    if (strategy === "*" || h === "*") {
+      root.textContent = "Selecione uma entrada e um horizonte específicos para comparar.";
+      return;
+    }
+    if (a === b) {
+      root.textContent = "Escolha duas saídas diferentes.";
+      return;
+    }
+    const matches = model.paired_exit_comparisons.filter(p => p.strategy === strategy &&
+      p.horizon_hours === Number(h) && p.stop_bps === model.stop_bps &&
+      ((p.left_exit === a && p.right_exit === b) || (p.left_exit === b && p.right_exit === a)));
+    if (matches.length !== 1) {
+      root.textContent = "Comparação indisponível ou incompatível.";
+      return;
+    }
+    const p = matches[0];
+    if (p.status !== "full_match_conditional_comparison" || !Array.isArray(p.left_minus_right_quote)) {
+      root.textContent = "Funding pareado insuficiente. Diferença indisponível.";
+      return;
+    }
+    // Negate decimal strings without floating-point arithmetic.
+    const neg = x => x.startsWith("-") ? x.slice(1) : "-" + x;
+    const bounds = p.left_exit === a ? p.left_minus_right_quote :
+      [neg(p.left_minus_right_quote[1]), neg(p.left_minus_right_quote[0])];
+    const card = document.createElement("div");
+    card.className = "position-card";
+    card.append(text("strong", "Diferença líquida condicional A − B"),
+      text("span", range(bounds), "mono"),
+      text("span", "Trajetórias completas: " + count(p.complete_trade_paths), "muted"),
+      text("span", "Diferença condicional no mesmo relatório. Não comprova liquidação, independência ou lucro futuro.", "muted"));
+    root.append(card);
+  }
   function show() {
     if (!model) return;
+    showEntryOverview();
+    showPair();
     const all = $("horizon").value === "*";
     const rows = model.rows.filter(r => (all || r.horizon_hours === Number($("horizon").value)) &&
       ($("strategy").value === "*" || r.strategy === $("strategy").value) && ($("exit").value === "*" || r.exit_variant === $("exit").value));
@@ -214,6 +286,9 @@
         {id: "*", label: "Todos os horizontes"}]);
       opts($("strategy"), [...d.strategies, {id: "*", label: "Todas as estratégias"}]);
       opts($("exit"), [{id: "*", label: "Todas as saídas"}, ...d.exit_variants]);
+      opts($("pair-a"), d.exit_variants);
+      opts($("pair-b"), d.exit_variants);
+      $("pair-b").selectedIndex = 1;
       if (resolution === "comparison") {
         const total = (key, sign) => d.rows.filter(r => r[key].conditional_sign === sign).length;
         $("metrics").replaceChildren(metric("1h · positivos", total("hourly", "positive")),
@@ -243,5 +318,6 @@
       $("refresh").disabled = false;
     });
     ["horizon", "strategy", "exit"].forEach(id => $(id).addEventListener("change", show));
+    ["pair-a", "pair-b"].forEach(id => $(id).addEventListener("change", showPair));
   });
 })();

@@ -28,6 +28,10 @@ class AnnualResultsTests(unittest.TestCase):
                             for x in out["sign_counts_by_horizon"].values()))
         self.assertEqual(out["source_report_sha256"],sha256(source).hexdigest())
         self.assertEqual(len(out["rows"]),240)
+        self.assertEqual(len(out["paired_exit_comparisons"]),600)
+        self.assertTrue(all(p["status"]=="full_match_conditional_comparison"
+                            for p in out["paired_exit_comparisons"]))
+        self.assertEqual(out["paired_exit_comparisons"][0]["left_minus_right_quote"],["-4","4"])
         self.assertNotIn("manifest",out)
         self.assertNotIn("ASSET0USDT",json.dumps(out))
         self.assertFalse(out["winner_selected"])
@@ -71,6 +75,8 @@ class AnnualResultsTests(unittest.TestCase):
         self.assertEqual(out["sign_counts"]["unavailable"],240)
         self.assertIsNone(out["rows"][0]["conditional_net_range_quote"])
         self.assertIsNone(out["rows"][0]["conditional_mean_per_complete_path_quote"])
+        self.assertTrue(all(p["left_minus_right_quote"] is None
+                            for p in out["paired_exit_comparisons"]))
         self.assertEqual(out["rows"][0]["orders"]["adverse_first"]["funding_unavailable_paths"],1)
 
     def test_reject_wrong_resolution_partition_and_invalid_grid(self):

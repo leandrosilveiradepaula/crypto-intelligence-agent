@@ -118,6 +118,10 @@ def project_annual_report(raw, resolution):
                     bps: {k: a[k] for k in ("evaluated", "possible_breaches", "unavailable")}
                     for bps, a in v["stress"].items()}
             entries.append(item)
+        pairs = summary["paired_exit_comparisons"]
+        # Every pair uses the existing D542 same-report comparison, not
+        # subtraction across strategies/resolutions or partially matched paths.
+        _require(len(pairs) == 600)
         return {"schema_version": SCHEMA, "status": "annual_report_available",
                 "resolution": resolution, "partition": "development",
                 "requested_days": 365, "scenario_count": 240,
@@ -128,7 +132,9 @@ def project_annual_report(raw, resolution):
                 "funding_calendar_verified": False, "liquidation_verified": False,
                 "portfolio_simulated": False, "out_of_sample_results_validated": False,
                 "winner_selected": False, "profile_modified": False,
-                "orders_sent": False, "public_gets": 0, "rows": entries}
+                "orders_sent": False, "public_gets": 0, "rows": entries,
+                "paired_exit_comparisons": pairs,
+                "paired_exit_comparison_method": summary["comparison_method"]}
     except (KeyError, TypeError, ValueError, ArithmeticError, AttributeError, RecursionError) as exc:
         raise DataValidationError("D552 malformed annual report") from exc
 

@@ -8,6 +8,7 @@ const RESEARCH_INT = ["ema_period","atr_period","extrema_period",
 const RESEARCH_DEC = ["max_atr_ratio","min_quote_volume_ratio"];
 let snapshot = null, edited = false;
 let historyCount = null, historyOffset = 50, loadedHistory = [];
+let paperRefreshInFlight = false, historyGeneration = 0;
 let previewFunnel = null, previewFilter = "historical_candidate";
 const status = (msg, error=false) => {
   $("status").textContent = msg;
@@ -256,6 +257,9 @@ async function save() {
   }
 }
 async function loadPaperSession() {
+  if (paperRefreshInFlight) return;
+  paperRefreshInFlight = true;
+  $("paper-session-refresh").disabled = true;
   try {
     const d=await getJson("/api/paper-session");
     $("paper-session-details").textContent =
@@ -280,6 +284,7 @@ async function loadPaperSession() {
     }
     showPositions("paper-position-rows",d.positions || [],"Nenhuma posição automática preenchida.");
     if (historyCount !== d.position_count) {
+      historyGeneration++;
       historyCount = d.position_count;
       historyOffset = 50;
       loadedHistory = [];
@@ -291,6 +296,12 @@ async function loadPaperSession() {
       "Diário da sessão ainda indisponível. Não presumir posições ou fills.";
     $("paper-position-rows").textContent="Estado não disponível.";
     $("paper-session-rows").replaceChildren();
+    historyGeneration++;
+    historyCount = null;
+    historyOffset = 50;
+    loadedHistory = [];
+    $("history-rows").replaceChildren();
+    $("history-next").disabled = true;
     $("paper-scorecard-metrics").replaceChildren();
     $("paper-scorecard-note").textContent="Desempenho indisponível: diário PAPER não confirmado.";
   }
@@ -309,14 +320,19 @@ async function loadPaperSession() {
       "Nenhuma posição demonstrativa registrada.");
   } catch(e) {
     $("paper-demo-rows").textContent="Diário demonstrativo indisponível.";
+  } finally {
+    paperRefreshInFlight = false;
+    $("paper-session-refresh").disabled = false;
   }
 }
 
 async function loadMoreHistory() {
   const button = $("history-next");
+  const generation = historyGeneration;
   button.disabled = true;
   try {
     const page = await getJson("/api/paper-history?offset="+historyOffset+"&limit=25");
+    if (generation !== historyGeneration) return;
     if (page.schema_version !== "d502-owner-paper-history-page-v1" ||
         page.orders_sent !== false || !Array.isArray(page.positions)) {
       throw new Error("Página de histórico não validada.");
@@ -331,6 +347,7 @@ async function loadMoreHistory() {
     showPositions("history-rows",loadedHistory,"Sem operações encerradas mais antigas.");
     button.disabled = !page.more_available;
   } catch(error) {
+    if (generation !== historyGeneration) return;
     $("history-rows").textContent="Histórico indisponível: "+error.message;
     button.disabled = false;
   }
@@ -869,6 +886,7 @@ document.addEventListener("DOMContentLoaded",()=>{
   $("matrix-refresh").addEventListener("click",refreshMatrix);
   refreshMatrix();
   $("history-next").addEventListener("click",loadMoreHistory);
+  $("paper-session-refresh").addEventListener("click",loadPaperSession);
   $("decision-refresh").addEventListener("click",loadDecisionFunnel);
   document.querySelectorAll("[data-decision-filter]").forEach(node => {
     node.addEventListener("click", () => {
