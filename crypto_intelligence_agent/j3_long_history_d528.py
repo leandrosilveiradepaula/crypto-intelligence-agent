@@ -163,11 +163,16 @@ class ProviderGap(DataGapError):
 
 
 class HistorySource:
-    def __init__(self, plan, client, wall_ms, started, max_gets, home, *, acquisition_permit=None):
+    def __init__(self, plan, client, wall_ms, started, max_gets, home, *, acquisition_permit=None,
+                 request_deadline_ms=None):
         self.plan, self.client, self.wall_ms = plan, client, wall_ms
         self.started, self.max_gets, self.home = started, max_gets, home
         self.initial_requests = client.requests_attempted
         self.acquisition_permit = acquisition_permit
+        self.request_deadline_ms = request_deadline_ms
+        if request_deadline_ms is not None and (type(request_deadline_ms) is not int
+                or not started < request_deadline_ms <= started+MAX_BATCH_MS):
+            raise DataValidationError("D558 invalid shortened request window")
         self.acquisition_deadline = plan.observed_at_ms + MAX_PLAN_AGE_MS
         if acquisition_permit is not None:
             from .j3_acquisition_permit_d551 import acquisition_deadline
@@ -182,7 +187,9 @@ class HistorySource:
 
     def closed_candles(self, symbol, interval, *, observed_at_ms,
                        start_time_ms=None, end_time_ms=None, limit=PAGE):
-        if (self.gets >= self.max_gets or self.wall_ms() >= self.started+MAX_BATCH_MS):
+        if (self.gets >= self.max_gets or self.wall_ms() >= self.started+MAX_BATCH_MS
+                or (self.request_deadline_ms is not None
+                    and self.wall_ms() >= self.request_deadline_ms-30_000)):
             raise BatchLimit
         if shutil.disk_usage(self.home).free < MIN_FREE_BYTES:
             raise BatchLimit

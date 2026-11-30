@@ -1,0 +1,325 @@
+"""D558: owner-local scheduled acquisition using existing D543/D536 collectors.
+
+The systemd timer owns scheduling. This process never starts/stops services,
+changes profiles, fetches a new plan, or performs orders. The REST guard is
+a read-only ExecCondition for the existing J1 REST/rotation services.
+"""
+from __future__ import annotations
+
+import argparse
+from contextlib import contextmanager
+from dataclasses import asdict, replace
+import json
+import os
+from pathlib import Path
+import subprocess
+import sqlite3
+import sys
+import time
+
+# Absolute, root-controlled checkout also works for J1 ExecCondition with -I.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from crypto_intelligence_agent.bybit_public_j1_transport import (
+    BoundedBybitPublicClient, J1BybitCaptureError,
+)
+from crypto_intelligence_agent.j3_acquisition_permit_d551 import permit_for_campaign
+from crypto_intelligence_agent.j3_derivatives_history_d536 import collect_derivatives, trade_coverage
+from crypto_intelligence_agent.j3_exact_history_d543 import collect_exact_batch
+from crypto_intelligence_agent.j3_long_history_d528 import load_plan
+from crypto_intelligence_agent.j3_mark_campaign_d547 import replay_readiness
+from crypto_intelligence_agent.j3_local_supervisor_d558 import (
+    Coverage, STATE_FILE, claim, decode_state, halt, initial_state, next_action,
+    rest_allowed, settle, window,
+)
+from crypto_intelligence_agent.j4_automatic_entry_materializer_d448 import (
+    _read_owner_bytes, _atomic_private_write,
+)
+from crypto_intelligence_agent.j4_private_paper_ws_operator_d425 import (
+    _owner_file, _private_directory,
+)
+from crypto_intelligence_agent.market_data import DataValidationError, MarketDataError
+from scripts.run_j3_long_history_d528 import owner_lock
+
+BASE=Path("/home/cia-probe/agent")
+HISTORY=BASE/"d528-history-20261124"
+LOCK=BASE/"d539-history.lock"
+STATE=Path("/var/lib/cia-collection-supervisor")
+SYSTEMCTL="/usr/bin/systemctl"
+J1_WS="cia-j1-n50-ws"
+J1_ROTATE="cia-j1-n50-ws-rotate"
+J1_REST="cia-j1-rest-hourly"
+COMPETITORS=(
+    "cia-j3-research@*.service", "cia-j3-history-*.service",
+    J1_WS+".service", J1_ROTATE+".service", J1_REST+".service",
+    "cia-j1-n50-managed.service", "agente-financeiro-admin-*.service",
+)
+
+
+def now_ms():
+    return time.time_ns()//1_000_000
+
+
+def emit(**fields):
+    print(json.dumps({"kind":"d558_local_supervisor","public_orders":False,
+                      "orders_sent":False,**fields},sort_keys=True,separators=(",",":")),
+          flush=True)
+
+
+def read_state():
+    return decode_state(_read_owner_bytes(_private_directory(STATE), STATE_FILE, 8192))
+
+
+def save_state(state):
+    _atomic_private_write(_private_directory(STATE),STATE_FILE,state.encode())
+
+
+def command(*args):
+    result=subprocess.run([SYSTEMCTL,*args],check=True,timeout=10,
+                          stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                          text=True)
+    return result.stdout.strip()
+
+
+def j1_quiescent_and_healthy():
+    if command("list-units","--type=service","--state=active,activating,deactivating",
+               "--no-legend","--plain",*COMPETITORS):
+        return False
+    for name in (J1_WS,J1_ROTATE):
+        if command("show","-P","ActiveState",name+".timer")!="active":
+            return False
+        if command("show","-P","Result",name+".service")!="success":
+            return False
+    return command("show","-P","ActiveState",J1_REST+".timer")=="inactive"
+
+
+@contextmanager
+def history_lease():
+    from fcntl import LOCK_EX,LOCK_NB,flock
+    # Never create or replace the existing cross-executor lock.
+    fd=_owner_file(LOCK.parent,LOCK.name)
+    try:
+        flock(fd,LOCK_EX|LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def bind_plan(state=None):
+    home=_private_directory(HISTORY)
+    plan=load_plan(home)
+    if plan.source_mode!="public_rest_observed_unverified":
+        raise DataValidationError("D558 original public research plan required")
+    permit=permit_for_campaign(home,plan,dataset="trade-5m",days=365,now_ms=now_ms())
+    if permit is None:
+        raise DataValidationError("D558 explicit original annual permit required")
+    if state is not None and (plan.digest,permit.digest)!=(state.plan_sha256,state.permit_sha256):
+        raise DataValidationError("D558 plan or permit changed")
+    return home,plan,permit
+
+
+def mark_offline(home,plan,kind="mark-5m"):
+    return collect_derivatives(home=home,plan=plan,days=365,kind=kind,
+                               wall_ms=now_ms,budget=50)
+
+
+def snapshot(home,plan):
+    t=trade_coverage(home,plan,365,"5m")
+    m=mark_offline(home,plan)
+    if t["public_gets"]!=0 or m["public_gets"]!=0 or m["plan_sha256"]!=plan.digest:
+        raise DataValidationError("D558 offline identity mismatch")
+    return Coverage(t["saved_candles"],t["expected_candles"],
+                    m["saved_rows"],m["expected_mark_rows"],m["mark_gap_windows"]).validate()
+
+
+def update_dataset(home,plan,before,dataset):
+    # Offline reconciliation after a rate limit; never request provider pages.
+    if dataset=="trade-5m":
+        t=trade_coverage(home,plan,365,"5m")
+        return replace(before,trade_saved=t["saved_candles"],trade_expected=t["expected_candles"])
+    m=mark_offline(home,plan)
+    return replace(before,mark_saved=m["saved_rows"],mark_expected=m["expected_mark_rows"],
+                   mark_gaps=m["mark_gap_windows"])
+
+
+def collect_one(home,plan,permit,state,deadline):
+    dataset=state.dataset
+    client=BoundedBybitPublicClient(
+        allow_long_history_research=dataset=="trade-5m",
+        allow_derivatives_history_research=dataset=="mark-5m",
+        min_interval_seconds=10,
+    )
+    try:
+        if dataset=="trade-5m":
+            d=collect_exact_batch(home=home,plan=plan,days=365,interval="5m",
+                client=client,wall_ms=now_ms,max_gets=50,oldest_first=False,
+                acquisition_permit=permit,request_deadline_ms=deadline,stop_on_gap=True)
+            if d["gap_member_shards"] or d["plan_sha256"]!=plan.digest:
+                raise DataValidationError("D558 trade gap or plan mismatch")
+            after=replace(state.coverage,trade_saved=d["saved_candles"],
+                          trade_expected=d["expected_candles_after_launch"])
+        else:
+            d=collect_derivatives(home=home,plan=plan,days=365,kind="mark-5m",
+                client=client,wall_ms=now_ms,budget=50,acquisition_permit=permit,
+                request_deadline_ms=deadline,stop_on_gap=True)
+            if d["plan_sha256"]!=plan.digest:
+                raise DataValidationError("D558 mark plan mismatch")
+            after=replace(state.coverage,mark_saved=d["saved_rows"],
+                          mark_expected=d["expected_mark_rows"],mark_gaps=d["mark_gap_windows"])
+        outcome="ok"
+        if client.requests_attempted==0 and after==state.coverage and now_ms()>=deadline-30_000:
+            outcome="window_elapsed_no_get"
+        return after,outcome,client.requests_attempted
+    except J1BybitCaptureError as exc:
+        # Only the documented 10006 with evidence of persisted progress qualifies.
+        # Any other network/access/region/integrity failure stays latched.
+        if str(exc)!="provider_rate_limit_no_retry" or client.last_provider_retcode!=10006:
+            raise
+        after=update_dataset(home,plan,state.coverage,dataset)
+        return after,"rate_limit",client.requests_attempted
+
+
+def initialize(a):
+    if not a.confirm_reviewed_terminal:
+        raise DataValidationError("D558 explicit reviewed terminal authorization required")
+    target=_private_directory(STATE)/STATE_FILE
+    if target.exists() or target.is_symlink():
+        raise DataValidationError("D558 state already exists; never reinitialize")
+    # This offline initialization runs only after the administrator has reviewed
+    # the prior terminal/coverage and stopped all other acquisition schedulers.
+    with history_lease():
+        home,plan,permit=bind_plan()
+        with owner_lock(home):
+            if (plan.digest,permit.digest)!=(a.plan_sha256,a.permit_sha256):
+                raise DataValidationError("D558 initial identity mismatch")
+            coverage=snapshot(home,plan)
+            if (coverage.trade_saved,coverage.mark_saved)!=(a.trade_saved,a.mark_saved):
+                raise DataValidationError("D558 reviewed baseline differs from disk")
+            state=initial_state(plan.digest,permit.digest,coverage,now_ms(),a.not_before_ms)
+            # Exclusive initialization while the original lock is held.
+            fd=os.open(target,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+            with os.fdopen(fd,"wb") as out:
+                out.write(state.encode())
+                out.flush()
+                os.fsync(out.fileno())
+            dfd=os.open(STATE,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+    emit(status="initialized",coverage=asdict(coverage),not_before_ms=state.not_before_ms)
+
+
+def tick():
+    # Reading state and all mutations are serialized by the original history lock.
+    try:
+        with history_lease():
+            state=read_state()
+            action=next_action(state,now_ms())
+            if action in ("interrupted","clock_regressed"):
+                state=halt(state,now_ms(),"ambiguous_interrupted_batch")
+                save_state(state)
+                emit(status=state.mode,reason=state.reason,public_gets=0)
+                return 0
+            if action in ("halted","complete","cooldown","outside_slot"):
+                emit(status=action,reason=state.reason,not_before_ms=state.not_before_ms,
+                     coverage=asdict(state.coverage),public_gets=0)
+                return 0
+            if not j1_quiescent_and_healthy():
+                emit(status="deferred_j1_or_competing_service",public_gets=0)
+                return 0
+            try:
+                home,plan,permit=bind_plan(state)
+            except (MarketDataError,OSError,ValueError,TypeError,ArithmeticError) as exc:
+                state=halt(state,now_ms(),"unclassified_failure",block_rest=False)
+                save_state(state)
+                emit(status="halted",reason=state.reason,error_type=type(exc).__name__,public_gets=0)
+                return 1
+            with owner_lock(home):
+                actual=snapshot(home,plan)
+                if actual!=state.coverage:
+                    state=halt(state,now_ms(),"coverage_changed")
+                    save_state(state)
+                    emit(status="halted",reason=state.reason,public_gets=0)
+                    return 0
+                if action=="preflight":
+                    ready=replay_readiness(digest=plan.digest,
+                        trade=trade_coverage(home,plan,365,"5m"),
+                        mark=mark_offline(home,plan),funding=mark_offline(home,plan,"funding"))
+                    state=(replace(state,mode="complete",reason="annual_acquisition_complete",
+                                   updated_ms=now_ms(),block_rest=False).validate()
+                           if ready["status"]=="ready" else
+                           halt(state,now_ms(),"preflight_incomplete",block_rest=False))
+                    save_state(state)
+                    emit(status=state.mode,reason=state.reason,coverage=asdict(actual),
+                         replay_preflight=ready,public_gets=0)
+                    return 0
+                start=now_ms()
+                slot=window(start)
+                if slot is None or next_action(state,start)!=action:
+                    emit(status="deferred_window_elapsed",public_gets=0)
+                    return 0
+                # Durable claim BEFORE any GET. J1 REST ExecCondition now defers.
+                pending=claim(state,start)
+                save_state(pending)
+                try:
+                    if not j1_quiescent_and_healthy():
+                        result=settle(pending,actual,now_ms(),outcome="competing_service",gets=0)
+                        gets=0
+                    elif now_ms()>=slot[1]-30_000:
+                        result=settle(pending,actual,now_ms(),outcome="window_elapsed_no_get",gets=0)
+                        gets=0
+                    else:
+                        after,outcome,gets=collect_one(home,plan,permit,pending,slot[1])
+                        result=settle(pending,after,now_ms(),outcome=outcome,gets=gets)
+                except (MarketDataError,J1BybitCaptureError,OSError,ValueError,TypeError,
+                        ArithmeticError,RuntimeError,sqlite3.Error,subprocess.SubprocessError) as exc:
+                    result=halt(pending,now_ms(),"unclassified_failure")
+                    save_state(result)
+                    emit(status="halted",reason=result.reason,error_type=type(exc).__name__,
+                         public_gets_unknown=True,completed_pages_preserved=True)
+                    return 1
+                save_state(result)
+                emit(status=result.mode,reason=result.reason,dataset=action,
+                     coverage=asdict(result.coverage),not_before_ms=result.not_before_ms,
+                     public_gets=gets,automatic_retry=False)
+                return 0
+    except BlockingIOError:
+        emit(status="deferred_history_lock_busy",public_gets=0)
+        return 0
+
+
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("mode",choices=("initialize","tick","rest-gate","inspect"))
+    p.add_argument("--confirm-reviewed-terminal",action="store_true")
+    p.add_argument("--plan-sha256")
+    p.add_argument("--permit-sha256")
+    p.add_argument("--trade-saved",type=int)
+    p.add_argument("--mark-saved",type=int)
+    p.add_argument("--not-before-ms",type=int)
+    a=p.parse_args(argv)
+    os.umask(0o077)
+    try:
+        if os.getuid()!=os.geteuid() or os.geteuid()==0:
+            raise DataValidationError("D558 nonroot owner required")
+        if a.mode=="initialize":
+            initialize(a)
+            return 0
+        if a.mode=="rest-gate":
+            allowed=rest_allowed(read_state(),now_ms())
+            emit(status="rest_allowed" if allowed else "rest_deferred",public_gets=0)
+            return 0 if allowed else 1
+        if a.mode=="inspect":
+            d=read_state()
+            emit(status=d.mode,reason=d.reason,coverage=asdict(d.coverage),
+                 not_before_ms=d.not_before_ms,block_rest=d.block_rest,public_gets=0)
+            return 0
+        return tick()
+    except (MarketDataError,J1BybitCaptureError,OSError,ValueError,TypeError,
+            ArithmeticError,RuntimeError,subprocess.SubprocessError) as exc:
+        emit(status="stopped",error_type=type(exc).__name__,public_gets_unknown=True)
+        return 1
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

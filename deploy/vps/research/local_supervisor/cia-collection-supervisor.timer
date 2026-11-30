@@ -1,0 +1,12 @@
+[Unit]
+Description=Crypto Intelligence persistent local annual acquisition slots
+
+[Timer]
+OnCalendar=*-*-* *:18,36:15 UTC
+AccuracySec=1s
+RandomizedDelaySec=0
+Persistent=true
+Unit=cia-collection-supervisor.service
+
+[Install]
+WantedBy=timers.target

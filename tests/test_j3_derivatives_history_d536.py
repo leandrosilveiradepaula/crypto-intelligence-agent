@@ -96,6 +96,21 @@ class DerivativesTests(unittest.TestCase):
             self.assertEqual(result["mark_gap_windows"],1)
             self.assertEqual(result["status"],"query_coverage_partial")
 
+    @unittest.skipUnless(os.name=="posix","owner-only POSIX storage")
+    def test_supervised_gap_stops_without_later_request(self):
+        seen=[]
+        def gap(url,limit):
+            seen.append(url)
+            d=json.loads(fake(url,limit))
+            d["result"]["list"].pop()
+            return json.dumps(d).encode()
+        with tempfile.TemporaryDirectory() as tmp:
+            c=BoundedBybitPublicClient(transport=gap,allow_derivatives_history_research=True)
+            with self.assertRaises(DataValidationError):
+                collect_derivatives(home=Path(tmp),plan=PLAN,days=30,kind="mark-5m",
+                    client=c,wall_ms=lambda:NOW,budget=10,stop_on_gap=True)
+        self.assertEqual(len(seen),1)
+
     def test_small_fixed_decimal_survives_normalization(self):
         payload=json.loads(fake(research_funding_url("BTCUSDT",END-DAY,END),100000))
         payload["result"]["list"][0]["fundingRate"]="0.00000001"

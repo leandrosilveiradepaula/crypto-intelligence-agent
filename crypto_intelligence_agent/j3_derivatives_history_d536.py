@@ -133,7 +133,8 @@ def _atomic_page(home,name,raw):
 _EXTENDED_PAGE_SCHEMA = "d551-derivatives-history-page-v2"
 
 
-def _page(home,plan,kind,symbol,start,end,*,client,wall_ms,budget,started,acquisition_permit=None):
+def _page(home,plan,kind,symbol,start,end,*,client,wall_ms,budget,started,acquisition_permit=None,
+          request_deadline_ms=None):
     name=_page_name(plan,kind,symbol,start,end)
     identity=[plan.digest,kind,symbol,start,end,plan.source_mode]
     target=home/name
@@ -177,6 +178,7 @@ def _page(home,plan,kind,symbol,start,end,*,client,wall_ms,budget,started,acquis
             raise DataValidationError("D536 noncanonical stored rows")
         return rows
     if (client is None or client.requests_attempted>=budget
+            or (request_deadline_ms is not None and wall_ms()>=request_deadline_ms-30_000)
             or wall_ms()>=started+MAX_BATCH_MS or shutil.disk_usage(home).free<MIN_FREE_BYTES):
         return None
     deadline=plan.observed_at_ms+MAX_PLAN_AGE_MS
@@ -225,11 +227,14 @@ def jobs(plan,days,kind):
 
 
 def collect_derivatives(*,home,plan,days,kind,client=None,wall_ms,budget=MAX_GETS,
-                        acquisition_permit=None):
+                        acquisition_permit=None,request_deadline_ms=None,stop_on_gap=False):
     """Network only on explicit bounded client; otherwise read existing pages."""
     plan=decode_plan(plan.encode())
     started=wall_ms()
-    if (type(budget) is not int or not 1<=budget<=MAX_GETS or kind not in KINDS
+    if (type(stop_on_gap) is not bool or (request_deadline_ms is not None and
+            (client is None or type(request_deadline_ms) is not int
+             or not started<request_deadline_ms<=started+MAX_BATCH_MS))
+            or type(budget) is not int or not 1<=budget<=MAX_GETS or kind not in KINDS
             or (client is not None and
                 (type(client) is not BoundedBybitPublicClient
                  or not client.allow_derivatives_history_research or client.requests_attempted!=0
@@ -247,7 +252,8 @@ def collect_derivatives(*,home,plan,days,kind,client=None,wall_ms,budget=MAX_GET
             "mark_gap_windows":0,"funding_saturated_pages":0,"saved_rows":0,"expected_mark_rows":0}
     def visit(symbol,start,end):
         rows=_page(home,plan,kind,symbol,start,end,client=client,
-                   wall_ms=wall_ms,budget=budget,started=started,acquisition_permit=acquisition_permit)
+                   wall_ms=wall_ms,budget=budget,started=started,acquisition_permit=acquisition_permit,
+                   request_deadline_ms=request_deadline_ms)
         if rows is None:
             counts["missing_windows"]+=1
             return False
@@ -264,6 +270,8 @@ def collect_derivatives(*,home,plan,days,kind,client=None,wall_ms,budget=MAX_GET
         counts["saved_rows"]+=len(rows)
         if kind!="funding" and len(rows)!=(end-start)//interval_duration_ms(kind[5:]):
             counts["mark_gap_windows"]+=1
+            if stop_on_gap:
+                raise DataValidationError("D558 incomplete mark page; stop without retry")
             return False
         return True
     for symbol,start,end in jobs(plan,days,kind):

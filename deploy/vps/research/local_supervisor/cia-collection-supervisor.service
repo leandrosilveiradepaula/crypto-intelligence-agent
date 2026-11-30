@@ -1,0 +1,35 @@
+[Unit]
+Description=Crypto Intelligence local annual acquisition supervisor (research only)
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/opt/cia-collection-supervisor/activated
+
+[Service]
+Type=oneshot
+User=cia-probe
+Group=cia-probe
+WorkingDirectory=/opt/cia-collection-supervisor/repo
+ExecStart=/home/cia-probe/agent/ws-venv/bin/python -I -B /opt/cia-collection-supervisor/repo/scripts/run_j3_local_supervisor_d558.py tick
+TimeoutStartSec=17min
+Restart=no
+UMask=0077
+Nice=10
+StateDirectory=cia-collection-supervisor
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONNOUSERSITE=1
+ReadWritePaths=/home/cia-probe/agent/d528-history-20261124
+ReadWritePaths=/home/cia-probe/agent/d539-history.lock
+StandardOutput=journal
+StandardError=journal
