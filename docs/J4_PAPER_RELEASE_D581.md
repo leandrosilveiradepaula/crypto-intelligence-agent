@@ -1,0 +1,9 @@
+# D581 — publicação única das correções D580
+
+Produto pinado no main integrado f61cf8c1025857e983d9421f78700ddbf2039fd7, árvore dfbb34a070fcf6ad15429eaf0d389eef5faa8e86. Inclui D575, D576, D578, D579 e D580. D577 permanece histórico e não deve ser publicado antes de D581. Não reexecutar recuperação D580: intenção já CANCELLED com zero fills, job c2a928637ed84520b154624d4b031006 exit0 e plan_absent=true.
+
+D572 retornou à observação principal 20:38:05 UTC; posição aberta preservada, 4 fechadas, zero pendentes, 7 intents. Às 20:49 ainda sem recibo completo posterior à recuperação. Coleta 4272720/5245798 trade, mark 0/5587323. Acesso direto não permite troca de UID; job administrativo autorizado funciona, sem ampliar privilégio.
+
+D581 reaproveita as proteções revisadas D577, com pin exato D580 e modo --preflight-only que permite validar/stage código e leitura do diário mesmo com posição aberta. Isso não autoriza publicação: --confirm-paper-code-only continua exigindo diário flat, nenhuma intenção pendente, recibo primário retornado após recuperação (>=1796157485000), J1 50/50, aquisição/anual inativas, lock de perfil, identidade e configuração originais de motor/painel, histórico e relatórios preservados, readback antes/depois. Revalidar aquisição antes de parar painel e antes de armar motor. Nenhuma sinalização ou reinício do motor; painel atualizado e motor na renovação natural. Sem relaxar gate flat, modificar perfil/ledger/coleta ou perder resultados; rollback antes do override do motor preservado. Não manter job aguardando indefinidamente porque compete com coleta.
+
+Testes de staging com posição aberta, publicação recusada, intenção pendente, recibo anterior/exception e novos campos, pins/sintaxe/não interrupção. CI/revisão/merge D581 separados da implantação. Custo zero, PAPER apenas. #796/#809.
