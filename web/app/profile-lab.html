@@ -220,7 +220,18 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <div class="actions"><button id="matrix-start" class="secondary">Executar bateria</button><button id="matrix-refresh" class="secondary">Consultar resultado</button></div>
 <p id="matrix-status" class="muted" role="status" aria-live="polite">Nenhuma pesquisa consultada.</p>
 <div id="matrix-results" class="results" aria-live="polite"></div>
-<p class="muted">Ordenação exploratória por amostra e média líquida estimada no cenário adverso. Não seleciona nem ativa estratégia. Sem funding, liquidação ou validação fora da amostra. O último resultado é mantido em memória até nova execução ou reinício.</p>
+<p class="muted">Ordenação exploratória por amostra e média líquida estimada no cenário adverso. Não seleciona nem ativa estratégia. Sem funding, liquidação ou validação fora da amostra.</p>
+<h3>Pesquisas salvas</h3>
+<p class="muted">Consulte resultados e combinações anteriores sem repetir o backtest. Os relatórios ficam no armazenamento privado, mesmo após reiniciar o painel.</p>
+<div class="actions"><button type="button" id="lab-history-refresh" class="secondary">Consultar pesquisas salvas</button><button type="button" id="lab-history-more" class="secondary" hidden>Ver mais</button></div>
+<p id="lab-history-status" class="muted" role="status" aria-live="polite">Consulte o histórico.</p>
+<div id="lab-history-list" class="results"></div>
+<div id="lab-archive" hidden>
+<h3>Resultado arquivado</h3>
+<p id="lab-archive-status" class="muted" role="status" aria-live="polite"></p>
+<details><summary>Parâmetros exatos da bateria</summary><p class="muted">Matriz original, somente leitura. Não modifica seu perfil ativo.</p><pre id="lab-archive-matrix" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></pre></details>
+<div id="lab-archive-results" class="results"></div>
+</div>
 </section>
 <section class="card" aria-labelledby="annual-title">
 <h2 id="annual-title">7. Resultados anuais das estratégias</h2>

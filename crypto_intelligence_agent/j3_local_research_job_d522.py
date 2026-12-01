@@ -23,6 +23,48 @@ MAX_REPORT_BYTES=512_000
 TIMEOUT_SECONDS=300
 
 
+def validate_worker_report(report, fields, expected):
+    """Shared worker and archived-result contract; no market access."""
+    if expected not in ("exploratory_matrix_completed", "no_complete_common_paths"):
+        raise DataValidationError("D522 invalid research completion status")
+    flags=("orders_sent","profile_modified","out_of_sample_results_validated",
+           "approved_for_live_use","financial_backtest_approved","funding_settlement_verified",
+           "liquidation_verified","intrabar_path_verified","winner_selected")
+    if (type(report) is not dict or report.get("schema_version")!=REPORT_SCHEMA
+            or report.get("status")!=expected or report.get("public_gets")!=0
+            or report.get("profile_revision")!=fields["profile_revision"]
+            or report.get("horizon_hours")!=fields["horizon_hours"]
+            or report.get("resolution")!=fields.get("requested_resolution","5m")
+            or (report.get("resolution")=="1h" and
+                report.get("manifest",{}).get("intrahour_sha256") is not None)
+            or report.get("research_stop_override_bps")!=fields.get("requested_stop_bps")
+            or (fields.get("requested_stop_bps") is not None and
+                report.get("common_exit_policy",{}).get("stop_distance_bps")!=str(fields["requested_stop_bps"]))
+            or (fields["requested_as_of_ms"] is not None
+                and report.get("as_of_ms")!=fields["requested_as_of_ms"])
+            or report.get("manifest",{}).get("matrix_sha256")!=fields["matrix_sha256"]
+            or type(report.get("rows")) is not list
+            or len(report["rows"])!=fields["strategy_count"]
+            or any(report.get(flag) is not False for flag in flags)):
+        raise DataValidationError("D522 report contract invalid")
+    expected_grid=fields.get("requested_stop_grid_bps",[])
+    if report.get("research_stop_grid_bps",[])!=expected_grid:
+        raise DataValidationError("D524 worker grid mismatch")
+    variants=report.get("stop_grid",[])
+    if (type(variants) is not list or len(variants)!=len(expected_grid)
+            or (expected_grid and report.get("scenario_count")!=fields["scenario_count"])):
+        raise DataValidationError("D524 worker grid incomplete")
+    if expected_grid:
+        baseline={r["name"]:(r["candidates"],r["complete"]) for r in report["rows"]}
+        for distance,variant in zip(expected_grid,variants):
+            if (type(variant) is not dict or variant.get("stop_bps")!=distance
+                    or type(variant.get("rows")) is not list
+                    or len(variant["rows"])!=fields["strategy_count"]
+                    or {r["name"]:(r["candidates"],r["complete"])
+                        for r in variant["rows"]}!=baseline):
+                raise DataValidationError("D524 inconsistent grid rows")
+
+
 class ResearchBusy(RuntimeError):
     pass
 
@@ -31,13 +73,16 @@ class ResearchJob:
     """One process at a time, no external network, files or profile changes.
 
     Child executes only a fixed repository module with typed bounded inputs.
-    Reports live in memory, replaced on an explicit new run, lost on restart.
+    The server binds an optional private archive. Completed results are
+    saved before being published; a failed save retains the report in memory.
     """
-    def __init__(self, *, policy_file:Path, history_directory:Path):
+    def __init__(self, *, policy_file:Path, history_directory:Path, archive=None):
         self._policy=policy_file
         self._history=history_directory
         self._lock=threading.Lock()
         self._state=self._status("idle")
+        self._archive=archive
+        self._unsaved_matrix=None
 
     @staticmethod
     def _status(status,**fields):
@@ -73,6 +118,17 @@ class ResearchJob:
         with self._lock:
             if self._state["status"]=="running":
                 raise ResearchBusy("D522 one research job at a time")
+            if self._archive is not None:
+                # A new run may never discard a previously unsaved report.
+                if self._unsaved_matrix is not None:
+                    try:
+                        saved={k:v for k,v in self._state.items() if k!="archive_status"}
+                        self._archive.save(saved,self._unsaved_matrix)
+                    except (DataValidationError,OSError,ValueError,TypeError,KeyError,ArithmeticError):
+                        raise ResearchBusy("D572 previous result is not yet saved") from None
+                    self._unsaved_matrix=None
+                    self._state["archive_status"]="saved"
+                self._archive.ensure_capacity()
             if data.get("matrix") is None:
                 preset_path={"original":DEFAULT_MATRIX,"swing":SWING_MATRIX,
                              "rsi_filter":RSI_FILTER_MATRIX}[preset]
@@ -119,47 +175,21 @@ class ResearchJob:
             if result.returncode not in (0,2) or not 2<=len(result.stdout)<=MAX_REPORT_BYTES:
                 raise DataValidationError("D522 worker report unavailable")
             report=json.loads(result.stdout)
-            flags=("orders_sent","profile_modified","out_of_sample_results_validated",
-                   "approved_for_live_use","financial_backtest_approved","funding_settlement_verified",
-                   "liquidation_verified","intrabar_path_verified","winner_selected")
             expected="exploratory_matrix_completed" if result.returncode==0 else "no_complete_common_paths"
-            if (type(report) is not dict or report.get("schema_version")!=REPORT_SCHEMA
-                    or report.get("status")!=expected or report.get("public_gets")!=0
-                    or report.get("profile_revision")!=fields["profile_revision"]
-                    or report.get("horizon_hours")!=fields["horizon_hours"]
-                    or report.get("resolution")!=fields.get("requested_resolution","5m")
-                    or (report.get("resolution")=="1h" and
-                        report.get("manifest",{}).get("intrahour_sha256") is not None)
-                    or report.get("research_stop_override_bps")!=fields.get("requested_stop_bps")
-                    or (fields.get("requested_stop_bps") is not None and
-                        report.get("common_exit_policy",{}).get("stop_distance_bps")!=str(fields["requested_stop_bps"]))
-                    or (fields["requested_as_of_ms"] is not None
-                        and report.get("as_of_ms")!=fields["requested_as_of_ms"])
-                    or report.get("manifest",{}).get("matrix_sha256")!=fields["matrix_sha256"]
-                    or type(report.get("rows")) is not list
-                    or len(report["rows"])!=fields["strategy_count"]
-                    or any(report.get(flag) is not False for flag in flags)):
-                raise DataValidationError("D522 report contract invalid")
-            expected_grid=fields.get("requested_stop_grid_bps",[])
-            if report.get("research_stop_grid_bps",[])!=expected_grid:
-                raise DataValidationError("D524 worker grid mismatch")
-            variants=report.get("stop_grid",[])
-            if (type(variants) is not list or len(variants)!=len(expected_grid)
-                    or (expected_grid and report.get("scenario_count")!=fields["scenario_count"])):
-                raise DataValidationError("D524 worker grid incomplete")
-            if expected_grid:
-                baseline={r["name"]:(r["candidates"],r["complete"]) for r in report["rows"]}
-                for distance,variant in zip(expected_grid,variants):
-                    if (type(variant) is not dict or variant.get("stop_bps")!=distance
-                            or type(variant.get("rows")) is not list
-                            or len(variant["rows"])!=fields["strategy_count"]
-                            or {r["name"]:(r["candidates"],r["complete"])
-                                for r in variant["rows"]}!=baseline):
-                        raise DataValidationError("D524 inconsistent grid rows")
+            validate_worker_report(report,fields,expected)
             next_state=self._status("completed",**fields,report=report)
         except subprocess.TimeoutExpired:
             next_state=self._status("failed",**fields,error="research_timeout")
         except (OSError,ValueError,TypeError,AttributeError,KeyError,DataValidationError,ArithmeticError):
             next_state=self._status("failed",**fields,error="research_unavailable")
         with self._lock:
+            if self._archive is not None and next_state["status"]=="completed":
+                try:
+                    self._archive.save(next_state,raw)
+                except (DataValidationError,OSError,ValueError,TypeError,KeyError,ArithmeticError):
+                    self._unsaved_matrix=raw
+                    next_state["archive_status"]="not_saved"
+                else:
+                    self._unsaved_matrix=None
+                    next_state["archive_status"]="saved"
             self._state=next_state

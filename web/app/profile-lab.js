@@ -918,13 +918,15 @@ function addLab(){
   } catch(e) {status.textContent=e.message;}
 }
 let matrixPoll=null, matrixJobId=null;
-function showMatrix(job) {
-  const summary=$("matrix-status"),root=$("matrix-results"),button=$("matrix-start");
+function showMatrix(job, archived=false) {
+  const summary=$(archived?"lab-archive-status":"matrix-status"),
+    root=$(archived?"lab-archive-results":"matrix-results"),button=$("matrix-start");
   if (job.schema_version!=="d522-owner-local-research-job-v1" ||
       job.orders_sent!==false || job.profile_modified!==false) {
     throw new Error("Resposta da pesquisa inválida.");
   }
-  button.disabled=job.status==="running";
+  if(archived && job.status!=="completed") throw new Error("Resultado arquivado incompleto.");
+  if(!archived) button.disabled=job.status==="running";
   if (job.status==="running") {
     summary.textContent="Pesquisa em execução: "+job.strategy_count+" estratégias / "+(job.scenario_count||job.strategy_count)+" cenários. O monitor continua disponível.";
     if (matrixJobId!==job.job_id) root.replaceChildren();
@@ -932,7 +934,7 @@ function showMatrix(job) {
     if (matrixPoll===null) matrixPoll=setInterval(refreshMatrix,3000);
     return;
   }
-  if (matrixPoll!==null) {clearInterval(matrixPoll);matrixPoll=null;}
+  if (!archived && matrixPoll!==null) {clearInterval(matrixPoll);matrixPoll=null;}
   if (job.status==="idle") {
     root.replaceChildren();
     summary.textContent="Nenhuma bateria executada neste processo.";
@@ -954,7 +956,7 @@ function showMatrix(job) {
       !Array.isArray(d.rows) || d.rows.length!==job.strategy_count) {
     throw new Error("Relatório exploratório inválido.");
   }
-  matrixJobId=job.job_id;
+  if(!archived) matrixJobId=job.job_id;
   const show=v=>v===null?"Sem dados":Number(v).toLocaleString("pt-BR",{maximumFractionDigits:6});
   const grid=Array.isArray(d.stop_grid)?d.stop_grid:[];
   const stopSummary=grid.length?"stops "+grid.map(v=>show(v.stop_bps)).join(" / ")+" bps · detalhes do primeiro stop":
@@ -963,7 +965,8 @@ function showMatrix(job) {
     " oportunidades com trajetória comum · "+d.horizon_hours+"h / "+(d.resolution==="1h"?"1h":"5min")+" · "+stopSummary+" (liquidação não avaliada) · corte "+
     new Date(d.as_of_ms).toLocaleString("pt-BR")+
     ". Perfil lido na revisão "+job.profile_revision.slice(0,12)+
-    (d.status==="no_complete_common_paths"?". Sem cobertura suficiente.":"");
+    (d.status==="no_complete_common_paths"?". Sem cobertura suficiente.":"")+
+    (archived?". Arquivado; nenhuma nova execução.":job.archive_status==="saved"?". Resultado salvo no histórico.":job.archive_status==="not_saved"?". Resultado NÃO salvo. Preserve esta sessão; a próxima tentativa de pesquisa tentará salvar este resultado antes de iniciar outra.":"");
   root.replaceChildren();
   for(const r of d.rows) {
     const card=document.createElement("article"),title=document.createElement("strong");
@@ -1016,8 +1019,55 @@ function showMatrix(job) {
     root.append(card);
   }
 }
+let archiveOffset=null, archiveRequest=0, archiveDetailRequest=0;
+async function loadLabHistory(more=false){
+  const serial=++archiveRequest;
+  const status=$("lab-history-status"),root=$("lab-history-list");
+  try{
+    const offset=more?archiveOffset:0;
+    if(offset===null)return;
+    const d=await getJson("/api/combination-research/history?offset="+offset);
+    if(serial!==archiveRequest)return;
+    if(d.schema_version!=="d572-lab-history-v1" || d.orders_sent!==false ||
+        d.profile_modified!==false || !Array.isArray(d.jobs) || d.offset!==offset)
+      throw new Error("Histórico inválido.");
+    if(!more)root.replaceChildren();
+    for(const j of d.jobs){
+      if(!/^[0-9a-f]{32}$/.test(j.job_id))throw new Error("Identidade de pesquisa inválida.");
+      const card=document.createElement("article");card.className="position-card";
+      const label=document.createElement("strong");
+      label.textContent=new Date(j.as_of_ms).toLocaleString("pt-BR")+" · "+j.resolution+" · "+j.horizon_hours+"h · "+j.scenario_count+" cenários";
+      const detail=document.createElement("p");detail.className="muted";
+      detail.textContent=(j.archive_origin==="legacy_d569"?"Pesquisa recuperada do arquivo anterior":"Resultado persistente")+" · matriz "+j.matrix_sha256.slice(0,12);
+      const btn=document.createElement("button");btn.type="button";btn.className="secondary";btn.textContent="Ver resultado";
+      btn.addEventListener("click",()=>openLabArchive(j.job_id));
+      card.append(label,detail,btn);root.append(card);
+    }
+    archiveOffset=d.next_offset;
+    $("lab-history-more").hidden=archiveOffset===null;
+    status.textContent=d.stored_count+" pesquisas preservadas / capacidade "+d.capacity+
+      (d.unavailable_on_page?". "+d.unavailable_on_page+" arquivo(s) indisponível(is) nesta página.":"");
+  }catch(e){if(serial===archiveRequest){status.textContent="Histórico indisponível: "+e.message;$("lab-history-more").hidden=true;}}
+}
+async function openLabArchive(id){
+  const serial=++archiveDetailRequest;
+  $("lab-archive").hidden=false;
+  $("lab-archive-status").textContent="Consultando resultado salvo…";
+  $("lab-archive-results").replaceChildren();
+  $("lab-archive-matrix").textContent="";
+  try{
+    const d=await getJson("/api/combination-research/history/"+id);
+    if(serial!==archiveDetailRequest)return;
+    if(d.schema_version!=="d572-lab-result-v1" || d.orders_sent!==false ||
+        d.profile_modified!==false || d.job.job_id!==id || !d.matrix ||
+        d.matrix_sha256!==d.job.matrix_sha256)
+      throw new Error("Arquivo inválido.");
+    showMatrix(d.job,true);
+    $("lab-archive-matrix").textContent=JSON.stringify(d.matrix,null,2);
+  }catch(e){if(serial===archiveDetailRequest){$("lab-archive-results").replaceChildren();$("lab-archive-status").textContent="Arquivo indisponível: "+e.message;}}
+}
 async function refreshMatrix(){
-  try {showMatrix(await getJson("/api/combination-research"));}
+  try {const job=await getJson("/api/combination-research");showMatrix(job);if(job.status==="completed"&&job.archive_status==="saved")loadLabHistory();}
   catch(e){
     $("matrix-status").textContent="Pesquisa indisponível: "+e.message;
     $("matrix-start").disabled=false;
@@ -1068,7 +1118,10 @@ document.addEventListener("DOMContentLoaded",()=>{
   $("p-trailing-enabled").addEventListener("change",refreshTrailingFields);
   refreshTrailingFields();
   $("matrix-refresh").addEventListener("click",refreshMatrix);
+  $("lab-history-refresh").addEventListener("click",()=>loadLabHistory());
+  $("lab-history-more").addEventListener("click",()=>loadLabHistory(true));
   refreshMatrix();
+  loadLabHistory();
   $("history-next").addEventListener("click",loadMoreHistory);
   $("paper-session-refresh").addEventListener("click",loadPaperSession);
   $("decision-refresh").addEventListener("click",loadDecisionFunnel);

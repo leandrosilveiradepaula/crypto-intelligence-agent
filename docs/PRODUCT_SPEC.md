@@ -1,5 +1,9 @@
 # Especificação do produto
 
+## D572 — histórico de combinações e resultados
+
+Preservar cada bateria concluída e os parâmetros originais para consulta no painel após reinício. Exibir data de corte, resolução, horizonte, quantidade de cenários e matriz exata; separar resultado arquivado do job corrente. Nenhuma ativação automática de parâmetros, nova ordem ou repetição de backtest ao abrir arquivo. Armazenamento local privado e limite explícito sem descarte. Aceite em docs/J3_LAB_HISTORY_D572.md.
+
 ## D570 — carteira PAPER com posições simultâneas
 
 Número de posições variável conforme sinais, margem e limites existentes, uma posição líquida por ativo. Uma entrada pendente por vez para reservar risco sem duplicação; monitorar todas as posições em paralelo no feed existente. Reconciliar rotas locais, revalidar risco e preços no preenchimento, manter parciais/trailing e proteção hipotética sem alegar stop nativo. Não permite ordens reais. Código candidato e aceite: docs/J4_MULTIPLE_PAPER_POSITIONS_D570.md.

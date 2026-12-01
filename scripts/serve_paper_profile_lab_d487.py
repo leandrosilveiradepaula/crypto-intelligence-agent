@@ -22,6 +22,7 @@ from crypto_intelligence_agent.j5_annual_research_d552 import read_annual_result
 from crypto_intelligence_agent.synthetic_margin_envelope import SyntheticMarginBasis
 from crypto_intelligence_agent.j3_intrahour_replay_d518 import read_latest_intrahour
 from crypto_intelligence_agent.j3_local_research_job_d522 import ResearchJob, ResearchBusy
+from crypto_intelligence_agent.j3_research_archive_d572 import ResearchArchive
 from crypto_intelligence_agent.j3_paper_scorecard_d511 import paper_closed_scorecard
 from crypto_intelligence_agent.j3_retrospective_warmup_d516 import read_latest_supplement
 from crypto_intelligence_agent.j3_archived_strategy_comparison_d512 import (
@@ -524,6 +525,7 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
     paper_session_directory: Path | None = None
     demo_position_directory: Path | None = None
     research_job: ResearchJob | None = None
+    research_archive: ResearchArchive | None = None
     annual_report_directory: Path | None = None
 
     def log_message(self, fmt, *args):
@@ -654,6 +656,19 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
             if job is None:
                 return self._respond(503, {"status":"research_job_disabled","orders_sent":False})
             return self._respond(200,job.status())
+        if self.path.startswith("/api/combination-research/history"):
+            store=type(self).research_archive
+            page=re.fullmatch(r"/api/combination-research/history(?:[?]offset=([0-9]{1,3}))?",self.path)
+            item=re.fullmatch(r"/api/combination-research/history/([0-9a-f]{32})",self.path)
+            if page is None and item is None:
+                return self._respond(404,{"status":"not_found","orders_sent":False})
+            if store is None:
+                return self._respond(503,{"status":"research_archive_disabled","orders_sent":False})
+            try:
+                value=store.history(offset=int(page[1] or "0")) if page else store.get(item[1])
+                return self._respond(200,value)
+            except (DataValidationError,OSError,ValueError,TypeError,KeyError,ArithmeticError):
+                return self._respond(503,{"status":"research_archive_unavailable","orders_sent":False})
         if self.path.startswith("/api/strategy-comparison"):
             matched = re.fullmatch(
                 r"/api/strategy-comparison[?]fast=([0-9]{1,3})&mid=([0-9]{1,3})&trend=([0-9]{1,3})(&retro=1)?(?:&horizon=([0-9]{1,2})(?:&resolution=(1h|5m))?)?",
@@ -778,6 +793,7 @@ def main(argv=None) -> int:
         return 65
     try:
         read_owner_paper_policy(args.policy_file)
+        archive=ResearchArchive(policy_file=args.policy_file)
         _private_directory(args.historical_directory)
         if args.paper_session_directory is not None:
             _private_directory(args.paper_session_directory)
@@ -794,8 +810,9 @@ def main(argv=None) -> int:
     OwnerPaperProfileHandler.paper_session_directory = args.paper_session_directory
     OwnerPaperProfileHandler.demo_position_directory = args.demo_position_directory
     OwnerPaperProfileHandler.annual_report_directory = args.annual_report_directory
+    OwnerPaperProfileHandler.research_archive = archive
     OwnerPaperProfileHandler.research_job = ResearchJob(policy_file=args.policy_file,
-        history_directory=args.historical_directory)
+        history_directory=args.historical_directory,archive=archive)
     try:
         with HTTPServer((HOST,PORT),OwnerPaperProfileHandler) as srv:
             print(json.dumps({"status":"owner_paper_profile_loopback_ready",
