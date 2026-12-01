@@ -152,7 +152,8 @@ def read_paper_decision_funnel(*, directory: Path, now_ms: int) -> dict:
                     "returned", "raised_exception")
                 or value.get("primary_status") not in (
                     "finite_public_paper_research_closed",
-                    "finite_public_paper_research_degraded", "not_reported")
+                    "finite_public_paper_research_degraded",
+                    "finite_public_paper_research_stopped", "not_reported")
                 or value.get("real_orders_sent") is not False
                 or value.get("protected_positions_at_venue") is not False
                 or type(value.get("observed_at_ms")) is not int):
@@ -188,6 +189,8 @@ def read_paper_decision_funnel(*, directory: Path, now_ms: int) -> dict:
             state = "last_lease_stale"
         elif value["primary_result"] == "raised_exception":
             state = "last_lease_abstained"
+        elif value["primary_status"] == "finite_public_paper_research_stopped":
+            state = "last_lease_stopped_for_operator"
         elif ready is not True:
             state = "confirmed_n50_cohort_not_proven"
         elif not counts["paper_cohort_researched_count"]:

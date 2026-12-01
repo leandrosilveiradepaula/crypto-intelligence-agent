@@ -369,6 +369,40 @@ class DualPublicStreamIntegrationTests(unittest.TestCase):
         self.assertEqual(report["paper_cycle"]["held_paper_contract_count"], 0)
         self.assertFalse((self.paper / "paper-routes.json").exists())
 
+    def test_d575_operator_stops_both_actual_receive_loops(self):
+        stop = threading.Event()
+        both = threading.Barrier(2, timeout=3)
+        kc, tc = Clock(), Clock()
+        class StopAfterAck(Session):
+            def recv(self, timeout):
+                if not self.frames:
+                    both.wait()
+                    stop.set()
+                return super().recv(timeout)
+        ks=StopAfterAck(kc,[(ack(),RECEIPT)])
+        ts=StopAfterAck(tc,[(ack("cia-ticker-1"),RECEIPT)])
+        budget=DualPaperLeaseBudget(
+            WSRunBudget(max_sessions=1,max_frames=100000,max_seconds=120),
+            TickerLeaseBudget(max_sessions=1,max_frames=100000,max_seconds=120))
+        with patch("socket.create_connection",side_effect=AssertionError("offline")):
+            report=run_finite_n50_paper_streams(
+                cycle=self.cycle,scope=self.scope,journal_path=self.closed,budget=budget,
+                allow_public_network=True,allow_public_websocket=True,
+                confirm_personal_readonly_research=True,confirm_region_eligible=True,
+                confirm_public_data_rights=True,enable_hypothetical_paper_cycle=True,
+                kline_session_factory=lambda:ks,ticker_session_factory=lambda:ts,
+                kline_clock_args={"clock":kc.monotonic,"wall_ms":kc.wall,"sleeper":kc.sleeper},
+                ticker_clock_args={"clock":tc.monotonic,"wall_ms":tc.wall,"sleeper":tc.sleeper},
+                stop_requested=stop.is_set)
+        self.assertTrue(ks.closed and ts.closed)
+        self.assertEqual(report["status"],"finite_public_paper_research_stopped")
+        self.assertEqual(report["kline_failure_category"],"paired_public_stream_stopped")
+        self.assertEqual(report["ticker_failure_category"],"paired_public_stream_stopped")
+        self.assertLess(kc.mono_time,20)
+        self.assertLess(tc.mono_time,20)
+        self.assertFalse(report["session_continues_after_return"])
+        self.assertFalse(report["orders_sent"])
+
     def test_failed_public_ws_stops_its_peer_before_full_lease(self):
         # Both error directions are exercised through the actual supervisor
         # receive loops and fake sockets. No orders, REST, or live sockets.

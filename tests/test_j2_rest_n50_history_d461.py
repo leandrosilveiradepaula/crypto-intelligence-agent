@@ -86,6 +86,18 @@ class ImmutableRestN50Tests(unittest.TestCase):
             **self.flags,
         )
 
+    def test_d575_stop_between_pages_preserves_no_partial_capture(self):
+        from crypto_intelligence_agent.j2_j4_paper_shutdown_d575 import PaperStopRequested
+        with self.assertRaises(PaperStopRequested):
+            capture_rest_n50_24h(
+                snapshot=self.snapshot, private_j2_directory=self.home,
+                client=self.client, wall_ms=lambda: NOW + 1500,
+                history_hours=122, stop_requested=lambda: len(self.calls)>=1,
+                **self.flags)
+        self.assertEqual(len(self.calls),1)
+        self.assertFalse(tuple(self.home.glob("*.json")))
+        self.assertFalse(tuple(self.home.glob(".d461-staged-*")))
+
     def test_complete_1200_closed_immutable_rest_research_and_replay(self):
         with patch("socket.create_connection",
                    side_effect=AssertionError("offline transport should not network")):

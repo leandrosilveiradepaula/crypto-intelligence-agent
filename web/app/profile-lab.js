@@ -555,6 +555,7 @@ async function loadDecisionFunnel() {
     const messages = {
       last_lease_stale:"Último ciclo antigo; não representa o estado atual da conexão.",
       last_lease_abstained:"Ciclo anterior não completou a observação pública.",
+      last_lease_stopped_for_operator:"Ciclo interrompido a pedido do operador. Não comprova cobertura contínua.",
       confirmed_n50_cohort_not_proven:"Não foi comprovada a coorte completa de velas WS.",
       confirmed_cohort_not_yet_researched:"Velas observadas, mas pesquisa causal ainda não concluída.",
       no_eligible_hypothesis_after_btc_filters:"Nenhuma hipótese elegível depois da estratégia e BTC.",
