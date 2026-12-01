@@ -52,6 +52,9 @@ SAFE_PAPER_EVENT_COUNTS = frozenset((
     "paper_contract_ready",
     "paper_risk_unavailable",
     "paper_risk_mark_coverage_missing",
+    "paper_candidate_mark_retry_scheduled",
+    "paper_candidate_window_expired",
+    "paper_candidate_quote_clock_wait_seen",
     "paper_risk_legacy_loss_guard",
     "paper_risk_conditional_loss_unavailable",
     "paper_risk_observation_ready",
@@ -89,6 +92,7 @@ SAFE_PAPER_EVENT_COUNTS = frozenset((
 _COUNT_FIELDS = frozenset((
     "kline_subscription_acks", "ticker_subscription_acks",
     "accepted_confirmed_close_callbacks", "accepted_public_ticker_callbacks",
+    "paper_quote_clock_abstentions",
     "ticker_frames_seen", "ticker_sessions_attempted", "ticker_reconnects",
     "paper_research_cohort_contracts", "paper_relative_btc_hypotheses",
     "paper_pending_open_count", "paper_cohort_researched_count",

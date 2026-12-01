@@ -349,6 +349,7 @@ class ResidentPaperOperatorTests(unittest.TestCase):
                 "accepted_closed_callbacks": 50,
                 "kline_confirmed_events_appended": 50,
                 "accepted_public_ticker_callbacks": 51045,
+                "paper_quote_clock_abstentions": 27,
                 "ticker_failure_category": "reconnect_budget_exhausted",
                 "ticker_frames_seen": 51234,
                 "ticker_sessions_attempted": 1,
@@ -383,6 +384,7 @@ class ResidentPaperOperatorTests(unittest.TestCase):
         report = json.loads(diagnostic_path.read_text())
         self.assertEqual(report["kline_confirmed_events_appended"], 50)
         self.assertEqual(report["accepted_confirmed_close_callbacks"], 50)
+        self.assertEqual(report["paper_quote_clock_abstentions"], 27)
         self.assertEqual(report["historical_rest_validated_closed_candles"], 1200)
         self.assertEqual(report["ticker_lease_status"], "lease_abstained")
         self.assertEqual(report["ticker_failure_category"], "reconnect_budget_exhausted")

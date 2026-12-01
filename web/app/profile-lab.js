@@ -575,7 +575,8 @@ async function loadDecisionFunnel() {
     decisionMetric(steps, "Hipóteses técnicas (coortes pesquisadas)", evaluated>0?number(e.cohort_technical_hypotheses):"Não avaliado");
     decisionMetric(steps, "Rejeições por força relativa BTC", evaluated>0?number(e.cohort_btc_relative_rejections):"Não avaliado");
     decisionMetric(steps, "Candidatos relativos ao BTC", evaluated>0?number(c.paper_relative_btc_hypotheses):"Não avaliado");
-    decisionMetric(steps, "Contratos prontos", number(e.paper_contract_ready));
+    decisionMetric(steps, "Cotações recusadas pelo relógio PAPER", number(c.paper_quote_clock_abstentions));
+    decisionMetric(steps, "Verificações de contrato concluídas", number(e.paper_contract_ready));
     decisionMetric(steps, "Risco PAPER calculado", number(e.paper_risk_observation_ready));
     decisionMetric(steps, "Entradas submetidas à avaliação", number(e.paper_entry_screen_attempted));
     decisionMetric(steps, "Posições PAPER criadas", number(e.paper_position_created));
@@ -598,6 +599,9 @@ async function loadDecisionFunnel() {
       paper_contract_unavailable:"Contrato público inválido ou indisponível",
       paper_risk_unavailable:"Controle de risco PAPER indisponível",
       paper_risk_mark_coverage_missing:"Faltam preços recentes das posições abertas",
+      paper_candidate_mark_retry_scheduled:"Nova avaliação agendada ao faltar preço recente de posição aberta",
+      paper_candidate_window_expired:"Candidato expirou; nenhuma nova consulta de contrato",
+      paper_candidate_quote_clock_wait_seen:"Cotação anterior ao fechamento ou vencida (aguardou cotação causal)",
       paper_risk_legacy_loss_guard:"Versão anterior exige diário sem preenchimentos",
       paper_risk_conditional_loss_unavailable:"Custos ou preços de preenchimentos PAPER não reconciliados",
       paper_risk_daily_loss_limit_seen:"Limite diário de perdas PAPER atingido (antes de funding)",
