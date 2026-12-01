@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## D572 — persistência do laboratório sem ampliar privilégios
+
+Guardar a matriz exata e o estado completo do relatório D522 com hashes, arquivos 0600 exclusivos, em subdiretório 0700 da política já autorizado para escrita. Reusar validação D522; catálogo separado e leitura D569 somente leitura. Até 128 pesquisas e páginas de 12, sem exclusão automática. Relatório não salvo permanece na memória e não pode ser descartado por outra pesquisa; nova tentativa tenta salvar antes. Consulta de arquivo não altera perfil nem job atual. Não reexecutar pesquisa, aumentar acesso ou alterar motor. Código candidato; D571 em implantação condicionada. #796.
+
 ## D570 — admissão de várias posições exclusivamente PAPER (01/12/2026 UTC)
 
 AUTO8 continua estrito fora do builder PAPER dinâmico. Validar todos os planos/rotas locais e recibos, exposição agregada e marcas recentes; UNKNOWN, rota divergente, saída pendente, símbolo ativo continuam vetando. Serializar somente a intenção de entrada (não posições), reavaliar caps no fill por preço conservador e preservar watermarks e orçamento de callbacks ao adicionar rotas. Não mudar perfil, sizing, 50x, funding desconhecido ou autoridade real. D569 release PASS; D570 candidato. #796, docs/J4_MULTIPLE_PAPER_POSITIONS_D570.md.

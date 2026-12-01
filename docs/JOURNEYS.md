@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## D572 — J3/J5: histórico de pesquisas e reprodutibilidade
+
+D570 integrado e D571 com job VPS armado. Em paralelo, persistir relatórios D522/matrizes, reabrir D569 e resultados futuros no painel, validar integridade, reinício, falhas de gravação, escopo loopback e três larguras. Sem modificar perfil, coletor ou motor. Código candidato, CI/release posteriores. #796.
+
 ## D570 — J4/J6: múltiplas posições e monitor contínuo
 
 D569 instalado e D568 selecionado para próxima lease natural. D570 candidato resolve AUTO8 serial de posições e limite silencioso de 100 mil ticks para fluxo PAPER. Reusar AUTO2/AUTO4, rotas/planos D448, caps e clocks; demonstrar dois ativos, parcial e falhas; validar CI e publicar PAPER separadamente. #796.

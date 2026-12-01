@@ -54,6 +54,32 @@ def run(out_dir):
                                      requested_resolution=requests[-1]["resolution"])
                     return value
 
+                archived_id="a"*32
+                archived_matrix={"schema":"d520-indicator-research-matrix-v1",
+                    "ema_reference_periods":[10,30,60],"profiles":[{"name":"fixture_sma","label":"SMA 20/50",
+                    "ema":[],"sma":[20,50],"pivot":None,"relative_strength_bps":"0"}]}
+                archived_row={"name":"fixture_sma","label":"SMA 20/50","candidates":2,"complete":2,
+                    "long":2,"short":0,"coverage_pct":"100","positive":1,"negative":1,
+                    "net_adverse":"0.1","net_favorable":"0.2","mean_adverse_bps":"1","cost_adverse":"0.1",
+                    "with_targets":1,"stop_count":1,"stop_before_tp1":1,"stop_before_tp1_first_hour":0,
+                    "stop_before_tp1_then_later_tp1":0,"positive_with_stop":0,"mean_full_path_mae_bps":"5",
+                    "mean_full_path_mfe_bps":"15","descriptive_sample_screen_met":False,
+                    "ambiguous_count":0,"loss_at_least_margin":0}
+                archived_result={"schema_version":"d572-lab-result-v1","status":"available",
+                    "orders_sent":False,"profile_modified":False,"archive_origin":"legacy_d569",
+                    "matrix_sha256":"b"*64,"matrix":archived_matrix,
+                    "job":{"schema_version":"d522-owner-local-research-job-v1","status":"completed",
+                           "orders_sent":False,"profile_modified":False,"job_id":archived_id,
+                           "profile_revision":"c"*64,"matrix_sha256":"b"*64,"strategy_count":1,
+                           "requested_resolution":"1h","report":{
+                               "schema_version":"d520-exploratory-combination-research-v1",
+                               "status":"exploratory_matrix_completed","orders_sent":False,
+                               "profile_modified":False,"winner_selected":False,"out_of_sample_results_validated":False,
+                               "financial_backtest_approved":False,"funding_settlement_verified":False,
+                               "liquidation_verified":False,"resolution":"1h","rows":[archived_row],
+                               "horizon_hours":6,"scenario_count":1,"as_of_ms":1796130000000,
+                               "common_covered_symbol_hours":2,"common_exit_policy":{"stop_distance_bps":"75"},
+                               "stop_gross_loss_margin_pct":"37.5"}}}
                 def route(r):
                     req = r.request
                     if not req.url.startswith(ORIGIN+"/"):
@@ -72,6 +98,15 @@ def run(out_dir):
                             r.fulfill(status=200,json=receipt)
                         elif path == "/api/combination-research":
                             r.fulfill(status=200,json=job())
+                        elif path == "/api/combination-research/history?offset=0":
+                            r.fulfill(status=200,json={"schema_version":"d572-lab-history-v1","status":"available",
+                                "orders_sent":False,"profile_modified":False,"offset":0,"next_offset":None,
+                                "stored_count":1,"capacity":128,"unavailable_on_page":0,
+                                "jobs":[{"job_id":archived_id,"archive_origin":"legacy_d569",
+                                         "as_of_ms":1796130000000,"resolution":"1h","horizon_hours":6,
+                                         "scenario_count":1,"matrix_sha256":"b"*64}]})
+                        elif path == "/api/combination-research/history/"+archived_id:
+                            r.fulfill(status=200,json=archived_result)
                         else:
                             r.fulfill(status=503,json={"status":"fixture_not_available"})
                     elif req.method == "POST" and path == "/api/combination-research":
@@ -128,6 +163,13 @@ def run(out_dir):
                 page.locator("#matrix-start").click()
                 expect(page.locator("#matrix-start")).to_be_disabled()
                 assert len(requests) == 1,requests
+                page.locator("#lab-history-list button").click()
+                expect(page.locator("#lab-archive-status")).to_contain_text("Arquivado; nenhuma nova execução")
+                expect(page.locator("#lab-archive-results article")).to_contain_text("SMA 20/50")
+                page.locator("#lab-archive summary").click()
+                expect(page.locator("#lab-archive-matrix")).to_contain_text("fixture_sma")
+                expect(page.locator("#matrix-start")).to_be_disabled()
+                assert len(requests)==1,requests
                 payload = requests[0]
                 assert payload["resolution"] == "1h" and payload["stop_grid_bps"] == [50,100]
                 assert "preset" not in payload and "runner_trailing" not in payload
