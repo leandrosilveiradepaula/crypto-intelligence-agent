@@ -28,15 +28,19 @@ from .j2_observed_paper_entry_d447 import (
 )
 from .j4_automatic_entry_materializer_d448 import (
     PaperEntryExitPolicy, arm_observed_paper_entry,
-    materialize_observed_paper_entry,
+    materialize_observed_paper_entry, validate_entry_runner,
 )
+from .paper_runner_trailing import PaperRunnerTrailPolicy
 from .j4_private_paper_ws_operator_d425 import (
     _MANIFEST, _JOURNAL, _private_directory, _owner_file,
     exclusive_paper_operator_lock, load_private_paper_routes,
 )
 from .market_data import DataGapError, DataValidationError
 from .j2_rest_n50_history_d461 import RestN50History
-from .j2_rest_ws_causal_warmup_d462 import read_causal_rest_warmup_ws_close
+from .j2_rest_ws_causal_warmup_d462 import (
+    CAUSAL_REJECTION_REASONS, CausalWarmupRejected,
+    read_causal_rest_warmup_ws_cohort,
+)
 from .paper_causal_fill_d394 import _checked_market
 from .paper_intrahour_quote_router_d391 import PaperIntrahourQuoteRouter
 from .paper_margin_preflight import (
@@ -68,6 +72,7 @@ class PaperPublicCycleConfig:
     margin_quote: Decimal
     max_contract_age_ms: int = 30_000
     paper_demo_ignore_book_depth: bool = False
+    runner_trailing: PaperRunnerTrailPolicy | None = None
 
     def __post_init__(self) -> None:
         if (type(self.research) is not CompressionBreakoutConfig
@@ -82,6 +87,7 @@ class PaperPublicCycleConfig:
                 or not 1 <= self.max_contract_age_ms <= 60_000
                 or type(self.paper_demo_ignore_book_depth) is not bool):
             raise DataValidationError("D449 complete bounded PAPER policy required")
+        validate_entry_runner(self.exits, self.runner_trailing)
         first = self.exits.tranches[0]
         if (self.entry.target_distance_bps != self.exits.target_distances_bps[0]
                 or self.entry.stop_distance_bps != self.exits.stop_distance_bps
@@ -196,6 +202,7 @@ class PublicPaperCycle:
         self._closes: dict[str, tuple[int, int]] = {}
         self._ranked: tuple[_Candidate, ...] = ()
         self._prepared_close_ms: int | None = None
+        self._rest_join_retry_at_ms = 0
         self._attempted: set[str] = set()
         self._pending: dict[str, str] = {}
         self._router: PaperIntrahourQuoteRouter | None = None
@@ -296,6 +303,7 @@ class PublicPaperCycle:
             self._closes[symbol] = (open_ms, received_ms)
             self._ranked = ()
             self._prepared_close_ms = None
+            self._rest_join_retry_at_ms = 0
             self._attempted.clear()
             self._count("confirmed_close_observed")
             return "confirmed_close_buffered"
@@ -323,17 +331,30 @@ class PublicPaperCycle:
             return self._preparation_abstention("closed_cohort_stale",
                 "cohort_stale_seen")
         self._counts.setdefault("cohort_preparation_attempted", 1)
+        joined_cohort = None
+        if self._rest_warmup is not None:
+            # Failed immutable joins must not re-decode 50 histories on every
+            # ticker. Retry only after 1s, with the same existing age gate.
+            # Pending fills and held exits are handled BEFORE this method.
+            if now_ms < self._rest_join_retry_at_ms:
+                return "closed_history_incomplete"
+            try:
+                joined_cohort = read_causal_rest_warmup_ws_cohort(
+                    history=self._rest_warmup, scope=self._scope,
+                    journal_path=self._closed, open_ms=close+1-HOUR_MS,
+                    receipts={s: event[1] for s, event in self._closes.items()},
+                )
+            except (DataGapError, DataValidationError) as exc:
+                self._rest_join_retry_at_ms = now_ms + 1000
+                if isinstance(exc, CausalWarmupRejected) and exc.reason in CAUSAL_REJECTION_REASONS:
+                    self._counts.setdefault("cohort_join_" + exc.reason + "_seen", 1)
+                return self._preparation_abstention(
+                    "closed_history_incomplete", "cohort_rest_ws_join_rejected_seen")
         studies = {}
         for symbol in sorted(self._symbols):
             try:
-                if self._rest_warmup is not None:
-                    joined = read_causal_rest_warmup_ws_close(
-                        history=self._rest_warmup,
-                        scope=self._scope, journal_path=self._closed,
-                        symbol=symbol, open_ms=close+1-HOUR_MS,
-                        received_ms=self._closes[symbol][1],
-                    )
-                    series = joined.series
+                if joined_cohort is not None:
+                    series = joined_cohort[symbol].series
                 else:
                     series = read_bybit_closed_research_series(
                         self._closed, scope=self._scope, symbol=symbol,
@@ -503,6 +524,8 @@ class PublicPaperCycle:
                 private_paper_directory=self._home,
                 intent_id=result.intent_id, policy=self._config.exits,
                 allow_paper_entry_strategy=True,
+                **({"runner_trailing": self._config.runner_trailing}
+                   if self._config.runner_trailing is not None else {}),
             )
             if armed["status"] != "paper_entry_plan_armed":
                 raise DataValidationError("D449 strategy not durable after OPEN")

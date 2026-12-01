@@ -1,5 +1,12 @@
 # Decisões do produto
 
+## D566 — coorte causal e runner contínuo (01/12/2026)
+
+- Reutilizar uma leitura REST e transação WS para os 50 recibos, manter gate causal de 3s e limitar retry rejeitado a 1s. Não inferir a causa operacional sem auditoria real.
+- Trailing PAPER opcional com checkpoint contínuo, posição/política imutáveis, stop fixo prioritário, lacunas explícitas, uma reserva AUTO4. Legado preservado; ativação só nas novas posições por configuração explícita. Sem replay bruto completo, proteção nativa, fills inventados, alteração do perfil ativo ou do motor anual.
+- D565 integrado no SHA `cedd92edc86d37a7504876376c3105287ad4bc11`. D566 candidato em revisão/CI; publicação separada. Ver [D566](J2_J4_CONTINUOUS_PAPER_D566.md).
+
+
 ## D565 — pesquisa configurável, não ativação automática (01/12/2026 UTC)
 
 PO autorizou diagnóstico das entradas, laboratório, gestão de vencedores, painel e acesso móvel em paralelo à aquisição. Reusar D513/D520/D522 e PRE1; até 24 hipóteses editáveis mais dois controles, RSI como gatilho ou veto, FR, 1h com arquivos disponíveis ou 5m com suplemento; até 12h por trajetória exploratória. Não confundir com replay anual D547, nem usar reservas para ajustar. Identificar etapas de abstenção sem presumir causa nem afrouxar gates. Permitir duas parciais por posição inicial ou saldo restante; piso residual sobre posição inicial e conservação exata. Salvar explicitamente somente para próximo PAPER. Sem troca do perfil, 50x, sizing D527, ordens, publicação externa ou custos. Trailing automático e acesso autenticado externo exigem implementação/gates separados. #796.

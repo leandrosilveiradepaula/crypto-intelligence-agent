@@ -166,6 +166,23 @@ class IntrahourRunnerBridgeD395Tests(unittest.TestCase):
                          PaperOrderSide.BUY)
         self.assertEqual(self.store.load(POSITION_ID).runner_reserved_unfilled_units,D(50))
 
+    def test_d566_continuous_short_gap_keeps_peak_and_reserves_once(self):
+        self.runner_policy=PaperRunnerTrailPolicy(D(100),D(50),5000,5000,
+                                                 "continuous_checkpoint_v2")
+        first=self.fully_confirm_runner(short=True)
+        self.assertEqual(self.step(first).runner_decision,PaperRunnerTickDecision.ARMED)
+        up=self.step(self.later(first,2,"98",4))
+        self.assertEqual(up.trail.last_stop_mark_quote,D("98.490"))
+        resumed=self.step(self.later(first,60,"98",5))
+        self.assertEqual(resumed.trail.observation_gap_count,1)
+        self.assertEqual(resumed.trail.last_stop_mark_quote,D("98.490"))
+        trigger=self.step(self.later(first,61,"99",6))
+        self.assertEqual(trigger.runner_decision,PaperRunnerTickDecision.EXIT_RESERVED)
+        self.assertEqual(self.store.load(POSITION_ID).exit_orders[-1].intent.side,
+                         PaperOrderSide.BUY)
+        self.step(self.later(first,62,"98",7))
+        self.assertEqual(len(self.store.load(POSITION_ID).exit_orders),3)
+
     def test_static_stop_takes_priority_even_during_active_trailing(self):
         first=self.fully_confirm_runner()
         self.step(first)

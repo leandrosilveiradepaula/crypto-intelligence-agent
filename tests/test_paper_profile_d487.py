@@ -84,6 +84,28 @@ class OwnerPaperProfileTests(unittest.TestCase):
             save(self.file,revision=updated["revision"],edits={"paper":{"runner_floor_percent":"21"}})
         self.assertEqual(self.file.read_bytes(),before)
 
+    def test_d566_save_runner_explicitly_and_preserve_legacy_on_disable(self):
+        first=snapshot(self.file)
+        trail={"activation_bps":"0","trail_distance_bps":"75",
+               "max_tick_gap_ms":30000,"max_last_tick_age_ms":3000,
+               "journal_mode":"continuous_checkpoint_v2"}
+        edits={"paper":{"tranches":[
+            {"basis":"INITIAL_POSITION","percent":"30"},
+            {"basis":"INITIAL_POSITION","percent":"20"}],
+            "runner_floor_percent":"50","runner_trailing":trail}}
+        updated=save(self.file,revision=first["revision"],edits=edits)
+        self.assertEqual(updated["paper"]["runner_trailing"],trail)
+        before=self.file.read_bytes()
+        for bad in ({"runner_floor_percent":"40"},
+                    {"runner_trailing":{**trail,"trail_distance_bps":"0"}}):
+            with self.assertRaises(DataValidationError):
+                save(self.file,revision=updated["revision"],edits={"paper":bad})
+            self.assertEqual(self.file.read_bytes(),before)
+        disabled=save(self.file,revision=updated["revision"],
+                      edits={"paper":{"runner_trailing":None}})
+        self.assertNotIn("runner_trailing",disabled["paper"])
+        self.assertEqual(disabled["paper"]["runner_floor_percent"],"50")
+
     def test_d503_configure_10_30_60_without_changing_existing_positions(self):
         first = snapshot(self.file)
         self.assertEqual(first["research"].get("entry_mode", "breakout"), "breakout")

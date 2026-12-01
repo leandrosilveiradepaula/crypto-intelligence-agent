@@ -25,6 +25,9 @@ from .j4_private_paper_ws_operator_d425 import (
 from .market_data import DataValidationError
 from .paper_closed_route_archive_d502 import archive_closed_route
 from .paper_position_inspection import inspect_paper_position
+from .paper_runner_trailing import (
+    PaperRunnerTrailPolicy, continuous_runner_policy_payload, parse_continuous_runner_policy,
+)
 from .paper_causal_fill_d394 import _checked_market
 from .paper_margin_receipt import PaperMarginIntentReceipt
 from .paper_order_store import SQLitePaperOrderJournal
@@ -223,14 +226,28 @@ def _paths(home: Path) -> tuple[Path, Path]:
     return directory / _ORDER_FILE, directory / _JOURNAL
 
 
+def validate_entry_runner(policy: PaperEntryExitPolicy,
+                          runner: PaperRunnerTrailPolicy | None) -> None:
+    if runner is None:
+        return
+    encoded = continuous_runner_policy_payload(runner)
+    parse_continuous_runner_policy(encoded)
+    schedule = plan_synthetic_partial_exits(SyntheticExitPlan(
+        Decimal(100), policy.tranches, policy.runner_floor_percent))
+    if schedule.residual_floor_units <= 0 or schedule.remaining_units != schedule.residual_floor_units:
+        raise DataValidationError("D566 trailing requires positive residual exactly equal to runner floor")
+
+
 def _planned(intent, receipt: PaperMarginIntentReceipt,
-             policy: PaperEntryExitPolicy) -> dict:
+             policy: PaperEntryExitPolicy,
+             runner_trailing: PaperRunnerTrailPolicy | None = None) -> dict:
     if (intent.effect is not PaperOrderEffect.OPEN
             or intent.venue is not PaperVenue.BYBIT_V5
             or type(policy) is not PaperEntryExitPolicy
             or type(receipt) is not PaperMarginIntentReceipt
             or receipt.quote_currency != "USDT"):
         raise DataValidationError("D448 exact Bybit PAPER opening and receipt required")
+    validate_entry_runner(policy, runner_trailing)
     receipt.verify_intent(intent)
     units = intent.requested_units
     if units % policy.synthetic_lot_step_units != 0:
@@ -271,6 +288,8 @@ def _planned(intent, receipt: PaperMarginIntentReceipt,
         "target_prices": [str(p) for p in targets],
         "policy": _policy_payload(policy),
     }
+    if runner_trailing is not None:
+        payload["runner_trailing"] = continuous_runner_policy_payload(runner_trailing)
     payload["plan_version"] = "d448-" + sha256(_json(payload).encode("ascii")).hexdigest()[:24]
     return payload
 
@@ -332,13 +351,15 @@ def _read_plan(home: Path, intent, receipt: PaperMarginIntentReceipt) -> dict:
         raise DataValidationError("D448 entry strategy sidecar schema invalid")
     payload = envelope["payload"]
     if (sha256(_json(payload).encode("ascii")).hexdigest() != envelope["sha256"]
-            or set(payload) != {"intent_id", "position_id", "symbol", "side",
+            or set(payload) - {"runner_trailing"} != {"intent_id", "position_id", "symbol", "side",
                                 "reference_mark_quote", "stop_mark_price",
                                 "target_prices", "policy", "plan_version"}
             or payload["intent_id"] != intent.intent_id):
         raise DataValidationError("D448 entry strategy integrity invalid")
     policy = _read_policy(payload["policy"])
-    expected = _planned(intent, receipt, policy)
+    runner = (parse_continuous_runner_policy(payload["runner_trailing"])
+              if "runner_trailing" in payload else None)
+    expected = _planned(intent, receipt, policy, runner)
     if payload != expected:
         raise DataValidationError("D448 strategy sidecar differs from AUTO2 receipt")
     return payload
@@ -352,6 +373,7 @@ def _owner_locked(home: Path):
 def arm_observed_paper_entry(
     *, private_paper_directory: Path, intent_id: str,
     policy: PaperEntryExitPolicy, allow_paper_entry_strategy: bool = False,
+    runner_trailing: PaperRunnerTrailPolicy | None = None,
 ) -> dict:
     """Persist immutable stop/target plan before any hypothetical OPEN fill."""
     if type(allow_paper_entry_strategy) is not bool:
@@ -372,7 +394,7 @@ def arm_observed_paper_entry(
         receipt = orders.read_margin_receipt(intent_id)
         if receipt is None:
             raise DataValidationError("D448 requires existing PRE11 margin receipt")
-        payload = _planned(entry.intent, receipt, policy)
+        payload = _planned(entry.intent, receipt, policy, runner_trailing)
         name = _plan_filename(intent_id)
         digest = sha256(_json(payload).encode("ascii")).hexdigest()
         raw = _json({
@@ -461,6 +483,13 @@ def _route_position(home: Path, planned: dict) -> None:
         "max_spread_bps": str(policy.max_spread_bps),
         "runner": None,
     }
+    if "runner_trailing" in planned:
+        runner = parse_continuous_runner_policy(planned["runner_trailing"])
+        validate_entry_runner(policy, runner)
+        route["runner"] = {
+            **continuous_runner_policy_payload(runner),
+            "file": "runner-d566-" + sha256(planned["position_id"].encode("ascii")).hexdigest()[:24] + ".sqlite",
+        }
     named = [x for x in existing if x["position_id"] == planned["position_id"]]
     if named:
         if len(named) != 1 or named[0] != route:

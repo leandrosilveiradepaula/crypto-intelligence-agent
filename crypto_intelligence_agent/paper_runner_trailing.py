@@ -18,6 +18,8 @@ from .synthetic_manual_exit_replay import _EXACT_CONTEXT, _utc_ms
 from .synthetic_position_state import SyntheticSide
 
 _BPS = Decimal(10000)
+LEGACY_REPLAY = "legacy_replay_v1"
+CONTINUOUS_CHECKPOINT = "continuous_checkpoint_v2"
 
 
 @dataclass(frozen=True)
@@ -26,8 +28,12 @@ class PaperRunnerTrailPolicy:
     trail_distance_bps: Decimal
     max_tick_gap_ms: int
     max_last_tick_age_ms: int
+    journal_mode: str = LEGACY_REPLAY
 
     def __post_init__(self) -> None:
+        if type(self.journal_mode) is not str or self.journal_mode not in (
+                LEGACY_REPLAY, CONTINUOUS_CHECKPOINT):
+            raise DataValidationError("explicit supported runner journal mode required")
         _quote(self.activation_bps, "activation_bps", allow_zero=True)
         _quote(self.trail_distance_bps, "trail_distance_bps", allow_zero=False)
         if (self.activation_bps >= _BPS
@@ -37,6 +43,43 @@ class PaperRunnerTrailPolicy:
             value = getattr(self, field)
             if type(value) is not int or not 1 <= value <= 86_400_000:
                 raise DataValidationError("bounded positive tick staleness limits required")
+
+
+def continuous_runner_policy_payload(policy: PaperRunnerTrailPolicy) -> dict:
+    if type(policy) is not PaperRunnerTrailPolicy or policy.journal_mode != CONTINUOUS_CHECKPOINT:
+        raise DataValidationError("explicit continuous PAPER runner policy required")
+    # D425 owner route constraints; no widening of quote freshness.
+    if not 1 <= policy.max_tick_gap_ms <= 30_000 or not 3_000 <= policy.max_last_tick_age_ms <= 30_000:
+        raise DataValidationError("continuous runner owner quote budget out of range")
+    return {"activation_bps": str(policy.activation_bps),
+            "trail_distance_bps": str(policy.trail_distance_bps),
+            "max_tick_gap_ms": policy.max_tick_gap_ms,
+            "max_last_tick_age_ms": policy.max_last_tick_age_ms,
+            "journal_mode": CONTINUOUS_CHECKPOINT}
+
+
+def parse_continuous_runner_policy(value: object) -> PaperRunnerTrailPolicy:
+    required = {"activation_bps", "trail_distance_bps", "max_tick_gap_ms",
+                "max_last_tick_age_ms", "journal_mode"}
+    if (type(value) is not dict or set(value) != required
+            or value["journal_mode"] != CONTINUOUS_CHECKPOINT):
+        raise DataValidationError("explicit continuous PAPER runner settings required")
+    import re
+    try:
+        for k in ("activation_bps", "trail_distance_bps"):
+            if type(value[k]) is not str or re.fullmatch(r"(?:0|[1-9][0-9]{0,3})(?:[.][0-9]{1,6})?", value[k]) is None:
+                raise DataValidationError("bounded runner decimal text required")
+        policy = PaperRunnerTrailPolicy(
+            Decimal(value["activation_bps"]), Decimal(value["trail_distance_bps"]),
+            value["max_tick_gap_ms"], value["max_last_tick_age_ms"],
+            CONTINUOUS_CHECKPOINT,
+        )
+        return_policy = continuous_runner_policy_payload(policy)
+        if return_policy != value:
+            raise DataValidationError("noncanonical runner policy")
+        return policy
+    except (ValueError, TypeError, ArithmeticError) as exc:
+        raise DataValidationError("invalid continuous runner policy") from exc
 
 
 @dataclass(frozen=True)
@@ -72,6 +115,9 @@ class PaperRunnerTrailReport:
     triggered_tick_number: int | None
     last_stop_mark_quote: Decimal | None
     digest_sha256: str
+    journal_mode: str = LEGACY_REPLAY
+    observation_gap_count: int = 0
+    max_observed_gap_ms: int = 0
 
     def sanitized_report(self) -> dict[str, object]:
         return {
@@ -89,6 +135,12 @@ class PaperRunnerTrailReport:
             "approved_for_live_use": False,
             "live_trading_authorized": False,
             "network_requests": 0,
+            **({"journal_mode": self.journal_mode,
+                "observation_gap_count": self.observation_gap_count,
+                "max_observed_gap_ms": self.max_observed_gap_ms,
+                "full_mark_replay_retained": False,
+                "unobserved_intrabar_path_verified": False}
+               if self.journal_mode == CONTINUOUS_CHECKPOINT else {}),
         }
 
 

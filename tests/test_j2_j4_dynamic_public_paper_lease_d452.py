@@ -198,8 +198,35 @@ class DynamicEndToEndPublicPaperLeaseTests(unittest.TestCase):
         self.assertEqual(len(result["historical_rest_digest_sha256"]),64)
         self.assertEqual(result["dual_public_streams"]["accepted_closed_callbacks"],50)
         from crypto_intelligence_agent.j2_rest_ws_causal_warmup_d462 import (
-            read_causal_rest_warmup_ws_close,
+            read_causal_rest_warmup_ws_close, read_causal_rest_warmup_ws_cohort,
+            CausalWarmupRejected, reopen_frozen_rest_n50_for_research,
         )
+        db_path=next(self.j2.glob("n50-d451-*.sqlite"))
+        with sqlite3.connect(db_path) as db:
+            callbacks=dict(db.execute("SELECT symbol,received_ms FROM confirmed WHERE open_ms=?",
+                                      (history.window_end_ms,)))
+        self.assertEqual(len(callbacks),50)
+        with patch("crypto_intelligence_agent.j2_rest_ws_causal_warmup_d462.reopen_frozen_rest_n50_for_research",
+                   wraps=reopen_frozen_rest_n50_for_research) as archive_read, \
+             patch("crypto_intelligence_agent.j2_rest_ws_causal_warmup_d462.sqlite3.connect",
+                   wraps=sqlite3.connect) as db_read:
+            batch=read_causal_rest_warmup_ws_cohort(
+                history=history,scope=selected().scope,journal_path=db_path,
+                open_ms=history.window_end_ms,receipts=callbacks)
+            self.assertEqual(len(batch),50)
+            self.assertEqual(archive_read.call_count,1)
+            self.assertEqual(db_read.call_count,1)
+        wrong=dict(callbacks)
+        wrong["BTCUSDT"]+=1
+        with self.assertRaises(CausalWarmupRejected) as rejected:
+            read_causal_rest_warmup_ws_cohort(history=history,scope=selected().scope,
+                journal_path=db_path,open_ms=history.window_end_ms,receipts=wrong)
+        self.assertEqual(rejected.exception.reason,"receipt_identity")
+        wrong.pop("BTCUSDT")
+        with self.assertRaises(CausalWarmupRejected) as rejected:
+            read_causal_rest_warmup_ws_cohort(history=history,scope=selected().scope,
+                journal_path=db_path,open_ms=history.window_end_ms,receipts=wrong)
+        self.assertEqual(rejected.exception.reason,"input")
         joined = read_causal_rest_warmup_ws_close(
             history=history, scope=selected().scope,
             journal_path=next(self.j2.glob("n50-d451-*.sqlite")),
@@ -207,6 +234,7 @@ class DynamicEndToEndPublicPaperLeaseTests(unittest.TestCase):
             received_ms=history.window_end_ms + HOUR_MS + 2000,
         )
         self.assertEqual(len(joined.series.candles),25)
+        self.assertEqual(joined,batch["BTCUSDT"])
         from crypto_intelligence_agent.j2_observed_bybit_research import (
             evaluate_observed_bybit_research,
         )

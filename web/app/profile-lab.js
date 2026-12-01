@@ -132,7 +132,7 @@ function collectCustom() {
 }
 // Exact percentage arithmetic for two tranches (six decimal places).
 // Only the display converts to Number; the server repeats PRE1 Decimal checks.
-function exitAllocation(p1,p2,runner,basis1,basis2) {
+function exitAllocation(p1,p2,runner,basis1,basis2,requireRunner=false) {
   const scale=100000000n, initial=scale*scale;
   const units=v=>{
     if (!/^(?:0|[1-9]\d*)(?:\.\d{1,6})?$/.test(v)) throw new Error("Percentuais: até 6 casas decimais.");
@@ -146,11 +146,12 @@ function exitAllocation(p1,p2,runner,basis1,basis2) {
   const b=(basis2==="INITIAL_POSITION"?initial:rest)*units(p2)/scale;
   const floor=initial*units(runner)/scale;
   if(a<=0n||b<=0n||a+b+floor>initial) throw new Error("As saídas ultrapassam o saldo ou o mínimo residual.");
+  if(requireRunner && (floor<=0n || initial-a-b!==floor)) throw new Error("Para trailing, o residual deve ser positivo e exatamente igual ao piso.");
   return [a,b,initial-a-b].map(n=>Number(n)*100/Number(initial));
 }
 function readExitAllocation() {
   return exitAllocation(numeric("p-partial1",100),numeric("p-partial2",100),
-    numeric("p-runner_floor_percent",100),$("p-basis1").value,$("p-basis2").value);
+    numeric("p-runner_floor_percent",100),$("p-basis1").value,$("p-basis2").value,$("p-trailing-enabled").checked);
 }
 function refreshExitAllocation() {
   const root=$("exit-allocation-preview");
@@ -159,6 +160,12 @@ function refreshExitAllocation() {
     const fmt=v=>v.toLocaleString("pt-BR",{maximumFractionDigits:6})+"%";
     root.textContent="Sobre a posição inicial: saída 1 "+fmt(a)+" · saída 2 "+fmt(b)+" · residual "+fmt(remaining)+". Antes de custos e lote.";
   } catch(e) {root.textContent="Plano inválido: "+e.message;}
+}
+function refreshTrailingFields() {
+  const on=$("p-trailing-enabled").checked;
+  $("p-trail-activation").disabled=!on;
+  $("p-trail-distance").disabled=!on;
+  refreshExitAllocation();
 }
 function fill(model) {
   RESEARCH_INT.forEach(k => $("r-"+k).value = model.research[k]);
@@ -182,7 +189,11 @@ function fill(model) {
   $("p-basis1").value = model.paper.tranches[0].basis;
   $("p-basis2").value = model.paper.tranches[1].basis;
   $("p-runner_floor_percent").value = model.paper.runner_floor_percent;
-  refreshExitAllocation();
+  const trail=model.paper.runner_trailing;
+  $("p-trailing-enabled").checked=Boolean(trail);
+  $("p-trail-activation").value=trail?.activation_bps??"0";
+  $("p-trail-distance").value=trail?.trail_distance_bps??"";
+  refreshTrailingFields();
   edited = false;
 }
 function collect() {
@@ -216,7 +227,7 @@ function collect() {
   if (!(Number(t1)>0 && Number(t2)>Number(t1) && Number(stop)>0)) {
     throw new Error("Os alvos devem ser positivos e crescentes.");
   }
-  exitAllocation(p1,p2,runner,$("p-basis1").value,$("p-basis2").value);
+  exitAllocation(p1,p2,runner,$("p-basis1").value,$("p-basis2").value,$("p-trailing-enabled").checked);
   if (!research.experimental_paper_relaxation &&
       (Number(research.max_atr_ratio)>1 ||
        Number(research.min_quote_volume_ratio)<1)) {
@@ -240,6 +251,16 @@ function collect() {
     ],
     runner_floor_percent:runner,
   };
+  if ($("p-trailing-enabled").checked) {
+    const activation=decimal6(numeric("p-trail-activation",9999.999999));
+    const distance=decimal6(numeric("p-trail-distance",9999.999999));
+    if (!(Number(distance)>0)) throw new Error("Informe distância positiva do trailing.");
+    const previous=snapshot?.paper?.runner_trailing;
+    paper.runner_trailing={activation_bps:activation,trail_distance_bps:distance,
+      max_tick_gap_ms:previous?.max_tick_gap_ms??30000,
+      max_last_tick_age_ms:previous?.max_last_tick_age_ms??3000,
+      journal_mode:"continuous_checkpoint_v2"};
+  } else if (snapshot?.paper?.runner_trailing) paper.runner_trailing=null;
   return {research,paper};
 }
 async function getJson(url, options) {
@@ -422,7 +443,7 @@ function showPositions(id,positions,emptyText) {
     return;
   }
   const statusLabel={OPEN:"Aberta",PARTIAL:"Saída parcial",CLOSED:"Encerrada"};
-  const closureLabel={STOP:"Stop PAPER",TARGETS:"Alvos PAPER",OTHER:"Outras saídas PAPER"};
+  const closureLabel={STOP:"Stop PAPER",TARGETS:"Alvos PAPER",RUNNER:"Trailing residual PAPER",OTHER:"Outras saídas PAPER"};
   for (const p of positions) {
     const card=document.createElement("div");
     card.className="position-card";
@@ -482,7 +503,7 @@ function showPositions(id,positions,emptyText) {
     for (const order of (Array.isArray(p.exit_orders)?p.exit_orders:[])) {
       const line=document.createElement("div");
       line.className="muted";
-      line.textContent=(order.kind==="STOP"?"Stop":order.kind==="TARGET"?"Alvo":"Saída")+
+      line.textContent=(order.kind==="STOP"?"Stop":order.kind==="TARGET"?"Alvo":order.kind==="RUNNER"?"Trailing residual":"Saída")+
         " · "+String(order.status)+" · quantidade preenchida: "+String(order.filled_units);
       exits.append(line);
     }
@@ -491,7 +512,20 @@ function showPositions(id,positions,emptyText) {
       line.textContent="Nenhum registro de saída disponível.";
       exits.append(line);
     }
-    card.append(symbol,detail,progress,levels,summary,pnl,checkpoint,exits);
+    card.append(symbol,detail,progress,levels,summary,pnl,checkpoint);
+    const runner=p.runner_trailing;
+    if(runner && runner.native_stop_verified===false){
+      const line=document.createElement("div");
+      line.className="muted";
+      const labels={awaiting_confirmed_partials:"Aguardando parciais confirmadas",awaiting_first_quote:"Aguardando primeira cotação",checkpoint_unavailable_or_stale:"Checkpoint indisponível ou desatualizado",not_activated:"Ainda não ativado",tracking:"Acompanhando",exit_pending:"Saída simulada pendente",exit_review:"Saída exige revisão",closed:"Encerrado",triggered:"Gatilho registrado"};
+      line.textContent="Trailing PAPER: "+(labels[runner.status]||runner.status)+
+        " · ativação "+runner.activation_bps+" bps · distância "+runner.trail_distance_bps+" bps"+
+        (runner.last_observed_stop_mark_quote!=null?" · último stop observado "+runner.last_observed_stop_mark_quote:"")+
+        (runner.observation_gap_count!=null?" · lacunas "+runner.observation_gap_count:"")+
+        " · sem proteção nativa na corretora.";
+      card.append(line);
+    }
+    card.append(exits);
     root.append(card);
   }
 }
@@ -543,6 +577,13 @@ async function loadDecisionFunnel() {
     decisionMetric(steps, "Posições PAPER criadas", number(e.paper_position_created));
     const names = {
       cohort_rest_ws_join_rejected_seen:"Junção causal REST + WS rejeitada (ocorreu no ciclo)",
+      cohort_join_input_seen:"Escopo, hora ou callback incompatível",
+      cohort_join_archive_seen:"Arquivo REST não passou na integridade/continuidade",
+      cohort_join_journal_seen:"Diário WS indisponível ou inválido",
+      cohort_join_missing_receipt_seen:"Faltou comprovante WS para a hora exata",
+      cohort_join_receipt_identity_seen:"Identidade do comprovante WS divergiu",
+      cohort_join_server_lag_seen:"Fechamento WS recebido com atraso superior a 3s",
+      cohort_join_clock_seen:"Cronologia do servidor ou do último negócio incompatível",
       cohort_ws_history_rejected_seen:"Histórico WS rejeitado (ocorreu no ciclo)",
       cohort_indicator_evaluation_rejected_seen:"Dados rejeitados na avaliação dos indicadores (ocorreu no ciclo)",
       cohort_last_bar_mismatch_seen:"Última vela não corresponde ao fechamento (ocorreu no ciclo)",
@@ -995,7 +1036,8 @@ document.addEventListener("DOMContentLoaded",()=>{
     $(id).addEventListener("input",refreshExitAllocation);
     $(id).addEventListener("change",refreshExitAllocation);
   }
-  refreshExitAllocation();
+  $("p-trailing-enabled").addEventListener("change",refreshTrailingFields);
+  refreshTrailingFields();
   $("matrix-refresh").addEventListener("click",refreshMatrix);
   refreshMatrix();
   $("history-next").addEventListener("click",loadMoreHistory);

@@ -221,6 +221,53 @@ def _historical_scan(*, paper_file: Path, history_directory: Path) -> dict:
 
 
 
+def _project_runner(*, directory: Path, route, balance, status: str) -> dict | None:
+    """Optional local checkpoint; no venue health or current execution claim."""
+    if route is None or route.runner_policy is None:
+        return None
+    from crypto_intelligence_agent.paper_runner_journal import load_paper_runner_journal
+    from crypto_intelligence_agent.paper_runner_trailing import CONTINUOUS_CHECKPOINT
+    policy = route.runner_policy
+    state = "awaiting_confirmed_partials"
+    observed_stop = count = gaps = None
+    orders = [x for x in balance.exit_orders if x.tranche_step == 0]
+    if status == "CLOSED":
+        state = "closed"
+    elif orders:
+        state = "exit_pending" if balance.runner_reserved_unfilled_units > 0 else "exit_review"
+    elif (balance.confirmed_remaining_units == balance.runner_floor_units
+          and balance.runner_floor_units > 0
+          and all(x.filled_units == x.target_units for x in balance.tranches)):
+        state = "awaiting_first_quote"
+        if route.runner_path is not None and Path(route.runner_path).exists():
+            try:
+                report = load_paper_runner_journal(
+                    route.runner_path, directory / "paper-positions.sqlite",
+                    balance.position_id, policy=policy, as_of_ms=time.time_ns() // 1_000_000,
+                )
+                state = {
+                    "WAITING_FOR_CONFIRMED_RUNNER": "awaiting_confirmed_partials",
+                    "NOT_ACTIVATED": "not_activated",
+                    "TRACKING": "tracking",
+                    "TRIGGERED_HYPOTHETICAL_ONLY": "triggered",
+                }[report.state.value]
+                observed_stop = (None if report.last_stop_mark_quote is None
+                                 else str(report.last_stop_mark_quote))
+                count = report.observed_tick_count
+                if policy.journal_mode == CONTINUOUS_CHECKPOINT:
+                    gaps = report.observation_gap_count
+            except (MarketDataError, OSError, KeyError):
+                state = "checkpoint_unavailable_or_stale"
+    return {
+        "status": state, "journal_mode": policy.journal_mode,
+        "activation_bps": str(policy.activation_bps),
+        "trail_distance_bps": str(policy.trail_distance_bps),
+        "last_observed_stop_mark_quote": observed_stop,
+        "observed_tick_count": count, "observation_gap_count": gaps,
+        "native_stop_verified": False,
+    }
+
+
 def _project_positions(*, directory: Path,
                        position_ids: tuple[str, ...] | None = None) -> list[dict]:
     """Project selected AUTO4 balances and route levels; never a broker fill.
@@ -282,8 +329,11 @@ def _project_positions(*, directory: Path,
             x.tranche_step == -1 and x.snapshot.status.value == "FILLED"
             for x in b.exit_orders
         )
+        runner_fill = any(x.tranche_step == 0 and x.snapshot.status.value == "FILLED"
+                          for x in b.exit_orders)
         closure = (
             "STOP" if status == "CLOSED" and stop_fill
+            else "RUNNER" if status == "CLOSED" and runner_fill
             else "TARGETS" if status == "CLOSED" and all(
                 x.filled_units == x.target_units for x in b.tranches
             )
@@ -304,6 +354,7 @@ def _project_positions(*, directory: Path,
             "side": position["side"],
             "status": status,
             "closure_reason": closure,
+            "runner_trailing": _project_runner(directory=directory, route=route, balance=b, status=status),
             "opened_at_ms": b.opened_at_ms,
             "as_of_ms": b.as_of_ms,
             "initial_units": position["initial_confirmed_units"],
@@ -324,7 +375,7 @@ def _project_positions(*, directory: Path,
                 else [str(x) for x in route.target_policy.prices]
             ),
             "exit_orders": [{
-                "kind": ("STOP" if x.tranche_step == -1 else "TARGET"),
+                "kind": ("STOP" if x.tranche_step == -1 else "RUNNER" if x.tranche_step == 0 else "TARGET"),
                 "status": x.snapshot.status.value,
                 "filled_units": str(x.snapshot.filled_total_units),
             } for x in b.exit_orders],

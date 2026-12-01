@@ -1,5 +1,10 @@
 # Jornadas — plano de execução
 
+## Continuidade D566 — J2/J4/J5 (01/12/2026)
+
+Entrega conjunta candidata: preparação causal da coorte em lote e motivo de rejeição verificável; trailing residual durável de longa duração, configuração e leitura no painel PAPER. Sem habilitação automática ou migração; sem ordens reais. Aceite via CI no head, revisão e posterior verificação PAPER com dados reais e gate separado. J3/D564/D555 independentes e preservados. [Contrato D566](J2_J4_CONTINUOUS_PAPER_D566.md).
+
+
 ## J2/J3/J4/J5 — D565 em paralelo ao histórico (01/12/2026)
 
 D564 permanece coletando; D560 aguarda automaticamente a cobertura. Frente de produto #796: laboratório de combinações editáveis usando dados locais, diagnóstico da coorte, parciais por base configurável e atalhos do painel. Candidato D565 não altera estratégia ativa ou operação. Aceite: CI Linux/Windows, navegador local 320/390/1280, teste de conservação PRE1, 1h sem ler suplemento 5m, rejeição de matriz/diagnóstico inválido e ausência de gravação de perfil no laboratório. Implantação sob gates próprios; acesso móvel autenticado e trailing automático ainda não concluídos. Sem ordens reais ou custo.

@@ -31,7 +31,7 @@ from .paper_intrahour_target_step_d387 import (
     PaperIntrahourTargetPolicy, _levels_valid,
 )
 from .paper_position_inspection import inspect_paper_position
-from .paper_runner_trailing import PaperRunnerTrailPolicy
+from .paper_runner_trailing import PaperRunnerTrailPolicy, parse_continuous_runner_policy
 
 _SCHEMA = "j4-private-paper-routes-d425-v1"
 _MANIFEST = "paper-routes.json"
@@ -176,7 +176,7 @@ def load_private_paper_routes(
             runner_path = None
             runner = item["runner"]
             if runner is not None:
-                if (type(runner) is not dict or set(runner) != {
+                if (type(runner) is not dict or set(runner) - {"journal_mode"} != {
                         "file", "activation_bps", "trail_distance_bps",
                         "max_tick_gap_ms", "max_last_tick_age_ms",
                     } or type(runner["file"]) is not str
@@ -194,12 +194,16 @@ def load_private_paper_routes(
                 if runner_path.exists():
                     runner_fd = _owner_file(home, runner["file"])
                     os.close(runner_fd)
-                runner_policy = PaperRunnerTrailPolicy(
-                    _decimal(runner["activation_bps"]) if runner["activation_bps"] != "0" else Decimal(0),
-                    _decimal(runner["trail_distance_bps"]),
-                    runner["max_tick_gap_ms"],
-                    runner["max_last_tick_age_ms"],
-                )
+                if "journal_mode" in runner:
+                    runner_policy = parse_continuous_runner_policy(
+                        {k: v for k, v in runner.items() if k != "file"})
+                else:
+                    runner_policy = PaperRunnerTrailPolicy(
+                        _decimal(runner["activation_bps"]) if runner["activation_bps"] != "0" else Decimal(0),
+                        _decimal(runner["trail_distance_bps"]),
+                        runner["max_tick_gap_ms"],
+                        runner["max_last_tick_age_ms"],
+                    )
             routes.append(PaperQuoteRoute(
                 item["position_id"], stop, targets,
                 runner_policy=runner_policy, runner_path=runner_path,
