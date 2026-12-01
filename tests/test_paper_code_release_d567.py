@@ -69,8 +69,8 @@ class PaperCodeReleaseD567Tests(unittest.TestCase):
         self.assertIn('cohort_join_server_lag_seen', SOURCE)
         self.assertIn('p-trailing-enabled', SOURCE)
         self.assertIn('if [ "$MODE" = --preflight-only ]; then', SOURCE)
-        self.assertIn('if (( MOTOR_ARMED==1 )) && ! motor_same; then', SOURCE)
-        self.assertIn('own_drop "$MDROP"', SOURCE)
+        self.assertIn('if (( MOTOR_ARMED==1 )) || [ -e "$MDROP" ] || [ -L "$MDROP" ]; then', SOURCE)
+        self.assertNotIn('rm -f -- "$MDROP"', SOURCE)
         self.assertIn('own_drop "$PDROP"', SOURCE)
 
 
@@ -189,7 +189,7 @@ class RollbackFixtureTests(unittest.TestCase):
                 result=subprocess.run(["bash","-s"],input=harness,text=True,capture_output=True,env=env)
                 self.assertEqual(result.returncode,65,result.stderr)
                 self.assertFalse(lock.exists())
-                if armed and not stable:
+                if armed:
                     self.assertTrue(panel.exists())
                     self.assertTrue(motor.exists())
                     self.assertIn("REVIEW_REQUIRED_MOTOR_MAY_HAVE_ROLLED",result.stderr)

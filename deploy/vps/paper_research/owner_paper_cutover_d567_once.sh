@@ -97,15 +97,13 @@ finish() {
   local rc="$?"
   trap - EXIT
   if (( RELEASED==0 && (PANEL_STOPPED==1 || MOTOR_ARMED==1) )); then
-    # Once the motor could have used new code, never downgrade its ledger reader
-    # automatically. An uncertain process transition requires owner review.
-    if (( MOTOR_ARMED==1 )) && ! motor_same; then
+    # Publishing the motor override is the rollback boundary. PID/cwd checks
+    # cannot atomically exclude a natural rollover between check and removal.
+    # Preserve both new code paths after that boundary; require owner review.
+    if (( MOTOR_ARMED==1 )) || [ -e "$MDROP" ] || [ -L "$MDROP" ]; then
       echo D567_ROLLBACK=REVIEW_REQUIRED_MOTOR_MAY_HAVE_ROLLED >&2
     else
       local safe=1
-      if (( MOTOR_ARMED==1 )); then
-        if own_drop "$MDROP"; then rm -f -- "$MDROP" || safe=0; else safe=0; fi
-      fi
       if (( PANEL_ARMED==1 )); then
         if own_drop "$PDROP"; then
           systemctl stop "$PANEL" || safe=0
