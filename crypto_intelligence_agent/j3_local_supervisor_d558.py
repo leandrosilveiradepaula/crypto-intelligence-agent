@@ -8,7 +8,8 @@ import re
 from .market_data import DataValidationError
 
 HOUR_MS = 3_600_000
-PAUSE_MS = 24 * HOUR_MS
+PAUSE_MS = 24 * HOUR_MS  # Legacy/initial ceiling, not a venue requirement.
+PROGRESS_PAUSE_MS = HOUR_MS  # D564: conservative next-slot cooldown.
 STATE_FILE = "d558-state.json"
 SCHEMA = "d558-local-history-supervisor-v1"
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
@@ -154,13 +155,33 @@ def halt(state, now_ms, reason, *, block_rest=True):
                    updated_ms=max(now_ms, state.updated_ms)).validate()
 
 
-def settle(state, after, now_ms, *, outcome, gets):
+def reviewed_progress_pause(quota):
+    """Only called after a genuine 10006. No quota header is a known case.
+
+    Existing transport observes only reset deltas in 0..10 minutes.
+    A present but unavailable/invalid reset is ambiguous: never shorten it.
+    This is local pacing policy, not a promised venue quota or reset time.
+    """
+    _require(type(quota) is dict and type(quota.get("provider_quota_headers_present")) is bool)
+    delta = quota.get("provider_reset_header_delta_ms")
+    if not quota["provider_quota_headers_present"]:
+        _require(set(quota) == {"provider_quota_headers_present"})
+        return PROGRESS_PAUSE_MS
+    if type(delta) is int and 0 <= delta <= 600_000:
+        return max(PROGRESS_PAUSE_MS, delta + 60_000)
+    return None
+
+
+def settle(state, after, now_ms, *, outcome, gets, rate_limit_pause_ms=PAUSE_MS):
     """Only a complete, validated observation can consume an in-flight claim."""
     state.validate()
     after.validate()
     before = state.coverage
     _require(state.mode=="inflight" and type(now_ms) is int and now_ms>=state.updated_ms
              and type(gets) is int and 0<=gets<=50
+             and type(rate_limit_pause_ms) is int
+             and rate_limit_pause_ms in (PAUSE_MS, PROGRESS_PAUSE_MS)
+             and (outcome=="rate_limit" or rate_limit_pause_ms==PAUSE_MS)
              and outcome in ("ok", "rate_limit", "window_elapsed_no_get", "competing_service")
              and (before.trade_expected, before.mark_expected)==(after.trade_expected, after.mark_expected)
              and before.trade_saved<=after.trade_saved and before.mark_saved<=after.mark_saved
@@ -179,7 +200,8 @@ def settle(state, after, now_ms, *, outcome, gets):
         _require(gets>=1)
         return replace(common, mode="ready" if gain else "halted",
                        reason="rate_limit_progress" if gain else "rate_limit_no_progress",
-                       not_before_ms=now_ms+PAUSE_MS).validate()
+                       # No-progress remains latched; do not shorten its REST guard.
+                       not_before_ms=now_ms+(rate_limit_pause_ms if gain else PAUSE_MS)).validate()
     if outcome in ("window_elapsed_no_get", "competing_service"):
         _require(gets==0 and gain==0)
         return replace(common, mode="ready", reason=outcome).validate()

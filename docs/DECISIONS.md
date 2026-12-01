@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## D564 — corrigir gate circular da aquisição (01/12/2026 UTC)
+
+PO solicitou reduzir espera sem burlar limite do provedor. D563 antecipou cooldown inicial após >6h (zero GET), tick 02:36 UTC deferiu por Result=exec-condition de rotação adiada pelo próprio D558. Epoch revalidada idade 15,416h, WS 50/50. D564 reconhece skip somente com guard exato, WS recente e epoch íntegra ainda não devida (<35h), mantém demais vetos. Para novo 10006 com ganho, cooldown 1h se sem quota headers ou reset validado <=10min, sem retry interno; reset ambíguo, zero ganho e falhas de acesso continuam latched. Não trocar fonte/IP, aumentar pacing/budget, alterar schema do estado, perfil, J1/PAPER ou custo. Ver #788 e docs/J3_LOCAL_SUPERVISOR_D558.md.
+
 ## D560 — fluxo de pesquisa pós-coleta e avaliação conjunta (30/11/2026 UTC)
 
 PO autorizou P1–P5 simultaneamente. Reusar aquisição instalada D558, replay D547 e contrato D549; pós-coleta offline com claim durável e engine D555 pinado. Comparar todas entradas e saídas por cobertura, média condicional, realizado/residual, coortes e stress; sem escolha automática ou alteração de perfil. Congelar reservas somente após desenvolvimento compatível e registrar digest externamente antes de validação/holdout. Sem aumentar quota, ordem real ou gasto. #791 e docs/J3_J5_RESEARCH_CONTINUITY_D560.md.
