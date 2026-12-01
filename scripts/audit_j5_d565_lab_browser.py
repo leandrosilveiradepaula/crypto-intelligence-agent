@@ -95,6 +95,15 @@ def run(out_dir):
                 page.locator("#p-runner_floor_percent").fill("21")
                 expect(page.locator("#exit-allocation-preview")).to_contain_text("Plano inválido")
                 page.locator("#p-runner_floor_percent").fill("20")
+                expect(page.locator("#p-trail-distance")).to_be_disabled()
+                page.locator("#p-trailing-enabled").check()
+                expect(page.locator("#p-trail-distance")).to_be_enabled()
+                page.locator("#p-trail-activation").fill("0")
+                page.locator("#p-trail-distance").fill("75")
+                page.locator("#p-runner_floor_percent").fill("19")
+                expect(page.locator("#exit-allocation-preview")).to_contain_text("Plano inválido")
+                page.locator("#p-runner_floor_percent").fill("20")
+                expect(page.locator("#exit-allocation-preview")).to_contain_text("residual 20%")
                 page.locator("#r-entry_mode").select_option("indicator_combo")
                 for i in range(3):
                     page.locator(f"#ci-ema-{i}-enabled").uncheck()
@@ -121,7 +130,7 @@ def run(out_dir):
                 assert len(requests) == 1,requests
                 payload = requests[0]
                 assert payload["resolution"] == "1h" and payload["stop_grid_bps"] == [50,100]
-                assert "preset" not in payload
+                assert "preset" not in payload and "runner_trailing" not in payload
                 _,rows,_ = parse_matrix(json.dumps(payload["matrix"]).encode("ascii"))
                 assert len(rows) == 2 and rows[0][3].enabled
                 assert rows[0][2] == 0 and rows[1][2] == 50
