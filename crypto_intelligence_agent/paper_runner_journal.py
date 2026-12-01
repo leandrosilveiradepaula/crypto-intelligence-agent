@@ -18,10 +18,14 @@ from .market_data import DataValidationError
 from .paper_position_inspection import inspect_paper_position
 from .paper_runner_trailing import (
     PaperRunnerMark, PaperRunnerTrailPolicy, PaperRunnerTrailReport,
-    PaperRunnerTrailState, inspect_paper_runner_trail,
+    PaperRunnerTrailState, inspect_paper_runner_trail, CONTINUOUS_CHECKPOINT,
+)
+from .paper_runner_checkpoint_d566 import (
+    checkpoint_start, checkpoint_report, checkpoint_advance, checkpoint_last_mark,
 )
 
 _VERSION = "paper-runner-trail-v1"
+_CHECKPOINT_VERSION = "paper-runner-checkpoint-v2"
 _TABLES = {"paper_runner_meta", "paper_runner_state"}
 _MAX_BYTES = 50000
 
@@ -80,7 +84,7 @@ def _checked_path(path: str | Path, *, existing: bool) -> Path:
     return source.resolve(strict=existing)
 
 
-def _decode(conn: sqlite3.Connection) -> dict[str, object]:
+def _decode(conn: sqlite3.Connection, *, version: str = _VERSION) -> dict[str, object]:
     schema = conn.execute(
         "SELECT type,name FROM sqlite_master WHERE type IN "
         "('table','trigger','view') AND name NOT LIKE 'sqlite_%'"
@@ -89,7 +93,7 @@ def _decode(conn: sqlite3.Connection) -> dict[str, object]:
             row[1] for row in schema} != _TABLES:
         raise DataValidationError("invalid PAPER runner journal schema")
     meta = conn.execute("SELECT k,v FROM paper_runner_meta").fetchall()
-    if meta != [("version", _VERSION)]:
+    if meta != [("version", version)]:
         raise DataValidationError("unknown PAPER runner journal version")
     rows = conn.execute("SELECT id,payload,digest FROM paper_runner_state").fetchall()
     if len(rows) != 1 or rows[0][0] != 1:
@@ -101,6 +105,10 @@ def _decode(conn: sqlite3.Connection) -> dict[str, object]:
         raise DataValidationError("PAPER runner journal digest mismatch")
     try:
         data = json.loads(payload)
+        if version == _CHECKPOINT_VERSION:
+            if type(data) is not dict or _canonical(data) != payload:
+                raise ValueError("invalid canonical runner checkpoint")
+            return data
         if (type(data) is not dict or
                 set(data) != {"fingerprint", "policy", "marks"} or
                 type(data["fingerprint"]) is not str or
@@ -157,11 +165,18 @@ def start_paper_runner_journal(
         selected.balance, (first_mark,), policy=policy, as_of_ms=as_of_ms)
     if report.state is PaperRunnerTrailState.WAITING_FOR_CONFIRMED_RUNNER:
         raise DataValidationError("unconfirmed PAPER runner cannot be armed")
-    data = {
-        "fingerprint": _fingerprint(selected.balance),
-        "policy": _policy_values(policy),
-        "marks": [[first_mark.symbol, first_mark.at_ms, str(first_mark.mark_price_quote)]],
-    }
+    if policy.journal_mode == CONTINUOUS_CHECKPOINT:
+        data = checkpoint_start(_fingerprint(selected.balance), policy, first_mark)
+        report = checkpoint_report(data, selected.balance, _fingerprint(selected.balance),
+                                   policy, as_of_ms)
+        version = _CHECKPOINT_VERSION
+    else:
+        data = {
+            "fingerprint": _fingerprint(selected.balance),
+            "policy": _policy_values(policy),
+            "marks": [[first_mark.symbol, first_mark.at_ms, str(first_mark.mark_price_quote)]],
+        }
+        version = _VERSION
     payload, digest = _encode(data)
     fd = os.open(str(checked), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
     os.close(fd)
@@ -171,7 +186,7 @@ def start_paper_runner_journal(
             conn.execute("CREATE TABLE paper_runner_meta (k TEXT PRIMARY KEY,v TEXT NOT NULL)")
             conn.execute("CREATE TABLE paper_runner_state (id INTEGER PRIMARY KEY,"
                          "payload TEXT NOT NULL,digest TEXT NOT NULL)")
-            conn.execute("INSERT INTO paper_runner_meta VALUES (?,?)", ("version", _VERSION))
+            conn.execute("INSERT INTO paper_runner_meta VALUES (?,?)", ("version", version))
             conn.execute("INSERT INTO paper_runner_state VALUES (1,?,?)",(payload,digest))
         return report
     except Exception:
@@ -190,6 +205,12 @@ def load_paper_runner_journal(
         with closing(sqlite3.connect(checked.as_uri() + "?mode=ro", uri=True)) as conn:
             conn.execute("PRAGMA query_only=ON")
             conn.execute("BEGIN")
+            if type(policy) is not PaperRunnerTrailPolicy:
+                raise DataValidationError("typed PAPER runner policy required")
+            if policy.journal_mode == CONTINUOUS_CHECKPOINT:
+                data = _decode(conn, version=_CHECKPOINT_VERSION)
+                b = inspect_paper_position(position_path, position_id).balance
+                return checkpoint_report(data, b, _fingerprint(b), policy, as_of_ms)
             data = _decode(conn)
             return _replay(data, position_path, position_id, policy, as_of_ms)
     except sqlite3.DatabaseError as exc:
@@ -211,6 +232,21 @@ def append_paper_runner_mark(
     try:
         with closing(sqlite3.connect(checked.as_uri() + "?mode=rw", uri=True)) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
+            if type(policy) is not PaperRunnerTrailPolicy:
+                raise DataValidationError("typed PAPER runner policy required")
+            if policy.journal_mode == CONTINUOUS_CHECKPOINT:
+                data = _decode(conn, version=_CHECKPOINT_VERSION)
+                b = inspect_paper_position(position_path, position_id).balance
+                fingerprint = _fingerprint(b)
+                last = checkpoint_last_mark(data)
+                previous = checkpoint_report(data, b, fingerprint, policy, last.at_ms)
+                new_data = checkpoint_advance(data, previous, policy, mark, side=b.side)
+                report = checkpoint_report(new_data, b, fingerprint, policy, as_of_ms)
+                if new_data != data:
+                    payload, digest = _encode(new_data)
+                    conn.execute("UPDATE paper_runner_state SET payload=?,digest=? WHERE id=1",
+                                 (payload, digest))
+                return report
             data = _decode(conn)
             current_marks = _marks(data)
             previous = _replay(data,position_path,position_id,policy,current_marks[-1].at_ms)
