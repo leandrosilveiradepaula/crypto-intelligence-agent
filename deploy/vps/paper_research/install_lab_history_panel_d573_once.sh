@@ -1,0 +1,441 @@
+#!/usr/bin/env bash
+# D573: publish integrated D572 research history on the panel only, after D571.
+# Never stop/restart the motor: its existing Restart=always rolls the lease.
+# No change to acquisition, annual research, profile, ledger, credentials or access.
+set -Eeuo pipefail
+umask 077
+die() { printf 'D573_STOP=%s\n' "$1" >&2; exit 65; }
+test "$#" = 3 || die explicit_scope_host_and_integrated_sha
+case "$1" in --preflight-only|--confirm-approved-panel-only) ;; *) die scope ;; esac
+MODE="$1"
+test "$(id -u)" = 0 && test "$(hostname)" = "$2" || die host
+PRODUCT_SHA="$3"
+[[ "$PRODUCT_SHA" =~ ^[0-9a-f]{40}$ ]] || die product_sha
+# Coordinator must verify the merged main SHA has this exact reviewed tree.
+PRODUCT_TREE=c2da06d12fe2597aff3ac37faf7871e0ea3f7f3e
+OLD_MOTOR_SHA=af580804ab2aa4b3e83b60a3b7950b11066fd416
+OLD_PANEL_SHA=af580804ab2aa4b3e83b60a3b7950b11066fd416
+OLD_PANEL_TREE=fd1f46451b3dca4006ebeec6a071ac35b6113b9c
+OWNER=cia-probe
+BASE=/home/cia-probe/agent
+PY="$BASE/ws-venv/bin/python"
+ROOT_PY=/usr/bin/python3
+POLICY="$BASE/d487-profile-20261123/strategy.json"
+PAPER="$BASE/d487-profile-20261123/paper_live"
+HISTORY="$BASE/d495-resident-20261123/j2"
+ROOT=/opt/cia-paper-product
+NEW="$ROOT/d572-panel-repo"
+OLD_PANEL="$ROOT/d570-repo"
+PREVIOUS_MOTOR="$ROOT/d568-repo"
+ARCHIVE="$BASE/paper-lab-archives"
+LAB_ID=5227b48f94c54b47be2616e880e2b257
+LAB_SHA=065edce67b6890b7cab2e9874c9a697f7c33fe838a312951444bee82ac912f06
+MOTOR=cia-paper-research-d498.service
+PANEL=cia-paper-config-d498.service
+MDIR="/etc/systemd/system/$MOTOR.d"
+PDIR="/etc/systemd/system/$PANEL.d"
+PDROP="$PDIR/97-cia-d573-panel-only.conf"
+LOCK=/run/cia-paper-d519-cutover.lock
+PANEL_STOPPED=0
+PANEL_ARMED=0
+RELEASED=0
+LOCK_IN=
+MOTOR_PID=
+MOTOR_START=
+OLD_MOTOR=
+MOTOR_CWD=
+STAGE=
+
+exec_identity() {
+  local raw identity
+  raw="$(systemctl show -P ExecStart "$1")" || return 1
+  case "$raw" in
+    '{ path='*' ; argv[]='*' ; ignore_errors='*' ; start_time='*' ; stop_time='*' ; pid='*' ; code='*' ; status='*' }') ;;
+    *) return 1 ;;
+  esac
+  [[ "$raw" != *$'\n'* && "$raw" != *' } {'* ]] || return 1
+  identity="${raw%% ; start_time=*}"
+  case "$identity" in
+    *' ; ignore_errors=no') printf '%s\n' "$identity" ;;
+    *) return 1 ;;
+  esac
+}
+root_directory() {
+  local mode
+  test -d "$1" && test ! -L "$1" && test "$(stat -c %u "$1")" = 0 || return 1
+  mode="$(stat -c %a "$1")"
+  [[ "$mode" =~ ^[0-7]{3,4}$ ]] && (( (8#$mode & 022)==0 ))
+}
+root_pin() {
+  root_directory "$1" && root_directory "$1/.git" &&
+  test "$(git -C "$1" rev-parse HEAD)" = "$2" &&
+  test "$(git -C "$1" rev-parse HEAD^{tree})" = "$3" &&
+  test -z "$(GIT_OPTIONAL_LOCKS=0 git -C "$1" status --porcelain)"
+}
+motor_same() {
+  test -n "$MOTOR_PID" &&
+  test "$(systemctl show -P MainPID "$MOTOR")" = "$MOTOR_PID" &&
+  test "$(systemctl show -P ExecMainStartTimestampMonotonic "$MOTOR")" = "$MOTOR_START" &&
+  test "$(systemctl is-active "$MOTOR")" = active &&
+  test "$(readlink -f "/proc/$MOTOR_PID/cwd")" = "$MOTOR_CWD"
+}
+new_drop() {
+  local target="$1" temp
+  test "$target" = "$PDROP" || return 1
+  test ! -e "$target" && test ! -L "$target" || return 1
+  # Publish complete bytes atomically without replacing an existing override.
+  temp="$(mktemp "$(dirname -- "$target")/.d573-drop-XXXXXXXX")" || return 1
+  if ! printf '[Service]\nWorkingDirectory=%s\n' "$NEW" > "$temp" ||
+     ! chmod 0644 "$temp" || ! ln -T -- "$temp" "$target"; then
+    rm -f -- "$temp"
+    return 1
+  fi
+  PANEL_ARMED=1
+  rm -f -- "$temp"
+}
+own_drop() {
+  test -f "$1" && test ! -L "$1" &&
+    test "$(stat -c %u "$1")" = 0 &&
+    cmp -s "$1" <(printf '[Service]\nWorkingDirectory=%s\n' "$NEW")
+}
+finish() {
+  local rc="$?"
+  trap - EXIT
+  if (( RELEASED==0 && PANEL_STOPPED==1 )); then
+    # Roll back only our own panel override, never the motor.
+    local safe=1
+    if (( PANEL_ARMED==1 )); then
+      if own_drop "$PDROP"; then
+        systemctl stop "$PANEL" || safe=0
+        rm -f -- "$PDROP" || safe=0
+      else safe=0
+      fi
+    fi
+    if (( safe==1 )); then
+      systemctl daemon-reload || safe=0
+      if test "$(systemctl show -P WorkingDirectory "$PANEL")" = "$OLD_PANEL"; then
+        systemctl start "$PANEL" || safe=0
+        test "$(systemctl is-active "$PANEL")" = active || safe=0
+      else safe=0
+      fi
+    fi
+    if (( safe==1 )); then
+      echo D573_ROLLBACK=PANEL_RESTORED_MOTOR_NOT_RESTARTED >&2
+    else
+      echo D573_ROLLBACK=REVIEW_REQUIRED >&2
+    fi
+  fi
+  if [ -n "$LOCK_IN" ]; then exec {LOCK_IN}>&- || true; fi
+  rmdir "$LOCK" || true
+  exit "$rc"
+}
+mkdir -m 0700 "$LOCK" || die another_cutover
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+timers_ready() {
+  local u
+  for u in cia-j1-n50-ws.timer cia-j1-n50-ws-rotate.timer cia-collection-supervisor.timer cia-post-collection.timer; do
+    test "$(systemctl is-active "$u")" = active || return 1
+  done
+  test "$(systemctl show -P ActiveState cia-j1-rest-hourly.timer)" = inactive
+}
+other_config() {
+  systemctl cat cia-j1-n50-ws.service cia-j1-n50-ws.timer cia-j1-n50-ws-rotate.service cia-j1-n50-ws-rotate.timer \
+    cia-collection-supervisor.service cia-collection-supervisor.timer cia-post-collection.service cia-post-collection.timer |
+    sha256sum | cut -d ' ' -f 1
+}
+paper_gate() {
+  local now hour
+  timers_ready || return 1
+  test "$(systemctl show -P Result cia-j1-n50-ws.service)" = success || return 1
+  test "$(systemctl show -P ExecMainStatus cia-j1-n50-ws.service)" = 0 || return 1
+  now="$(date -u +%s)"
+  hour=$((now/3600*3600))
+  journalctl -u cia-j1-n50-ws.service --since "@$((hour-120))" \
+    --grep '"status":"ws_owner_hour_50_observed_local_only"' -n 1 --no-pager -o cat |
+    "$ROOT_PY" -I -B -c '
+import json,re,sys
+d=json.load(sys.stdin)
+assert d["status"]=="ws_owner_hour_50_observed_local_only"
+assert d["utc_closed_hour_end_ms"]==int(sys.argv[1])*1000
+assert d["confirmed_contracts"]==d["expected_contracts"]==50
+assert d["missing_contracts"]==0 and d["orders_sent"] is False
+assert re.fullmatch(r"[0-9a-f]{64}",d["hour_evidence_sha256"])
+' "$hour"
+}
+
+for path in /opt "$MDIR" "$PDIR" "$ROOT"; do
+  root_directory "$path" || die unsafe_directory
+done
+root_pin "$OLD_PANEL" "$OLD_PANEL_SHA" "$OLD_PANEL_TREE" || die old_panel_pin
+archive_lab() {
+  runuser -u "$OWNER" -- "$ROOT_PY" -I -B - "$ARCHIVE" "$LAB_ID" "$LAB_SHA" <<'ARCHIVE_PY'
+import base64,hashlib,json,os,re,stat,sys
+from pathlib import Path
+
+home=Path(sys.argv[1])
+job,digest=sys.argv[2:]
+assert os.geteuid()!=0 and re.fullmatch(r"[0-9a-f]{32}",job)
+assert re.fullmatch(r"[0-9a-f]{64}",digest)
+def digest_of(raw):
+    return hashlib.sha256(raw).hexdigest()
+dfd=os.open(home,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+try:
+    d=os.fstat(dfd)
+    assert d.st_uid==os.geteuid() and stat.S_IMODE(d.st_mode)==0o700
+    fd=os.open("lab-"+job+".json",os.O_RDONLY|os.O_NOFOLLOW,dir_fd=dfd)
+    with os.fdopen(fd,"rb") as f:
+        meta=os.fstat(f.fileno())
+        assert stat.S_ISREG(meta.st_mode) and stat.S_IMODE(meta.st_mode)==0o600
+        assert meta.st_uid==os.geteuid() and meta.st_nlink==1 and 0<meta.st_size<=800000
+        raw=f.read(800001)
+    assert digest_of(raw)=="888ad4a5ef0e1e4e0dade0a2b7a654be39ba0fe362de09371ed02479f1097b09"
+    obj=json.loads(raw)
+    assert set(obj)=={"schema","report_sha256","matrix_sha256","report_base64","matrix_base64"}
+    assert obj["schema"]=="d569-private-lab-archive-v1" and obj["report_sha256"]==digest
+    report=base64.b64decode(obj["report_base64"],validate=True)
+    matrix=base64.b64decode(obj["matrix_base64"],validate=True)
+    assert digest_of(report)==digest
+    assert digest_of(matrix)==obj["matrix_sha256"]
+    assert obj["matrix_sha256"]=="6161e2f9357724b2b8b0422f4154cb73ffba0b70755722fd7affbfa553fe4afd"
+    state=json.loads(report)
+    assert state["job_id"]==job and state["status"]=="completed"
+    assert state["orders_sent"] is state["profile_modified"] is False
+    assert state["matrix_sha256"]==obj["matrix_sha256"]
+    assert state["report"]["manifest"]["matrix_sha256"]==obj["matrix_sha256"]
+    print("D573_LAB_ARCHIVE=PASS")
+    print("D573_LAB_ARCHIVE_SHA256="+digest_of(raw))
+finally:
+    os.close(dfd)
+ARCHIVE_PY
+}
+archive_lab || die lab_archive
+for unit in "$PANEL" "$MOTOR"; do
+  test "$(systemctl is-active "$unit")" = active &&
+  test "$(systemctl show -P User "$unit")" = "$OWNER" &&
+  test "$(systemctl show -P Group "$unit")" = "$OWNER" &&
+  test "$(systemctl show -P NeedDaemonReload "$unit")" = no &&
+  test "$(systemctl show -P NoNewPrivileges "$unit")" = yes || die service_state
+done
+OLD_MOTOR="$(systemctl show -P WorkingDirectory "$MOTOR")"
+test "$OLD_MOTOR" = "$OLD_PANEL" || die old_motor_path
+root_pin "$OLD_MOTOR" "$OLD_MOTOR_SHA" "$OLD_PANEL_TREE" || die old_motor_pin
+test "$(systemctl show -P WorkingDirectory "$PANEL")" = "$OLD_PANEL" || die old_panel_path
+test "$(systemctl show -P DropInPaths "$MOTOR")" = "$MDIR/90-cia-d507-pinned.conf $MDIR/91-cia-d515-pinned.conf $MDIR/92-cia-d554-pinned.conf $MDIR/94-cia-d567-code-only.conf $MDIR/95-cia-d569-code-only.conf $MDIR/96-cia-d571-code-only.conf" || die motor_overrides
+test "$(systemctl show -P DropInPaths "$PANEL")" = "$PDIR/90-cia-d507-pinned.conf $PDIR/91-cia-d515-pinned.conf $PDIR/92-cia-d554-pinned.conf $PDIR/93-cia-d561-panel-only.conf $PDIR/94-cia-d567-code-only.conf $PDIR/95-cia-d569-code-only.conf $PDIR/96-cia-d571-code-only.conf" || die panel_overrides
+test ! -e "$PDROP" && test ! -L "$PDROP" || die existing_override
+test "$(systemctl show -P Restart "$MOTOR")" = always || die motor_rollover_not_configured
+test "$(systemctl show -P MemoryMax "$MOTOR")" = 671088640 &&
+test "$(systemctl show -P MemoryMax "$PANEL")" = 201326592 || die memory_limits
+MOTOR_EXEC="$(exec_identity "$MOTOR")" || die motor_command
+PANEL_EXEC="$(exec_identity "$PANEL")" || die panel_command
+MOTOR_ARGS="$PY -m scripts.run_j2_j4_public_paper_resident_d453 --j2-directory $HISTORY --paper-directory $PAPER --policy-file $POLICY --lease-seconds 3590 --public-ws-sessions 3 --pause-seconds 1 --max-cycles 1 --auto-capture-rest-warmup --paper-demo-ignore-book-depth --allow-public-network --allow-public-websocket --confirm-personal-readonly-research --confirm-region-eligible --confirm-public-data-rights --enable-hypothetical-paper-cycle"
+PANEL_ARGS="$PY -m scripts.serve_paper_profile_lab_d487 --enable-owner-paper-profile --policy-file $POLICY --historical-directory $HISTORY --paper-session-directory $PAPER --demo-position-directory $BASE/d482-demo-20261123/paper --annual-report-directory $BASE/d541-research-results"
+test "$MOTOR_EXEC" = "{ path=$PY ; argv[]=$MOTOR_ARGS ; ignore_errors=no" || die motor_command_changed
+test "$PANEL_EXEC" = "{ path=$PY ; argv[]=$PANEL_ARGS ; ignore_errors=no" || die panel_command_changed
+timers_ready || die timers
+OTHER_CONFIG="$(other_config)" || die other_config
+MOTOR_CONFIG="$(systemctl cat "$MOTOR" | sha256sum | cut -d ' ' -f 1)"
+
+# Root-controlled new checkout. This is a GitHub download, never a market GET.
+if [ ! -e "$ROOT" ] && [ ! -L "$ROOT" ]; then mkdir -m 0755 "$ROOT"; fi
+root_directory "$ROOT" || die staging_root
+if [ ! -e "$NEW" ] && [ ! -L "$NEW" ]; then
+  STAGE="$(mktemp -d "$ROOT/.d573-stage-XXXXXXXX")"
+  (
+    umask 022
+    export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
+    git -C "$STAGE" -c core.hooksPath=/dev/null init --quiet
+    git -C "$STAGE" -c core.hooksPath=/dev/null fetch --quiet --depth 1 --no-tags \
+      https://github.com/leandrosilveiradepaula/crypto-intelligence-agent.git "$PRODUCT_SHA"
+    git -C "$STAGE" -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+  )
+  root_pin "$STAGE" "$PRODUCT_SHA" "$PRODUCT_TREE" || die staged_product_pin
+  chmod 0755 "$STAGE"
+  mv -T --no-clobber "$STAGE" "$NEW"
+  test ! -e "$STAGE" || die stage_not_published
+fi
+root_pin "$NEW" "$PRODUCT_SHA" "$PRODUCT_TREE" || die product_pin
+
+owner_preflight() {
+  (cd "$NEW"; runuser -u "$OWNER" -- env PYTHONPATH="$NEW" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 \
+    "$PY" -B -m scripts.preflight_paper_owner_d505 --paper-directory "$PAPER" --policy-file "$POLICY") |
+    "$ROOT_PY" -I -B -c '
+import json,sys
+s=json.load(sys.stdin)
+assert s["status"]=="private_owner_paper_readback_consistent"
+assert s["current_session_open_positions"]==0
+assert s["orders_sent"] is False and s["read_only"] is True
+print("D573_OWNER_PREFLIGHT=PASS")
+'
+}
+panel_snapshot() {
+  "$ROOT_PY" -I -B - "$1" <<'PY'
+import hashlib,json,re,sys
+from urllib.request import build_opener,ProxyHandler
+from urllib.error import HTTPError
+o=build_opener(ProxyHandler({}))
+def get(path,codes=(200,)):
+    try:
+        with o.open("http://127.0.0.1:8766"+path,timeout=8) as r:
+            code,raw=r.status,r.read(2_000_001)
+    except HTTPError as e:
+        code,raw=e.code,e.read(2_000_001)
+    if code not in codes or not 1<=len(raw)<=2_000_000:
+        raise ValueError("HTTP contract")
+    return code,raw
+def load(path,codes=(200,)):
+    code,raw=get(path,codes)
+    return code,json.loads(raw)
+_,s=load("/api/paper-session")
+_,p=load("/api/profile")
+_,h=load("/api/paper-history?offset=0&limit=25")
+_,jraw=get("/api/combination-research")
+j=json.loads(jraw)
+_,a=load("/api/annual-research/1h")
+assert s["status"]=="paper_journal_readback" and s["orders_sent"] is False
+assert s["live_trading_authorized"] is False
+assert s["open_position_count"]==0 and s["position_count"]==s["closed_position_count"]>=1
+assert s["intents_more_available"] is False
+assert s["intent_count"]==len(s["intents"])
+assert all(x["status"] in ("FILLED","CANCELLED","REJECTED") for x in s["intents"])
+assert h["orders_sent"] is False and h["position_count"]==s["position_count"]
+assert p["orders_sent"] is False and p["applies_to"]=="future_paper_sessions_only"
+assert re.fullmatch(r"[0-9a-f]{64}",p["revision"]) and not p["paper"].get("runner_trailing")
+assert j["orders_sent"] is False and j["profile_modified"] is False
+# Any new completed/running research must be preserved before updating.
+assert j["status"]=="idle"
+assert a["status"]=="annual_report_available" and a["resolution"]=="1h"
+assert a["scenario_count"]==len(a["rows"])==240 and len(a["paired_exit_comparisons"])==600
+assert a["source_report_sha256"]=="1ccb050707cf76c680cdf94ca747dcef5f61c5c8224990ad3b695e84f8c0942d"
+assert a["orders_sent"] is False and a["profile_modified"] is False
+assert a["out_of_sample_results_validated"] is False
+annual=[a["source_report_sha256"]]
+for kind in ("5m","comparison"):
+    code,d=load("/api/annual-research/"+kind,(200,503))
+    assert d["orders_sent"] is False
+    if code==503:
+        assert d["status"]=="annual_report_unavailable"
+        annual.append(None)
+    else:
+        assert d["scenario_count"]==len(d["rows"])==240
+        assert d["profile_modified"] is False and d["out_of_sample_results_validated"] is False
+        keys=("source_report_sha256",) if kind=="5m" else ("hourly_report_sha256","five_minute_report_sha256")
+        assert all(re.fullmatch(r"[0-9a-f]{64}",d[k]) for k in keys)
+        annual.append([d[k] for k in keys])
+if sys.argv[1]=="after":
+    _,f=load("/api/paper-decision-funnel")
+    assert f["orders_sent"] is False and f["schema_version"]=="d509-paper-decision-funnel-v1"
+    assert "cohort_join_server_lag_seen" in f["paper_event_counts"]
+    assert "cohort_preparation_attempted" in f["paper_event_counts"]
+    assert "paper_risk_conditional_loss_unavailable" in f["paper_event_counts"]
+    assert "paper_risk_observation_ready" in f["paper_event_counts"]
+    assert all(k in f["paper_event_counts"] for k in (
+        "paper_other_open_pending_seen",
+        "paper_health_denied_paper_local_route_unavailable",
+        "paper_entry_fill_risk_denied",
+        "paper_entry_fill_health_denied",
+    ))
+    _,history=load("/api/combination-research/history?offset=0")
+    assert history["schema_version"]=="d572-lab-history-v1"
+    assert history["orders_sent"] is history["profile_modified"] is False
+    assert history["status"]=="available" and history["unavailable_on_page"]==0
+    assert any(x["job_id"]=="5227b48f94c54b47be2616e880e2b257" for x in history["jobs"])
+    _,saved=load("/api/combination-research/history/5227b48f94c54b47be2616e880e2b257")
+    assert saved["schema_version"]=="d572-lab-result-v1" and saved["status"]=="available"
+    assert saved["orders_sent"] is saved["profile_modified"] is False
+    assert saved["archive_origin"]=="legacy_d569"
+    assert saved["report_sha256"]=="065edce67b6890b7cab2e9874c9a697f7c33fe838a312951444bee82ac912f06"
+    assert saved["matrix_sha256"]=="6161e2f9357724b2b8b0422f4154cb73ffba0b70755722fd7affbfa553fe4afd"
+    assert saved["job"]["scenario_count"]==24 and saved["job"]["report"]["common_covered_symbol_hours"]==536
+    _,html=get("/")
+    assert all(x in html for x in (b'p-trailing-enabled',b'lab-add',b'matrix-resolution',b'exit-allocation-preview',b'annual-pairs',b'lab-history-refresh',b'lab-archive-matrix'))
+# Digest used locally only. No private rows, policy or account details printed.
+stable={"revision":p["revision"],"positions":s["position_count"],
+        "intents":s["intents"],"scorecard":s["paper_scorecard"],"annual":annual}
+print(hashlib.sha256(json.dumps(stable,sort_keys=True,separators=(",",":")).encode()).hexdigest())
+PY
+}
+owner_preflight || die owner_readback
+panel_snapshot before >/dev/null || die panel_initial_readback
+echo D573_STAGED_PREFLIGHT=PASS
+echo "D573_PRODUCT_SHA=$PRODUCT_SHA"
+if [ "$MODE" = --preflight-only ]; then
+  echo D573_SERVICES_CHANGED=NO
+  exit 0
+fi
+
+# No new backtest or profile save should be requested by the operator during
+# this short release. Profile lock blocks saves, not new in-memory jobs.
+paper_gate || die J1_gate
+test "$(systemctl show -P ActiveState cia-collection-supervisor.service)" = inactive &&
+test "$(systemctl show -P ActiveState cia-post-collection.service)" = inactive || die history_or_annual_active
+coproc PROFILE_LOCK {
+  cd "$NEW"
+  runuser -u "$OWNER" -- env PYTHONPATH="$NEW" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 \
+    "$PY" -B -u -c '
+import sys
+from pathlib import Path
+from crypto_intelligence_agent.paper_profile_d487 import _owner_lock,_private_directory
+with _owner_lock(_private_directory(Path(sys.argv[1]).parent)):
+    print("LOCKED",flush=True)
+    sys.stdin.buffer.read(1)
+' "$POLICY"
+}
+LOCK_PID="$PROFILE_LOCK_PID"
+LOCK_IN="${PROFILE_LOCK[1]}"
+LOCK_OUT="${PROFILE_LOCK[0]}"
+read -r -t 10 -u "$LOCK_OUT" locked || die profile_lock
+test "$locked" = LOCKED && kill -0 "$LOCK_PID" || die profile_lock
+archive_lab || die final_lab_archive
+BEFORE="$(panel_snapshot before)" || die final_readback
+MOTOR_PID="$(systemctl show -P MainPID "$MOTOR")"
+MOTOR_START="$(systemctl show -P ExecMainStartTimestampMonotonic "$MOTOR")"
+[[ "$MOTOR_PID" =~ ^[1-9][0-9]*$ && "$MOTOR_START" =~ ^[1-9][0-9]*$ ]] || die process_identity
+MOTOR_CWD="$(readlink -f "/proc/$MOTOR_PID/cwd")"
+case "$MOTOR_CWD" in
+  "$OLD_MOTOR") root_pin "$MOTOR_CWD" "$OLD_MOTOR_SHA" "$OLD_PANEL_TREE" || die motor_pin ;;
+  "$PREVIOUS_MOTOR") root_pin "$MOTOR_CWD" 65060849987d884c47a8999f88814f5e4d3e34bb 8cbd20c8b570873d84b8de1accd22eaa04a39814 || die prior_motor_pin ;;
+  *) die motor_runtime_path ;;
+esac
+motor_same || die motor_transition
+PANEL_STOPPED=1
+systemctl stop "$PANEL"
+new_drop "$PDROP" || die panel_drop
+systemctl daemon-reload
+test "$(systemctl show -P WorkingDirectory "$PANEL")" = "$NEW" &&
+test "$(exec_identity "$PANEL")" = "$PANEL_EXEC" &&
+test "$(systemctl show -P MemoryMax "$PANEL")" = 201326592 || die panel_config
+systemctl start "$PANEL"
+READY=0
+for attempt in $(seq 1 10); do
+  if AFTER="$(panel_snapshot after)" && test "$BEFORE" = "$AFTER"; then
+    READY=1
+    break
+  fi
+  sleep 1
+done
+test "$READY" = 1 || die new_panel_readback
+kill -0 "$LOCK_PID" && motor_same || die motor_transition_or_profile_lock
+test "$(other_config)" = "$OTHER_CONFIG" && timers_ready || die other_units_changed
+test "$(panel_snapshot after)" = "$BEFORE" || die final_paper_changed
+echo D573_PANEL_READBACK=PASS
+# The existing D571 motor configuration and process remain untouched.
+test "$(systemctl show -P WorkingDirectory "$MOTOR")" = "$OLD_MOTOR" &&
+test "$(exec_identity "$MOTOR")" = "$MOTOR_EXEC" &&
+test "$(systemctl cat "$MOTOR" | sha256sum | cut -d ' ' -f 1)" = "$MOTOR_CONFIG" || die motor_config_changed
+motor_same || die motor_natural_transition
+test "$(systemctl is-active "$PANEL")" = active || die panel_inactive
+test "$(other_config)" = "$OTHER_CONFIG" && timers_ready || die other_units_changed
+paper_gate || die J1_gate_after
+kill -0 "$LOCK_PID" || die profile_lock_lost
+RELEASED=1
+echo D573_PANEL_ONLY_RELEASE=PASS
+echo D573_REAL_LAB_HISTORY_READBACK=PASS_24_SCENARIOS
+echo D573_PROFILE_AND_LEDGER_NOT_REPLACED=YES
+echo D573_MOTOR_COMMAND_CONFIG_PROCESS=UNCHANGED
+echo D573_ACQUISITION_AND_ANNUAL_UNCHANGED=YES
+echo D573_ORDERS_SENT=NO
