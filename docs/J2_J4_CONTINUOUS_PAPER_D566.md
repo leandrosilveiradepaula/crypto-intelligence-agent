@@ -20,3 +20,7 @@ Testes candidatos: uma leitura do arquivo e uma conexão para coorte 50, igualda
 ## Correção de portabilidade da CI
 
 Head inicial 1729d70894237b851a8c212799a2f8a7444ea610: Linux e browser aprovados; Windows falhou exclusivamente no cleanup de `test_policy_and_digest_mismatch_fail_closed`, WinError 32, porque o context manager SQLite confirma/reverte a transação, mas não fecha a conexão. Corrigir a fixture com `contextlib.closing`, preservar o teste de digest adulterado e executar a CI completa novamente. Sem modificar o comportamento de produção. Em 01/12 14:17 UTC, health e leituras de status VPS OK, túnel/broker ativos, zero restarts, consulta do job anterior OK; a execução owner anteriormente bloqueada ainda não está comprovada disponível.
+
+## Integração concluída
+
+Main c055105fe841b6dfa820d79f5bfaea6607e8ada3, tree f211839dfffd443cec4ea8fdd28301f2ea16f313, head corrigido b0d1c3588e9355b8b0d3659e047c51fc35243de2, revisão 6133655656 e CI 46666074042/46666074161 SUCCESS. D567 prepara disponibilização sem restart do motor. Não afirmar instalação ou diagnóstico real antes de recibo operacional.

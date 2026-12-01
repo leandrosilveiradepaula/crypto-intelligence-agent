@@ -1,5 +1,9 @@
 # Estado operacional — J1 D360 aceita para pesquisa; J2/J3 prospectiva em preparação (15/11/2026 UTC)
 
+## D567 — instalação PAPER sem reinício forçado (01/12/2026 UTC)
+
+D566 integrado c055105fe841b6dfa820d79f5bfaea6607e8ada3 tree f211839dfffd443cec4ea8fdd28301f2ea16f313, revisão 6133655656, CI 46666074042/46666074161 SUCCESS. #796 comentário 7314912980. Coleta D564 3745040/5245798 trade às 14:46:10 UTC, mark 0/5587323. Motor D555 e painel D560 ainda instalados; zero abertas, uma fechada, duas intenções terminais e research idle. VPS health/leituras OK, job benigno c0c3a0e6206b453498f608dbbeb8dcea exit0; D505 owner bloqueado job_unavailable, não contornar. D567 candidato: instalador pinado D566, painel primeiro, motor troca no rollover natural, sem parar motor ou alterar perfil/ledger/aquisição/anual. CI/revisão e instalação administrativa pendentes. Ver docs/J2_J4_J5_PAPER_RELEASE_D567.md.
+
 ## D566 — continuidade J2/J4/J5 (01/12/2026)
 
 D565 integrado no SHA `cedd92edc86d37a7504876376c3105287ad4bc11`, tree `42c6359d0c6fb7e3e84273ee51f4c7c37108c8c5`; CI `46657477821` e `46657477686` aprovadas, 3835 testes Linux. Issue #796 permanece aberta. Nenhuma publicação na VPS. D566 branch `chatgpt/d566-causal-cohort-fast-path`: coorte em lote, diagnóstico causal e trailing opcional contínuo integrado ao plano e painel. CI inicial Linux/browser verdes; Windows 46661120930 falhou no fechamento de conexão SQLite da fixture, WinError 32 durante cleanup. Corrigido na mesma branch com contextlib.closing; revalidar CI completa. VPS health OK, túnel/broker ativos e leitura de serviço/job existente funciona em 14:17 UTC. Execução owner anteriormente bloqueada (job_unavailable), não confundir com VPS offline; causa da coorte não concluída desconhecida. Próxima ação: validar SHA exato, revisar, integrar se verde e preparar aceitação PAPER sem alterar coleta/perfil. Ver [D566](J2_J4_CONTINUOUS_PAPER_D566.md).
