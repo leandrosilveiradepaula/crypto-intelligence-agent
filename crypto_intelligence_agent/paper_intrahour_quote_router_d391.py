@@ -32,6 +32,7 @@ from .synthetic_order_lifecycle import PaperVenue
 MAX_ROUTES = 100
 MAX_NETWORK_LAG_MS = 3_000
 MAX_EVENTS = 100_000
+MAX_LEASE_EVENTS = 5_000_000  # D386 hard frame budget; default unchanged
 
 
 @dataclass(frozen=True)
@@ -78,7 +79,7 @@ class PaperIntrahourQuoteRouter:
                 or any(type(r) is not PaperQuoteRoute for r in routes)
                 or type(max_network_lag_ms) is not int
                 or not 100 <= max_network_lag_ms <= 30_000
-                or type(max_events) is not int or not 1 <= max_events <= MAX_EVENTS
+                or type(max_events) is not int or not 1 <= max_events <= MAX_LEASE_EVENTS
                 or (fill_assumptions is not None and type(fill_assumptions) is not PaperObservedFillAssumptions)
                 or type(enable_synthetic_ledger_fills) is not bool
                 or (enable_synthetic_ledger_fills and fill_assumptions is None)):
@@ -191,6 +192,35 @@ class PaperIntrahourQuoteRouter:
                 and 0 <= at_ms - self._last[symbol].exchange_at_ms <= max_age_ms
                 and 0 <= at_ms - self._last[symbol].received_at_ms <= max_age_ms)
         )
+
+    def configure_lease_budget(self, max_events: int) -> None:
+        if (type(max_events) is not int or not 1 <= max_events <= MAX_LEASE_EVENTS
+                or self._seen != 0):
+            raise DataValidationError("D570 held lease budget must be configured before callbacks")
+        self._max_events = max_events
+
+    def inherit_market_session(self, previous: "PaperIntrahourQuoteRouter") -> None:
+        """Add/remove routes without losing retained routes' quote watermarks."""
+        if (type(previous) is not PaperIntrahourQuoteRouter or self._seen != 0
+                or self._path != previous._path or self._max_events != previous._max_events
+                or self._max_network_lag_ms != previous._max_network_lag_ms
+                or self._enable_synthetic_ledger_fills != previous._enable_synthetic_ledger_fills
+                or self._fill_assumptions != previous._fill_assumptions):
+            raise DataValidationError("D570 incompatible PAPER route reload")
+        for pid, route in self._routes_by_id.items():
+            if pid in previous._routes_by_id and previous._routes_by_id[pid] != route:
+                raise DataValidationError("D570 active or retained route policy changed")
+        retained = {symbol for symbol, route in self._by_symbol.items()
+                    if previous._by_symbol.get(symbol) == route}
+        self._last = {s:q for s,q in previous._last.items() if s in retained}
+        self._last_exchange_at_ms = {s:t for s,t in previous._last_exchange_at_ms.items()
+                                     if s in retained}
+        self._seen = previous._seen
+        self._duplicates = previous._duplicates
+        self._ignored = previous._ignored
+        self._decisions = dict(previous._decisions)
+        self._runner_decisions = dict(previous._runner_decisions)
+        self._fill_decisions = dict(previous._fill_decisions)
 
     def begin_new_market_session(self) -> None:
         """Invalidate transport-specific sequence baselines, not PAPER state.

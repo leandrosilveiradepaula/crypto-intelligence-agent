@@ -356,4 +356,5 @@ def build_dynamic_public_paper_cycle(
         allow_conditional_daily_loss=True,
     )
     cycle._risk = risk  # Bind only after owner safety checks; no new authority.
+    cycle._local_paper_positions = True  # D570, strictly this durable PAPER builder.
     return cycle, risk
