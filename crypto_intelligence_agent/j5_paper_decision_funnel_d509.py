@@ -31,6 +31,16 @@ SAFE_PAPER_EVENT_COUNTS = frozenset((
     "paper_entry_replay_or_validation_blocked",
     "held_exit_quote_processed",
     "held_quote_noncausal_abstained",
+    "cohort_waiting_for_closes_seen",
+    "cohort_mixed_hours_seen",
+    "cohort_stale_seen",
+    "cohort_preparation_attempted",
+    "cohort_rest_ws_join_rejected_seen",
+    "cohort_ws_history_rejected_seen",
+    "cohort_indicator_evaluation_rejected_seen",
+    "cohort_last_bar_mismatch_seen",
+    "cohort_technical_hypotheses",
+    "cohort_btc_relative_rejections",
 ))
 _COUNT_FIELDS = frozenset((
     "kline_subscription_acks", "ticker_subscription_acks",

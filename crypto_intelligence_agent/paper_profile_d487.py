@@ -20,6 +20,9 @@ import tempfile
 
 from crypto_intelligence_agent.j4_private_paper_ws_operator_d425 import _private_directory
 from crypto_intelligence_agent.market_data import DataValidationError
+from crypto_intelligence_agent.synthetic_partial_exits import (
+    ExitBasis, SyntheticExitPlan, SyntheticExitTranche, plan_synthetic_partial_exits,
+)
 from scripts.run_j2_j4_public_paper_resident_d453 import read_owner_paper_policy
 
 MAX_BYTES = 8192
@@ -172,15 +175,15 @@ def _apply(document: dict, edits: dict) -> dict:
     levels = [Decimal(x) for x in p["target_distances_bps"]]
     if not (Decimal(0) < levels[0] < levels[1]):
         raise DataValidationError("ordered positive PAPER targets required")
-    tranches = p["tranches"]
-    perc = [Decimal(t["percent"]) for t in tranches]
-    # Conservative: allow full closure if both tranches are initial-basis.
-    if any(t["basis"] != "INITIAL_POSITION" for t in tranches):
-        raise DataValidationError("profile editor currently uses initial-basis tranches")
-    if not all(Decimal(0) < x <= 100 for x in perc):
-        raise DataValidationError("partial percent out of range")
-    if sum(perc) + Decimal(p["runner_floor_percent"]) > 100:
-        raise DataValidationError("partials plus runner exceed initial position")
+    # PRE1 enforces exact Decimal conservation for mixed bases. Runner is
+    # always a floor on initial position; never clip an invalid request.
+    try:
+        tranches = tuple(SyntheticExitTranche(ExitBasis(t["basis"]), Decimal(t["percent"]))
+                         for t in p["tranches"])
+        plan_synthetic_partial_exits(SyntheticExitPlan(
+            Decimal(100), tranches, Decimal(p["runner_floor_percent"])))
+    except (KeyError, ValueError, TypeError, ArithmeticError) as exc:
+        raise DataValidationError("invalid partial-exit allocation") from exc
     return doc
 
 

@@ -130,6 +130,36 @@ function collectCustom() {
   result.rsi={enabled:$("ci-rsi-enabled").checked,period:integer("ci-rsi-period",120,2),long_min:lower,long_max:upper};
   return result;
 }
+// Exact percentage arithmetic for two tranches (six decimal places).
+// Only the display converts to Number; the server repeats PRE1 Decimal checks.
+function exitAllocation(p1,p2,runner,basis1,basis2) {
+  const scale=100000000n, initial=scale*scale;
+  const units=v=>{
+    if (!/^(?:0|[1-9]\d*)(?:\.\d{1,6})?$/.test(v)) throw new Error("Percentuais: até 6 casas decimais.");
+    const [whole,frac=""]=v.split(".");
+    const n=BigInt(whole)*1000000n+BigInt(frac.padEnd(6,"0"));
+    if(n>scale) throw new Error("Percentuais devem estar entre 0 e 100.");
+    return n;
+  };
+  if (![basis1,basis2].every(b=>["INITIAL_POSITION","REMAINING_BALANCE"].includes(b))) throw new Error("Base de saída inválida.");
+  const a=initial*units(p1)/scale, rest=initial-a;
+  const b=(basis2==="INITIAL_POSITION"?initial:rest)*units(p2)/scale;
+  const floor=initial*units(runner)/scale;
+  if(a<=0n||b<=0n||a+b+floor>initial) throw new Error("As saídas ultrapassam o saldo ou o mínimo residual.");
+  return [a,b,initial-a-b].map(n=>Number(n)*100/Number(initial));
+}
+function readExitAllocation() {
+  return exitAllocation(numeric("p-partial1",100),numeric("p-partial2",100),
+    numeric("p-runner_floor_percent",100),$("p-basis1").value,$("p-basis2").value);
+}
+function refreshExitAllocation() {
+  const root=$("exit-allocation-preview");
+  try {
+    const [a,b,remaining]=readExitAllocation();
+    const fmt=v=>v.toLocaleString("pt-BR",{maximumFractionDigits:6})+"%";
+    root.textContent="Sobre a posição inicial: saída 1 "+fmt(a)+" · saída 2 "+fmt(b)+" · residual "+fmt(remaining)+". Antes de custos e lote.";
+  } catch(e) {root.textContent="Plano inválido: "+e.message;}
+}
 function fill(model) {
   RESEARCH_INT.forEach(k => $("r-"+k).value = model.research[k]);
   RESEARCH_DEC.forEach(k => $("r-"+k).value = model.research[k]);
@@ -149,7 +179,10 @@ function fill(model) {
     model.paper.target_distances_bps[1], model.paper.leverage);
   $("p-partial1").value = model.paper.tranches[0].percent;
   $("p-partial2").value = model.paper.tranches[1].percent;
+  $("p-basis1").value = model.paper.tranches[0].basis;
+  $("p-basis2").value = model.paper.tranches[1].basis;
   $("p-runner_floor_percent").value = model.paper.runner_floor_percent;
+  refreshExitAllocation();
   edited = false;
 }
 function collect() {
@@ -183,9 +216,7 @@ function collect() {
   if (!(Number(t1)>0 && Number(t2)>Number(t1) && Number(stop)>0)) {
     throw new Error("Os alvos devem ser positivos e crescentes.");
   }
-  if (!(Number(p1)>0 && Number(p2)>0 && Number(p1)+Number(p2)+Number(runner)<=100)) {
-    throw new Error("As duas parciais + runner não podem ultrapassar 100%.");
-  }
+  exitAllocation(p1,p2,runner,$("p-basis1").value,$("p-basis2").value);
   if (!research.experimental_paper_relaxation &&
       (Number(research.max_atr_ratio)>1 ||
        Number(research.min_quote_volume_ratio)<1)) {
@@ -204,8 +235,8 @@ function collect() {
       priceBpsFromMarginRoi(t2,leverage),
     ],
     tranches:[
-      {basis:"INITIAL_POSITION",percent:p1},
-      {basis:"INITIAL_POSITION",percent:p2},
+      {basis:$("p-basis1").value,percent:p1},
+      {basis:$("p-basis2").value,percent:p2},
     ],
     runner_floor_percent:runner,
   };
@@ -504,10 +535,19 @@ async function loadDecisionFunnel() {
     const c = d.counters || {}, e = d.paper_event_counts || {};
     const number = v => Number.isInteger(v) && v >= 0 ? v : "—";
     decisionMetric(steps, "Velas fechadas por WS", number(c.accepted_confirmed_close_callbacks));
-    decisionMetric(steps, "Pesquisas de coorte", number(c.paper_cohort_researched_count));
-    decisionMetric(steps, "Candidatos relativos ao BTC", number(c.paper_relative_btc_hypotheses));
+    const evaluated=Number.isInteger(c.paper_cohort_researched_count)?c.paper_cohort_researched_count:e.cohort_researched;
+    decisionMetric(steps, "Pesquisas de coorte", number(evaluated));
+    decisionMetric(steps, "Hipóteses técnicas (coortes pesquisadas)", evaluated>0?number(e.cohort_technical_hypotheses):"Não avaliado");
+    decisionMetric(steps, "Rejeições por força relativa BTC", evaluated>0?number(e.cohort_btc_relative_rejections):"Não avaliado");
+    decisionMetric(steps, "Candidatos relativos ao BTC", evaluated>0?number(c.paper_relative_btc_hypotheses):"Não avaliado");
     decisionMetric(steps, "Posições PAPER criadas", number(e.paper_position_created));
     const names = {
+      cohort_rest_ws_join_rejected_seen:"Junção causal REST + WS rejeitada (ocorreu no ciclo)",
+      cohort_ws_history_rejected_seen:"Histórico WS rejeitado (ocorreu no ciclo)",
+      cohort_indicator_evaluation_rejected_seen:"Dados rejeitados na avaliação dos indicadores (ocorreu no ciclo)",
+      cohort_last_bar_mismatch_seen:"Última vela não corresponde ao fechamento (ocorreu no ciclo)",
+      cohort_mixed_hours_seen:"Coorte de horas diferentes (ocorreu no ciclo)",
+      cohort_stale_seen:"Janela de decisão expirada (ocorreu no ciclo)",
       configured_margin_does_not_fit_contract_lot:"Margem insuficiente para lote",
       public_contract_refresh_pending:"Aguardando contrato público atualizado",
       paper_entry_replay_or_validation_blocked:"Entrada bloqueada pela validação",
@@ -517,7 +557,7 @@ async function loadDecisionFunnel() {
     };
     const obstacles = Object.entries(names).map(([key,label]) => {
       const count = key in e ? e[key] : c[key];
-      return Number.isInteger(count) && count > 0 ? label+": "+count : null;
+      return Number.isInteger(count) && count > 0 ? (key.endsWith("_seen")?label:label+": "+count) : null;
     }).filter(Boolean);
     reasons.textContent = obstacles.length ? obstacles.join(" · ") :
       "Nenhuma causa individual de bloqueio registrada neste resumo. Nem todo candidato histórico gera uma entrada.";
@@ -747,6 +787,66 @@ async function compareHistoricalStrategies() {
     button.disabled=false;
   }
 }
+let customProfiles=[], customSerial=0;
+function matrixReferencePeriods(){
+  const periods=["fast","mid","trend"].map(k=>integer("r-ma_"+k,120,2));
+  if (!(periods[0]<periods[1]&&periods[1]<periods[2])) throw new Error("EMAs de referência devem ser crescentes.");
+  return periods;
+}
+function decimal6(value) {
+  if(!/^\d+(?:\.\d{1,6})?$/.test(value)) throw new Error("Use até seis casas decimais na combinação.");
+  return value.includes(".")?value.replace(/0+$/,"").replace(/\.$/,""):value;
+}
+function describeLabRow(row) {
+  const parts=[];
+  for (const name of ["ema","sma"]) if(row[name].length) parts.push(name.toUpperCase()+" "+row[name].join("/"));
+  if(row.pivot) parts.push("Pivot "+row.pivot.pivot_period+"/"+row.pivot.atr_period+"/"+row.pivot.atr_factor);
+  if(row.bollinger) parts.push("BB "+row.bollinger.period+"/"+row.bollinger.deviations+" "+row.bollinger.mode);
+  if(row.rsi||row.rsi_filter){
+    const v=row.rsi||row.rsi_filter;
+    parts.push("RSI "+v.period+" "+v.long_min+"-"+v.long_max+(row.rsi_filter?" veto":" gatilho"));
+  }
+  parts.push("FR "+row.relative_strength_bps+" bps");
+  return parts.join(" + ");
+}
+function renderLab(){
+  const root=$("lab-profiles"), count=$("lab-count");
+  root.replaceChildren();
+  count.textContent=customProfiles.length+" combinações personalizadas + 2 controles quando selecionadas. Alterações aqui não salvam o perfil.";
+  for(const {row} of customProfiles){
+    const card=document.createElement("article");card.className="position-card";
+    const label=document.createElement("strong");label.textContent=describeLabRow(row);
+    const remove=document.createElement("button");
+    remove.type="button";remove.className="secondary";remove.textContent="Remover "+row.name.replace("custom_","combinação ");
+    remove.addEventListener("click",()=>{customProfiles=customProfiles.filter(x=>x.row.name!==row.name);renderLab();});
+    card.append(label,remove);root.append(card);
+  }
+}
+function addLab(){
+  const status=$("lab-add-status");
+  try {
+    if($("r-entry_mode").value!=="indicator_combo") throw new Error("Escolha indicadores personalizáveis.");
+    if(customProfiles.length>=24) throw new Error("Limite de 24 combinações.");
+    const c=collectCustom(), row={
+      ema:c.ema.filter(x=>x.enabled).map(x=>x.period),
+      sma:c.sma.filter(x=>x.enabled).map(x=>x.period),
+      pivot:c.pivot_supertrend.enabled?{pivot_period:c.pivot_supertrend.pivot_period,atr_period:c.pivot_supertrend.atr_period,atr_factor:decimal6(c.pivot_supertrend.atr_factor)}:null,
+      relative_strength_bps:decimal6(numeric("lab-relative",1000))
+    };
+    if(c.bollinger.enabled) row.bollinger={period:c.bollinger.period,deviations:decimal6(c.bollinger.deviations),mode:c.bollinger.mode};
+    if(c.rsi.enabled) row[$("lab-rsi-veto").checked?"rsi_filter":"rsi"]={period:c.rsi.period,long_min:c.rsi.long_min,long_max:c.rsi.long_max};
+    if($("lab-rsi-veto").checked&&!c.rsi.enabled) throw new Error("Ative o RSI para usá-lo como veto.");
+    if(!row.ema.length&&!row.sma.length&&!row.pivot&&!row.bollinger&&!row.rsi) throw new Error("Ative pelo menos um indicador de gatilho; RSI somente veto precisa de outro indicador.");
+    const key=JSON.stringify(row);
+    if(customProfiles.some(x=>x.key===key)) throw new Error("Essa combinação já está na bateria.");
+    row.name="custom_"+(++customSerial);
+    row.label=describeLabRow(row).slice(0,100);
+    customProfiles.push({row,key});
+    $("matrix-preset").value="custom";
+    renderLab();
+    status.textContent="Combinação adicionada. Edite os indicadores para adicionar outra, sem salvar o perfil.";
+  } catch(e) {status.textContent=e.message;}
+}
 let matrixPoll=null, matrixJobId=null;
 function showMatrix(job) {
   const summary=$("matrix-status"),root=$("matrix-results"),button=$("matrix-start");
@@ -779,6 +879,8 @@ function showMatrix(job) {
       d.orders_sent!==false || d.profile_modified!==false || d.winner_selected!==false ||
       d.out_of_sample_results_validated!==false || d.financial_backtest_approved!==false ||
       d.funding_settlement_verified!==false || d.liquidation_verified!==false ||
+      !["1h","5m"].includes(d.resolution) ||
+      (job.requested_resolution && job.requested_resolution!==d.resolution) ||
       !Array.isArray(d.rows) || d.rows.length!==job.strategy_count) {
     throw new Error("Relatório exploratório inválido.");
   }
@@ -788,7 +890,7 @@ function showMatrix(job) {
   const stopSummary=grid.length?"stops "+grid.map(v=>show(v.stop_bps)).join(" / ")+" bps · detalhes do primeiro stop":
     "stop "+show(d.common_exit_policy.stop_distance_bps)+" bps · perda bruta no stop "+show(d.stop_gross_loss_margin_pct)+"% da margem";
   summary.textContent=d.rows.length+" estratégias / "+(d.scenario_count||d.rows.length)+" cenários · "+d.common_covered_symbol_hours+
-    " oportunidades com trajetória comum · "+d.horizon_hours+"h / 5min · "+stopSummary+" (liquidação não avaliada) · corte "+
+    " oportunidades com trajetória comum · "+d.horizon_hours+"h / "+(d.resolution==="1h"?"1h":"5min")+" · "+stopSummary+" (liquidação não avaliada) · corte "+
     new Date(d.as_of_ms).toLocaleString("pt-BR")+
     ". Perfil lido na revisão "+job.profile_revision.slice(0,12)+
     (d.status==="no_complete_common_paths"?". Sem cobertura suficiente.":"");
@@ -856,7 +958,12 @@ async function startMatrix(){
   $("matrix-start").disabled=true;
   try{
     const horizon=integer("matrix-horizon",12,1);
-    const request={horizon_hours:horizon,preset:$("matrix-preset").value};
+    const request={horizon_hours:horizon,resolution:$("matrix-resolution").value};
+    if($("matrix-preset").value==="custom"){
+      if(!customProfiles.length) throw new Error("Adicione pelo menos uma combinação na seção Indicadores.");
+      request.matrix={schema:"d520-indicator-research-matrix-v1",ema_reference_periods:matrixReferencePeriods(),
+        profiles:customProfiles.map(x=>x.row)};
+    } else request.preset=$("matrix-preset").value;
     if ($("matrix-grid-enabled").checked){
       const words=$("matrix-grid").value.trim().split(/\s+/);
       const stops=words.map(Number);
@@ -883,6 +990,12 @@ document.addEventListener("DOMContentLoaded",()=>{
   const updateGrid=()=>{const on=$("matrix-grid-enabled").checked;$("matrix-grid").disabled=!on;$("matrix-stop").disabled=on;};
   $("matrix-grid-enabled").addEventListener("change",updateGrid);updateGrid();
   $("matrix-start").addEventListener("click",startMatrix);
+  $("lab-add").addEventListener("click",addLab);
+  for(const id of ["p-partial1","p-partial2","p-basis1","p-basis2","p-runner_floor_percent"]){
+    $(id).addEventListener("input",refreshExitAllocation);
+    $(id).addEventListener("change",refreshExitAllocation);
+  }
+  refreshExitAllocation();
   $("matrix-refresh").addEventListener("click",refreshMatrix);
   refreshMatrix();
   $("history-next").addEventListener("click",loadMoreHistory);
@@ -898,7 +1011,7 @@ document.addEventListener("DOMContentLoaded",()=>{
   $("custom-indicators").addEventListener("input",refreshCustom);
   $("custom-indicators").addEventListener("change",refreshCustom);
   document.querySelectorAll("input,select").forEach(node=>{
-    if (node.id.startsWith("annual-")) return;
+    if (["annual-","matrix-","lab-"].some(prefix=>node.id.startsWith(prefix))) return;
     node.addEventListener("input",()=>{edited=true;});
     node.addEventListener("change",()=>{edited=true;});
   });

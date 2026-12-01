@@ -50,9 +50,12 @@ class ResearchJob:
 
     def start(self, data):
         if (type(data) is not dict or not {"horizon_hours"}<=set(data)
-                or set(data)-{"horizon_hours","as_of_ms","matrix","preset","stop_bps","stop_grid_bps"}):
+                or set(data)-{"horizon_hours","as_of_ms","matrix","preset","stop_bps","stop_grid_bps","resolution"}):
             raise DataValidationError("D522 invalid job request")
         horizon=data["horizon_hours"]
+        resolution=data.get("resolution","5m")
+        if type(resolution) is not str or resolution not in ("1h","5m"):
+            raise DataValidationError("D565 invalid research resolution")
         cutoff=data.get("as_of_ms")
         preset=data.get("preset","original")
         stop=data.get("stop_bps")
@@ -82,6 +85,7 @@ class ResearchJob:
             revision=snapshot(self._policy)["revision"]
             job_id=uuid4().hex
             fields={"job_id":job_id,"horizon_hours":horizon,"requested_as_of_ms":cutoff,
+                    "requested_resolution":resolution,
                     "profile_revision":revision,"matrix_sha256":sha256(raw).hexdigest(),
                     "strategy_count":len(profiles)+2,"requested_stop_bps":stop,
                     "requested_stop_grid_bps":list(grid),
@@ -91,7 +95,8 @@ class ResearchJob:
             cmd=[sys.executable,"-m","scripts.run_j3_combination_research_d520",
                  "--historical-directory",str(self._history),"--policy-file",str(self._policy),
                  "--matrix-stdin","--horizon-hours",str(horizon),
-                 "--expected-policy-revision",revision,"--low-priority"]
+                 "--expected-policy-revision",revision,"--low-priority",
+                 "--resolution",resolution]
             if stop is not None:
                 cmd.extend(["--research-stop-bps",str(stop)])
             if grid:
@@ -122,6 +127,9 @@ class ResearchJob:
                     or report.get("status")!=expected or report.get("public_gets")!=0
                     or report.get("profile_revision")!=fields["profile_revision"]
                     or report.get("horizon_hours")!=fields["horizon_hours"]
+                    or report.get("resolution")!=fields.get("requested_resolution","5m")
+                    or (report.get("resolution")=="1h" and
+                        report.get("manifest",{}).get("intrahour_sha256") is not None)
                     or report.get("research_stop_override_bps")!=fields.get("requested_stop_bps")
                     or (fields.get("requested_stop_bps") is not None and
                         report.get("common_exit_policy",{}).get("stop_distance_bps")!=str(fields["requested_stop_bps"]))

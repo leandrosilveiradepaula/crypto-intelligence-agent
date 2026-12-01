@@ -75,6 +75,16 @@ class PaperDecisionFunnelD509Tests(unittest.TestCase):
             "paper_position_recorded_in_lease",
         )
 
+    def test_d565_rejected_cohort_is_not_an_evaluated_zero(self):
+        self.payload["paper_cohort_researched_count"] = None
+        self.payload["paper_relative_btc_hypotheses"] = 0
+        self.payload["paper_event_counts"]["cohort_rest_ws_join_rejected_seen"] = 1
+        self.write(self.payload)
+        report = read_paper_decision_funnel(directory=self.home, now_ms=NOW)
+        self.assertEqual(report["status"], "confirmed_cohort_not_yet_researched")
+        self.assertEqual(report["paper_event_counts"]["cohort_rest_ws_join_rejected_seen"], 1)
+        self.assertIsNone(report["paper_event_counts"]["cohort_technical_hypotheses"])
+
     def test_stale_or_unavailable_does_not_claim_healthy_public_stream(self):
         with self.assertRaises(PaperDecisionUnavailable):
             read_paper_decision_funnel(directory=self.home, now_ms=NOW)

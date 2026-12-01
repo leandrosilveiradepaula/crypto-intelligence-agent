@@ -122,6 +122,18 @@ class LastLeaseOwnerTests(unittest.TestCase):
         self.assertFalse(value["current_ticker_coverage_verified"])
         self.assertFalse(value["orders_sent"])
 
+    def test_d565_allowlisted_decision_events_compatible_with_lease_reader(self):
+        self.write(extended(paper_event_counts={
+            "cohort_rest_ws_join_rejected_seen": 1, "cohort_researched": 0,
+        }))
+        self.assertFalse(self.read()["orders_sent"])
+        for events in ({"private_provider_error": 1},
+                       {"cohort_rest_ws_join_rejected_seen": True},
+                       {"cohort_rest_ws_join_rejected_seen": -1}):
+            self.write(extended(paper_event_counts=events))
+            with self.assertRaises(LastPaperLeaseUnavailable):
+                self.read()
+
     def test_recent_complete_session_is_still_not_a_current_feed(self):
         self.write(extended(
             observed_at_ms=NOW-1000,

@@ -109,6 +109,30 @@ class CombinationResearchTests(unittest.TestCase):
         self.assertTrue(all(not r["descriptive_sample_screen_met"] for r in screen["rows"]))
         self.assertIsNone(next(r for r in screen["rows"] if r["name"]=="sma_hi")["net_adverse"])
 
+    def test_d565_hourly_matrix_without_intrahour_or_warmup_and_matched_grid(self):
+        h0,h1=slow_relative_archive(0),slow_relative_archive(1)
+        policy=SimpleNamespace(research=CFG,exits=POLICY,margin_quote=D(1),
+                               leverage=SimpleNamespace(for_new_positions=50))
+        target="crypto_intelligence_agent.j3_combination_research_d520."
+        args=dict(directory=Path("."),owner_policy=policy,matrix_raw=matrix([row()]),
+                  as_of_ms=END+10*HOUR,horizon_hours=1,min_complete=1,resolution="1h")
+        with patch(target+"read_comparison_archives",return_value=(h0,h1)), \
+             patch(target+"read_latest_supplement",return_value=None), \
+             patch(target+"read_latest_intrahour",side_effect=AssertionError("hourly cannot read 5m")) as small, \
+             patch("crypto_intelligence_agent.j3_archived_strategy_comparison_d512.evaluate_observed_bybit_research",
+                   side_effect=known_hypothesis):
+            result=run_matrix(**args,research_stop_grid_bps=[50,100])
+            self.assertEqual(result["resolution"],"1h")
+            self.assertEqual(result["comparison"]["exit_replay"]["interval"],"1h")
+            self.assertIsNone(result["manifest"]["intrahour_sha256"])
+            self.assertIsNone(result["manifest"]["warmup_sha256"])
+            self.assertEqual(result["public_gets"],0)
+            self.assertGreater(result["common_covered_symbol_hours"],0)
+            for variant in result["stop_grid"]:
+                single=run_matrix(**args,research_stop_bps=variant["stop_bps"])
+                self.assertEqual(variant["rows"],single["rows"])
+            small.assert_not_called()
+
     def test_run_matrix_reads_once_and_does_not_change_policy(self):
         h0,h1=archive(0),archive(1)
         intrahour=decode_intrahour(envelope(h0,h1),now_ms=END+10*HOUR)

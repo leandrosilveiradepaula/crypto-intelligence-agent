@@ -48,6 +48,11 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 .decision-filter button[aria-pressed="true"]{background:#81e7cd;color:#112b2e}
 .indicator-family{min-width:0;border:1px solid #365069;border-radius:11px;padding:12px;margin:14px 0}
 .indicator-family legend{font-weight:700;padding:0 6px;color:var(--text)}
+.quick-nav{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.quick-nav a{display:inline-flex;align-items:center;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:9px;text-decoration:none;background:var(--card);font-size:.85rem}
+#lab-profiles article{min-width:0;overflow-wrap:anywhere}
+#lab-profiles button{justify-self:start;max-width:100%}
+#lab-profiles{margin:10px 0}
 .indicator-slot{min-width:0;padding:8px;background:#102033;border-radius:9px}
 .indicator-slot .check{margin:0 0 8px}
 .indicator-family input:disabled{opacity:.55}
@@ -61,7 +66,8 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <h1>Configure. Teste. Acompanhe.</h1>
 <p>Escolha seus indicadores e suas saídas. Salvar altera apenas o perfil do <strong>próximo ciclo PAPER</strong>, não posições abertas. A pesquisa acontece depois da vela de 1 hora; stops e alvos podem ser acompanhados intra-hora pelo monitor separado.</p>
 <div id="status" role="status" aria-live="polite">Carregando perfil do servidor local…</div>
-<section class="card" aria-label="Diagnóstico de decisões PAPER">
+<nav class="quick-nav" aria-label="Navegação rápida"><a href="#diagnostico">Decisões</a><a href="#entrada">Indicadores</a><a href="#saidas">Saídas</a><a href="#posicoes">Posições</a><a href="#laboratorio">Laboratório</a><a href="#annual-title">Anual</a></nav>
+<section id="diagnostico" class="card" aria-label="Diagnóstico de decisões PAPER">
 <h2>Visão do robô: por que não abriu uma posição?</h2>
 <p>Mostra o <strong>último ciclo público concluído</strong> de pesquisa e avaliação PAPER. Não confunda hipóteses históricas REST com confirmações de vela por WebSocket. A ausência de entradas não é, por si só, um erro.</p>
 <div id="decision-current" class="notice" role="status" aria-live="polite">Carregando último diagnóstico de decisões…</div>
@@ -69,7 +75,7 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <div id="decision-reasons" class="muted"></div>
 <button id="decision-refresh" class="secondary">Atualizar decisões</button>
 </section>
-<section class="card">
+<section id="entrada" class="card">
 <h2>1. Indicadores da entrada horária</h2>
 <p>Escolha uma regra pronta ou configure seus próprios indicadores. Você decide quais usar e os seus períodos; salvar altera somente as próximas sessões PAPER.</p>
 <div class="grid">
@@ -113,10 +119,16 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <p class="muted">RSI de Wilder, apenas do ativo. SHORT usa os limites espelhados (100 menos os limites LONG); 50 é neutro. Independente da força relativa ao BTC.</p>
 </fieldset>
 <p id="custom-summary" class="notice" role="status" aria-live="polite"></p>
+<fieldset class="indicator-family"><legend>Adicionar ao laboratório, sem salvar o perfil</legend>
+<label>Força relativa mínima contra BTC (bps)<input id="lab-relative" inputmode="decimal" value="0"></label>
+<label class="check"><input id="lab-rsi-veto" type="checkbox"> Usar RSI ativo somente como veto do gatilho dos outros indicadores</label>
+<button id="lab-add" type="button" class="secondary">Adicionar combinação à bateria</button>
+<p id="lab-add-status" class="muted" role="status" aria-live="polite">Monte até 24 combinações. Os dois controles são incluídos automaticamente.</p>
+</fieldset>
 </div>
 <p class="notice">Os parâmetros de EMA do modo legado e de rompimento são usados apenas nesses modos e na comparação histórica. Os indicadores desligados no modo personalizável não entram na decisão nem no aquecimento. Se não houver histórico suficiente, não ocorre entrada.</p>
 </section>
-<section class="card">
+<section id="saidas" class="card">
 <h2>2. Margem, alvos e saídas parciais</h2>
 <p>Os alvos abaixo são expressos em <strong>retorno bruto percentual sobre a margem</strong> da simulação. Exemplo: em 50x, 50% sobre a margem corresponde aproximadamente a 1% de movimento favorável do ativo, antes de custos.</p>
 <div class="grid">
@@ -125,17 +137,20 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <label>Stop bruto (% sobre margem)<input id="p-stop_roi" inputmode="decimal" value="25"></label>
 <label>Alvo 1 bruto (% sobre margem)<input id="p-target1_roi" inputmode="decimal" value="50"></label>
 <label>Alvo 2 bruto (% sobre margem)<input id="p-target2_roi" inputmode="decimal" value="100"></label>
-<label>Saída 1 (% da posição inicial)<input id="p-partial1" inputmode="decimal" value="50"></label>
-<label>Saída 2 (% da posição inicial)<input id="p-partial2" inputmode="decimal" value="50"></label>
+<label>Percentual da saída 1<input id="p-partial1" inputmode="decimal" value="50"></label>
+<label>Base da saída 1<select id="p-basis1"><option value="INITIAL_POSITION">Posição inicial</option><option value="REMAINING_BALANCE">Saldo restante</option></select></label>
+<label>Percentual da saída 2<input id="p-partial2" inputmode="decimal" value="50"></label>
+<label>Base da saída 2<select id="p-basis2"><option value="INITIAL_POSITION">Posição inicial</option><option value="REMAINING_BALANCE">Saldo restante</option></select></label>
 <label>Parcela residual (runner, %)<input id="p-runner_floor_percent" inputmode="decimal" value="0"></label>
 </div>
-<p class="muted">Você pode escolher duas parciais que somem 100% e finalizar toda a posição, ou deixar uma parcela residual aberta por tempo indeterminado. Taxas, funding, slippage, spread e liquidação são avaliados separadamente; não há retorno garantido.</p>
+<p id="exit-allocation-preview" class="notice" role="status" aria-live="polite">Distribuição sobre 100% da posição inicial.</p>
+<p class="muted">O saldo restante é calculado depois de cada parcial. Runner é o mínimo preservado sobre a posição inicial. A prévia não considera arredondamento de lote, custos ou execução; não é trailing stop automático.</p>
 </section>
 <div class="actions">
 <button id="save" disabled>Salvar para o próximo PAPER</button>
 <button id="preview" class="secondary" disabled>Analisar histórico real disponível</button>
 </div>
-<section class="card">
+<section id="posicoes" class="card">
 <h2>3. Intenções e posições PAPER com mercado real</h2>
 <p>Somente operações hipotéticas registradas no diário do motor, com ticker da Bybit. Uma intenção PENDING ainda NÃO é posição preenchida. Atualização local a cada 15 segundos.</p>
 <div id="paper-operator-status" class="notice">Monitor: ainda não confirmado. Stops são simulações locais, nunca ordens nativas.</div>
@@ -181,11 +196,15 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <div id="compare-status" class="muted" role="status" aria-live="polite">Execute a comparação quando desejar.</div>
 <div id="compare-results" class="results" aria-live="polite"></div>
 </section>
-<section class="card" aria-label="Pesquisa de combinações de indicadores">
+<section id="laboratorio" class="card" aria-label="Pesquisa de combinações de indicadores">
 <h2>6. Pesquisa de combinações</h2>
-<p>Compare o conjunto original ou as combinações swing com RSI do ativo, mantendo a força relativa ao BTC. O stop de pesquisa é independente do perfil salvo. Sem baixar velas nem alterar a estratégia.</p>
-<div class="grid"><label>Matriz de pesquisa<select id="matrix-preset"><option value="original">Original (25 estratégias)</option><option value="swing">Swing / RSI no gatilho (18 estratégias)</option><option value="rsi_filter">RSI somente filtro (20 estratégias)</option></select></label>
+<p>Compare as matrizes prontas ou monte suas próprias combinações na seção Indicadores. Use a amostra horária arquivada agora ou os 5 minutos complementares já salvos. Não é a pesquisa anual congelada. Nenhum GET de mercado, alteração de estratégia ou ordem.</p>
+<div class="grid"><label>Matriz de pesquisa<select id="matrix-preset"><option value="original">Original (25 estratégias)</option><option value="swing">Swing / RSI no gatilho (18 estratégias)</option><option value="rsi_filter">RSI somente filtro (20 estratégias)</option><option value="custom">Minhas combinações</option></select></label>
 <label>Stop de pesquisa (bps; 100 = 1%)<input id="matrix-stop" type="number" min="1" max="1000" step="1" placeholder="Usar perfil salvo"></label></div>
+<div id="lab-profiles" class="results" aria-label="Combinações personalizadas"></div>
+<p id="lab-count" class="muted">Nenhuma combinação personalizada. <a href="#entrada">Configure e adicione indicadores.</a></p>
+<label>Resolução das saídas<select id="matrix-resolution"><option value="1h">1 hora (arquivos disponíveis)</option><option value="5m">5 minutos (suplemento salvo)</option></select></label>
+<p class="muted">Ambas avaliam duas ordens possíveis dos extremos. Na resolução 1h há maior incerteza intrabar. As amostras podem diferir; não compare lucros como se fossem pareados.</p>
 <label class="check"><input type="checkbox" id="matrix-grid-enabled"> Comparar vários stops na mesma bateria</label>
 <label>Stops em bps (2 a 8 valores crescentes separados por espaço)<input id="matrix-grid" type="text" inputmode="text" value="50 75 100 125 150" disabled></label>
 <p class="muted">Compare, por exemplo, 50, 75, 100, 125 e 150 bps. A alavancagem do perfil permanece fixa. Um stop maior não garante sobrevivência à liquidação; o replay não a valida. A amostra atual permite no máximo 12h por trajetória, ainda não um swing de vários dias.</p>

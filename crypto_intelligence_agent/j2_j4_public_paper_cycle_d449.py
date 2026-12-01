@@ -300,19 +300,29 @@ class PublicPaperCycle:
             self._count("confirmed_close_observed")
             return "confirmed_close_buffered"
 
+    def _preparation_abstention(self, status: str, reason: str) -> str:
+        # Presence flags, not a counter per ticker. A busy market must not
+        # inflate the number of failed cohorts or persist provider error text.
+        self._counts.setdefault(reason, 1)
+        return status
+
     def _prepare(self, *, now_ms: int) -> str:
         if self._prepared_close_ms is not None:
             return "same_cohort"
         # All 1..50 *independently admitted* members must be from ONE close
         # epoch; no partial scope may bootstrap a fresh entry.
         if set(self._closes) != self._symbols:
-            return "closed_cohort_incomplete"
+            return self._preparation_abstention("closed_cohort_incomplete",
+                "cohort_waiting_for_closes_seen")
         opens = {event[0] for event in self._closes.values()}
         if len(opens) != 1:
-            return "closed_cohort_mixed_hours"
+            return self._preparation_abstention("closed_cohort_mixed_hours",
+                "cohort_mixed_hours_seen")
         close = next(iter(opens)) + HOUR_MS - 1
         if not 0 < now_ms - close <= self._config.entry.max_signal_age_ms:
-            return "closed_cohort_stale"
+            return self._preparation_abstention("closed_cohort_stale",
+                "cohort_stale_seen")
+        self._counts.setdefault("cohort_preparation_attempted", 1)
         studies = {}
         for symbol in sorted(self._symbols):
             try:
@@ -329,28 +339,38 @@ class PublicPaperCycle:
                         self._closed, scope=self._scope, symbol=symbol,
                         decision_at_ms=close + 1, as_of_ms=now_ms,
                     )
+            except (DataGapError, DataValidationError):
+                return self._preparation_abstention("closed_history_incomplete",
+                    "cohort_rest_ws_join_rejected_seen" if self._rest_warmup is not None
+                    else "cohort_ws_history_rejected_seen")
+            try:
                 observed = evaluate_observed_bybit_research(
                     series, config=self._config.research, decision_at_ms=close + 1,
                     close_safety_ms=1,
                     allow_causal_rest_ws_warmup=self._rest_warmup is not None,
                 )
             except (DataGapError, DataValidationError):
-                return "closed_history_incomplete"
+                return self._preparation_abstention("closed_history_incomplete",
+                    "cohort_indicator_evaluation_rejected_seen")
             if series.candles[-1].close_time_ms != close:
-                return "last_closed_bar_mismatch"
+                return self._preparation_abstention("last_closed_bar_mismatch",
+                    "cohort_last_bar_mismatch_seen")
             studies[symbol] = (series, observed)
         btc = studies["BTCUSDT"][0].candles
         with localcontext(_EXACT_CONTEXT):
             btc_return = (btc[-1].close / btc[-24].open - 1) * 100
             candidates: list[_Candidate] = []
+            technical = rejected_relative = 0
             for symbol, (series, study) in studies.items():
                 if symbol == "BTCUSDT" or not study.hypotheses:
                     continue
+                technical += 1
                 h = study.hypotheses[0]
                 bars = series.candles
                 relative = (bars[-1].close / bars[-24].open - 1) * 100 - btc_return
                 if ((h.side is SyntheticSide.LONG and relative <= 0)
                         or (h.side is SyntheticSide.SHORT and relative >= 0)):
+                    rejected_relative += 1
                     continue
                 candidates.append(_Candidate(
                     symbol, series, h.side, relative,
@@ -364,6 +384,10 @@ class PublicPaperCycle:
         self._ranked = tuple(candidates)
         self._prepared_close_ms = close
         self._count("cohort_researched")
+        # Only completed, fully validated cohorts contribute these counts.
+        for name, count in (("cohort_technical_hypotheses", technical),
+                            ("cohort_btc_relative_rejections", rejected_relative)):
+            self._counts[name] = self._counts.get(name, 0) + count
         return "cohort_ready"
 
     def on_public_quote(self, quote: BybitTickerQuote) -> str:

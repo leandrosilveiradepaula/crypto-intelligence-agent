@@ -128,14 +128,14 @@ def parse_matrix(raw: bytes) -> tuple[tuple[int, int, int], tuple, dict]:
     return ref,tuple(profiles),labels
 
 
-def summarize_matrix(report, labels, *, min_complete=20, min_coverage_bps=7000):
+def summarize_matrix(report, labels, *, min_complete=20, min_coverage_bps=7000, resolution="5m"):
     """Order for inspection only; low-sample rows stay visible; no winner is selected."""
     if (type(min_complete) is not int or not 1 <= min_complete <= 1176
             or type(min_coverage_bps) is not int or not 0 <= min_coverage_bps <= 10000):
         raise DataValidationError("D520 invalid descriptive screen thresholds")
     replay = report["exit_replay"]
-    if not replay or replay["interval"] != "5m":
-        raise DataValidationError("D520 requires the corroborated 5m replay")
+    if resolution not in ("1h", "5m") or not replay or replay["interval"] != resolution:
+        raise DataValidationError("D520 requires the explicitly selected replay resolution")
     by_strategy = replay["results"]
     common = by_strategy["reference_long"]["complete_path_count"]
     rows = []
@@ -223,7 +223,7 @@ def run_matrix(*, directory: Path, owner_policy, matrix_raw: bytes,
                as_of_ms: int, horizon_hours: int, research_stop_bps: int | None = None,
                research_stop_grid_bps: tuple[int, ...] | None = None,
                min_complete=20,
-               min_coverage_bps=7000) -> dict:
+               min_coverage_bps=7000, resolution="5m") -> dict:
     """Read existing archives once, evaluate every hypothesis in one pass. No GET or writes."""
     ref,profiles,labels = parse_matrix(matrix_raw)
     grid = parse_stop_grid(research_stop_grid_bps)
@@ -231,8 +231,11 @@ def run_matrix(*, directory: Path, owner_policy, matrix_raw: bytes,
         raise DataValidationError("D524 select a stop or a grid, not both")
     archives = read_comparison_archives(directory,now_ms=as_of_ms)
     warmup = read_latest_supplement(directory,now_ms=as_of_ms)
-    intrahour = read_latest_intrahour(directory,now_ms=as_of_ms)
-    if warmup is None or intrahour is None:
+    if type(resolution) is not str or resolution not in ("1h", "5m"):
+        raise DataValidationError("D565 invalid archived replay resolution")
+    intrahour = (read_latest_intrahour(directory,now_ms=as_of_ms)
+                 if resolution == "5m" else None)
+    if resolution == "5m" and (warmup is None or intrahour is None):
         raise DataValidationError("D520 saved D516 and D518 supplements required")
     # The saved strategy choice is NOT a research candidate by default. Preserve
     # all common feature filters and economic terms; matrix is independent.
@@ -256,7 +259,7 @@ def run_matrix(*, directory: Path, owner_policy, matrix_raw: bytes,
         replay_margin=margin,exit_policy=exit_policy,intrahour_supplement=intrahour,
         additional_profiles=profiles,additional_stop_bps=grid[1:])
     screen = summarize_matrix(report,labels,min_complete=min_complete,
-                              min_coverage_bps=min_coverage_bps)
+                              min_coverage_bps=min_coverage_bps, resolution=resolution)
     grid_results = []
     if grid:
         baseline = {r["name"]:(r["candidates"],r["complete"]) for r in screen["rows"]}
@@ -267,7 +270,8 @@ def run_matrix(*, directory: Path, owner_policy, matrix_raw: bytes,
                 alternate = report["exit_replay"]["alternative_stop_results"][str(distance)]
                 variant = summarize_matrix({**report, "exit_replay":{
                     **report["exit_replay"],"results":alternate}},labels,
-                    min_complete=min_complete,min_coverage_bps=min_coverage_bps)
+                    min_complete=min_complete,min_coverage_bps=min_coverage_bps,
+                    resolution=resolution)
             if (variant["common_covered_symbol_hours"] != screen["common_covered_symbol_hours"]
                     or {r["name"]:(r["candidates"],r["complete"]) for r in variant["rows"]} != baseline):
                 raise DataValidationError("D524 research stops must share identical signal counts and coverage")
@@ -276,7 +280,8 @@ def run_matrix(*, directory: Path, owner_policy, matrix_raw: bytes,
                 "rows":variant["rows"]})
     manifest = {
         "archive_digests":[[h.window_end_ms,h.digest_sha256] for h in archives],
-        "warmup_sha256":warmup.digest_sha256,"intrahour_sha256":intrahour.digest_sha256,
+        "warmup_sha256":warmup.digest_sha256 if warmup is not None else None,
+        "intrahour_sha256":intrahour.digest_sha256 if intrahour is not None else None,
         "matrix_sha256":sha256(matrix_raw).hexdigest(),
     }
     return {
@@ -286,7 +291,7 @@ def run_matrix(*, directory: Path, owner_policy, matrix_raw: bytes,
         "paired_decision_hours":report["paired_decision_hours"],
         "common_eligible_symbol_hours":report["common_eligible_symbol_hours"],
         "common_warmup_hours":report["required_warmup_hours"],
-        "horizon_hours":horizon_hours,"resolution":"5m","manifest":manifest,
+        "horizon_hours":horizon_hours,"resolution":resolution,"manifest":manifest,
         "relative_strength_definition":"asset_24h_open_to_close_return_minus_BTC_24h_return",
         "relative_strength_gate":"strict_directional_threshold_on_indicator_transition",
         "common_research_filters":asdict(cfg),

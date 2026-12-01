@@ -37,6 +37,9 @@ jobs:
       - name: Audit private annual results section with synthetic reports
         run: |
           PYTHONPATH=tests /tmp/crypto-paper-qa-venv/bin/python -m scripts.audit_j5_annual_results_browser --out-dir paper-annual-qa
+      - name: Audit configurable research and mixed exits on mobile
+        run: |
+          /tmp/crypto-paper-qa-venv/bin/python -m scripts.audit_j5_d565_lab_browser --out-dir paper-lab-qa
       - name: Verify every browser-local asset is included in preview
         run: |
           python3 -m unittest discover -s tests -p 'test_j5_mobile_preview_bundle_d419.py' -v
@@ -73,5 +76,6 @@ jobs:
             paper-recovery-qa
             paper-app-qa
             paper-annual-qa
+            paper-lab-qa
           if-no-files-found: warn
           retention-days: 7

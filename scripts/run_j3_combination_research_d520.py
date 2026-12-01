@@ -27,6 +27,7 @@ def main(argv=None):
     p.add_argument("--expected-policy-revision")
     p.add_argument("--low-priority",action="store_true")
     p.add_argument("--horizon-hours",type=int,choices=range(1,13),default=4)
+    p.add_argument("--resolution",choices=("1h","5m"),default="5m")
     stops=p.add_mutually_exclusive_group()
     stops.add_argument("--research-stop-bps",type=int,help="Research-only price stop; 100 bps = 1 percent")
     stops.add_argument("--research-stop-grid-bps",type=int,nargs="+",help="2..8 ascending research price stops in one pass")
@@ -40,10 +41,15 @@ def main(argv=None):
         now=time.time_ns()//1_000_000
         as_of=a.as_of_ms
         if a.latest_saved:
-            latest=read_latest_intrahour(a.historical_directory,now_ms=now)
-            if latest is None:
-                raise DataValidationError("D522 saved intrahour data unavailable")
-            as_of=latest.created_at_ms
+            if a.resolution == "5m":
+                latest=read_latest_intrahour(a.historical_directory,now_ms=now)
+                if latest is None:
+                    raise DataValidationError("D522 saved intrahour data unavailable")
+                as_of=latest.created_at_ms
+            else:
+                # Read only archives captured by this explicit cutoff.
+                # Do not require, read or trigger a 5m supplement.
+                as_of=now
         if not 0<as_of<=now:
             raise DataValidationError("D520 invalid frozen input cutoff")
         if a.matrix_stdin:
@@ -62,7 +68,7 @@ def main(argv=None):
         report=run_matrix(directory=a.historical_directory,owner_policy=policy,matrix_raw=raw,
             as_of_ms=as_of,horizon_hours=a.horizon_hours,research_stop_bps=a.research_stop_bps,
             research_stop_grid_bps=a.research_stop_grid_bps,
-            min_complete=a.min_complete,min_coverage_bps=a.min_coverage_bps)
+            min_complete=a.min_complete,min_coverage_bps=a.min_coverage_bps,resolution=a.resolution)
         if snapshot(a.policy_file)["revision"]!=revision:
             raise DataValidationError("D522 profile changed during research")
         report["profile_revision"]=revision

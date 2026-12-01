@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## J2/J3/J4/J5 — D565 em paralelo ao histórico (01/12/2026)
+
+D564 permanece coletando; D560 aguarda automaticamente a cobertura. Frente de produto #796: laboratório de combinações editáveis usando dados locais, diagnóstico da coorte, parciais por base configurável e atalhos do painel. Candidato D565 não altera estratégia ativa ou operação. Aceite: CI Linux/Windows, navegador local 320/390/1280, teste de conservação PRE1, 1h sem ler suplemento 5m, rejeição de matriz/diagnóstico inválido e ausência de gravação de perfil no laboratório. Implantação sob gates próprios; acesso móvel autenticado e trailing automático ainda não concluídos. Sem ordens reais ou custo.
+
 ## J4/J5 — D502 histórico de longa duração sem lista acumulada finita
 
 Arquivo de posições fechadas em sidecar privado imutável, somente quando 50 entradas ocupam o manifesto ativo. AUTO4 permanece fonte única de quantidades, eventos, PnL condicional e reentradas. Histórico de J5 em páginas de até 50, inclusive níveis de stop/alvos arquivados, com verificação de digest, owner e conservação. Não arquivar parcial, posição com reserva de saída não preenchida nem perder stop/target de posição ativa. **Sem publicação externa**, sem ordens reais e sem prometer proteção caso o processo pare.
