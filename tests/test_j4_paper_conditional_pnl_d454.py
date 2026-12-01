@@ -116,6 +116,16 @@ class DurableConditionalPaperPnLTests(unittest.TestCase):
                     home, enable_hypothetical_exit_fills=True,
                 )
                 position_id = router.monitored_position_ids[0]
+                before = conditional_paper_pnl_from_existing_fills(
+                    private_paper_directory=home, position_id=position_id,
+                ).sanitized_report()["cost_breakdown"]
+                self.assertEqual(Decimal(before["closed_quantity_pct"]), 0)
+                self.assertIsNone(before["roi_closed_margin_pct"])
+                self.assertEqual(Decimal(before["net_before_funding_quote"]), 0)
+                self.assertGreater(Decimal(before["remaining_entry_cost_quote"]), 0)
+                self.assertEqual(Decimal(before["accumulated_before_funding_quote"]),
+                                 -Decimal(before["remaining_entry_cost_quote"]))
+                self.assertFalse(before["unrealized_mark_pnl_available"])
                 after = Decimal("102.4") if side == "LONG" else Decimal("97.6")
                 target_quote = replace(
                     filled_quote, exchange_at_ms=filled_quote.exchange_at_ms + 1200,
@@ -166,6 +176,35 @@ class DurableConditionalPaperPnLTests(unittest.TestCase):
                     report.conditional_realized_before_funding_quote, gross,
                 )
                 sanitized = report.sanitized_report()
+                c = sanitized["cost_breakdown"]
+                d = Decimal
+                self.assertEqual(c["as_of_ms"], position.as_of_ms)
+                self.assertEqual(d(c["gross_realized_quote"]), gross)
+                self.assertEqual(d(c["total_fee_quote"]), report.allocated_entry_fee_quote + report.exit_fee_quote)
+                self.assertEqual(d(c["total_slippage_quote"]), report.allocated_entry_slippage_quote + report.exit_slippage_quote)
+                self.assertEqual(d(c["net_before_funding_quote"]), gross - d(c["total_cost_quote"]))
+                self.assertEqual(d(c["accumulated_before_funding_quote"]),
+                                 d(c["net_before_funding_quote"]) - d(c["remaining_entry_cost_quote"]))
+                self.assertEqual(d(c["closed_entry_notional_quote"]), expected_entry_bbo * d("0.75"))
+                self.assertEqual(d(c["exit_reference_notional_quote"]), expected_exit_bbo * d("0.75"))
+                self.assertEqual(d(c["remaining_entry_notional_quote"]) + d(c["closed_entry_notional_quote"]),
+                                 d(c["initial_entry_notional_quote"]))
+                self.assertEqual(d(c["allocated_margin_quote"]),
+                    d(c["requested_margin_quote"]) * d("0.75") / report.priced_entry_units)
+                self.assertEqual(d(c["roi_initial_margin_pct"]),
+                    (100 * report.conditional_realized_before_funding_quote /
+                     d(c["requested_margin_quote"])).quantize(d("0.000001")))
+                self.assertEqual(d(c["roi_closed_margin_pct"]),
+                    (100 * report.conditional_realized_before_funding_quote /
+                     d(c["allocated_margin_quote"])).quantize(d("0.000001")))
+                self.assertFalse(c["venue_fee_schedule_verified"])
+                self.assertFalse(c["funding_settlement_verified"])
+                self.assertFalse(c["orders_sent"])
+                from scripts.serve_paper_profile_lab_d487 import _project_positions
+                projected = _project_positions(directory=home, position_ids=(position_id,))
+                self.assertEqual(projected[0]["cost_breakdown"], c)
+                self.assertEqual(projected[0]["conditional_result_before_funding_quote"],
+                                 c["net_before_funding_quote"])
                 self.assertIs(sanitized["funding_settlement_unknown"], True)
                 self.assertIs(sanitized["true_realized_net_pnl_available"], False)
                 self.assertIs(sanitized["orders_sent"], False)

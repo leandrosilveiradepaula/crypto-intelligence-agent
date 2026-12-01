@@ -1,5 +1,13 @@
 # Especificação do produto
 
+## D585 — referências financeiras dos futuros lineares USDT
+
+Distinguir resultado das parcelas e acumulado posicional com abertura integral, margem solicitada e custo total de ordem. Comparar taxa taker estimada de abertura e reserva de fechamento não VIP sem tratá-la como custo realizado. Cenários explícitos de liquidação isolada por tier hipotético, nunca sugerir que stop garante proteção ou que MMR é conhecida. Nenhuma mudança de sizing vigente, risco, perfil, posição ou decisão histórica.
+
+## D584 — clareza de retorno e custos PAPER
+
+Mostrar valores realizados sobre a margem original e sobre a parcela encerrada, bruto, custos separados, valor nominal restante ao preço de entrada e custos ainda não atribuídos. Não confundir valores PAPER com PnL da conta ou mark atual. Comparador de taxas maker/taker e slippage por lado somente para pesquisa, sem aplicar tarifa de conta não verificada nem alterar o plano original. Ver docs/J5_PAPER_COST_TRANSPARENCY_D584.md.
+
 ## D572 — histórico de combinações e resultados
 
 Preservar cada bateria concluída e os parâmetros originais para consulta no painel após reinício. Exibir data de corte, resolução, horizonte, quantidade de cenários e matriz exata; separar resultado arquivado do job corrente. Nenhuma ativação automática de parâmetros, nova ordem ou repetição de backtest ao abrir arquivo. Armazenamento local privado e limite explícito sem descarte. Aceite em docs/J3_LAB_HISTORY_D572.md.
