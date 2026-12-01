@@ -201,8 +201,8 @@ def compare_archived_strategies(
                    for x in additional_stop_bps)
             or tuple(sorted(set(additional_stop_bps))) != additional_stop_bps
             or any(Decimal(x) <= stop_distance_bps for x in additional_stop_bps)
-            or (additional_stop_bps and (not refined or not additional_profiles))):
-        raise DataValidationError("D524 bounded ascending research stop grid requires 5m batch replay")
+            or (additional_stop_bps and (not replay_enabled or not additional_profiles))):
+        raise DataValidationError("D524 bounded ascending research stop grid requires batch replay")
     alternative_exits = {str(x): replace(exit_policy, stop_distance_bps=Decimal(x))
                          for x in additional_stop_bps}
     cross = replace(config, entry_mode="ema_cross", ema_cross_periods=ema_periods)
