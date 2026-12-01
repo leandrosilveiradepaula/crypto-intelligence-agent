@@ -137,6 +137,36 @@ class ResearchJobTests(unittest.TestCase):
         self.assertEqual(job.status()["error"],"research_unavailable")
         self.assertNotIn("report",job.status())
 
+    def test_d568_raw_utf8_label_and_invalid_utf8_request(self):
+        h=object.__new__(OwnerPaperProfileHandler)
+        h.path="/api/combination-research"
+        h.client_address=("127.0.0.1",4321)
+        h.headers={"Host":f"127.0.0.1:{PORT}",
+                   "Origin":f"http://127.0.0.1:{PORT}",
+                   "X-CIA-Paper-Profile":"1","Content-Type":"application/json"}
+        h._respond=Mock()
+        job=Mock()
+        job.start.return_value={"status":"running","orders_sent":False}
+        data={"horizon_hours":4,"matrix":{
+            "schema":"d520-indicator-research-matrix-v1",
+            "ema_reference_periods":[10,30,60],
+            "profiles":[{"name":"custom_1","label":"Retorno à banda — RSI",
+                         "ema":[],"sma":[20,50],"pivot":None,
+                         "relative_strength_bps":"0"}]}}
+        raw=json.dumps(data,ensure_ascii=False).encode("utf-8")
+        with patch.object(OwnerPaperProfileHandler,"research_job",job):
+            h.headers["Content-Length"]=str(len(raw))
+            h.rfile=BytesIO(raw)
+            h.do_POST()
+            self.assertEqual(h._respond.call_args.args[0],202)
+            job.start.assert_called_once_with(data)
+            raw=b'{"horizon_hours":4,"matrix":"\\xff"}'.replace(b"\\xff",bytes([255]))
+            h.headers["Content-Length"]=str(len(raw))
+            h.rfile=BytesIO(raw)
+            h.do_POST()
+            self.assertEqual(h._respond.call_args.args[0],400)
+            self.assertEqual(job.start.call_count,1)
+
     def test_loopback_same_origin_gate_and_read_only_status(self):
         h=object.__new__(OwnerPaperProfileHandler)
         h.path="/api/combination-research"

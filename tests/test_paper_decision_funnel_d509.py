@@ -85,6 +85,19 @@ class PaperDecisionFunnelD509Tests(unittest.TestCase):
         self.assertEqual(report["paper_event_counts"]["cohort_rest_ws_join_rejected_seen"], 1)
         self.assertIsNone(report["paper_event_counts"]["cohort_technical_hypotheses"])
 
+    def test_d568_priced_risk_and_downstream_abstentions_are_preserved(self):
+        self.payload["paper_event_counts"].update({
+            "paper_contract_ready": 5,
+            "paper_risk_unavailable": 5,
+            "paper_risk_conditional_loss_unavailable": 5,
+        })
+        self.write(self.payload)
+        report = read_paper_decision_funnel(directory=self.home, now_ms=NOW)
+        self.assertEqual(report["status"], "candidates_without_paper_fill")
+        self.assertEqual(report["paper_event_counts"]["paper_contract_ready"], 5)
+        self.assertEqual(report["paper_event_counts"]["paper_risk_conditional_loss_unavailable"], 5)
+        self.assertIsNone(report["paper_event_counts"]["paper_entry_screen_attempted"])
+
     def test_stale_or_unavailable_does_not_claim_healthy_public_stream(self):
         with self.assertRaises(PaperDecisionUnavailable):
             read_paper_decision_funnel(directory=self.home, now_ms=NOW)

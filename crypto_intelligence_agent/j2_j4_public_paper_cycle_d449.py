@@ -478,10 +478,16 @@ class PublicPaperCycle:
                 self._count("public_contract_refresh_pending")
                 return "public_contract_refresh_pending"
             except DataValidationError:
+                self._count("paper_contract_unavailable")
                 return "public_contract_or_paper_risk_unavailable"
+            self._count("paper_contract_ready")
             try:
                 risk = self._risk(quote)
-            except (DataGapError, DataValidationError):
+            except (DataGapError, DataValidationError) as exc:
+                from .j4_durable_paper_risk_d452 import PaperRiskUnavailable
+                self._count("paper_risk_unavailable")
+                if isinstance(exc, PaperRiskUnavailable):
+                    self._count(exc.reason)
                 return "public_contract_or_paper_risk_unavailable"
             if (type(contract) is not PaperLinearContractFixture
                     or type(risk) is not PaperRiskObservation
@@ -489,8 +495,12 @@ class PublicPaperCycle:
                     or risk.symbol != quote.symbol
                     or contract.venue is not PaperVenue.BYBIT_V5):
                 raise DataValidationError("D449 forged public contract or PAPER risk")
+            self._count("paper_risk_observation_ready")
+            if risk.realized_loss_today_quote >= self._config.limits.max_realized_loss_today_quote:
+                self._count("paper_risk_daily_loss_limit_seen")
             size = _effective_size(quote.mark_price, contract, self._config)
             if size is None:
+                self._count("configured_margin_does_not_fit_contract_lot")
                 return "configured_margin_does_not_fit_contract_lot"
             qty, effective_margin = size
             receipt = PaperMarginPreflightRequest(
@@ -500,6 +510,7 @@ class PublicPaperCycle:
             expected_intent = _stable_intent(
                 quote.symbol, candidate.series.candles[-1].close_time_ms,
             )
+            self._count("paper_entry_screen_attempted")
             try:
                 result = reserve_observed_paper_entry(
                     candidate.series, config=self._config.research,
@@ -514,9 +525,18 @@ class PublicPaperCycle:
             except DataValidationError:
                 # A crash between AUTO2 and sidecar might leave a PENDING.
                 # Never re-arm an unknown policy; report as unresolved.
+                self._count("paper_entry_replay_or_validation_blocked")
                 return "paper_entry_replay_or_validation_blocked"
             if result.status != "paper_open_intent_reserved_only":
                 self._count(result.status)
+                for prefix, category in (
+                    ("paper_margin_denied_", "paper_entry_margin_denied"),
+                    ("paper_health_denied_", "paper_entry_health_denied"),
+                    ("paper_risk_denied_", "paper_entry_risk_denied"),
+                ):
+                    if result.status.startswith(prefix):
+                        self._count(category)
+                        break
                 return result.status
             if result.intent_id != expected_intent:
                 raise DataValidationError("D449 noncanonical observed entry identity")

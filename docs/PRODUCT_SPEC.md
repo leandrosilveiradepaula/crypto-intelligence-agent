@@ -1,5 +1,9 @@
 # Especificação do produto
 
+## D568 — continuidade da simulação após fills precificados
+
+Orçamento de perda diária PAPER condicional calculado pelo replay do diário existente e custos congelados na abertura, sem funding verificado e sem autoridade financeira real. Registros ausentes ou inconsistentes não são zero. Limites e proteções permanecem; UI explicita estágio de contrato, risco e avaliação. Pesquisa aceita nomes em português UTF-8. Código candidato e aceite em docs/J4_PAPER_DAILY_LOSS_D568.md.
+
 ## D565 — laboratório e gestão de saídas configuráveis (01/12/2026)
 
 Formulário de indicadores e bateria exploratória de até 24 combinações + dois controles. Pesquisa sem salvar perfil, sem GET de mercado; 1h usa arquivos disponíveis, 5m exige suplemento compatível. Exibir cobertura, cenários de ordenação intrabar, custos assumidos, contagens e abstenções; não selecionar vencedor automaticamente. Parcial configurável sobre posição inicial ou restante, mínimo residual conservado; prévia anterior a lote e custos. Explicitar coorte não avaliada em vez de confundir com zero hipóteses. Acesso privado loopback; acesso externo e trailing automático ainda não entregues. #796, docs/J2_J4_J5_CONFIGURABLE_LAB_D565.md.

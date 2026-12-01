@@ -13,13 +13,16 @@ from pathlib import Path
 
 from .j4_automatic_entry_materializer_d448 import _read_plan, _read_policy
 from .j4_private_paper_ws_operator_d425 import _private_directory, _JOURNAL
-from .market_data import DataValidationError
+from .market_data import DataGapError, DataValidationError
 from .paper_margin_receipt import META_PREFIX, PaperMarginIntentReceipt
 from .paper_order_store import (
     SQLitePaperOrderJournal, _TABLES as _ORDER_TABLES, _VERSION as _ORDER_VERSION,
 )
 from .paper_position_inspection import _read_database, inspect_paper_position
-from .synthetic_cost_scenarios import SyntheticCostScenario, evaluate_synthetic_costs
+from .synthetic_cost_scenarios import (
+    BPS_DENOMINATOR, SyntheticCostScenario, evaluate_synthetic_costs,
+)
+from .synthetic_partial_exits import SyntheticExitPlan
 from .synthetic_intrabar_barriers import ResearchDirection
 from .synthetic_manual_exit_replay import _EXACT_CONTEXT
 from .synthetic_order_lifecycle import PaperOrderEventKind, PaperVenue
@@ -171,3 +174,74 @@ def conditional_paper_pnl_from_existing_fills(
         leverage_at_open=view.leverage_at_intent,
         priced_fill_events=1 + len(exits),
     )
+
+
+
+def _conditional_daily_cashflow_from_checked_record(
+    *, home: Path, record, view, now_ms: int,
+) -> Decimal:
+    """D568: exact simulated UTC-day cash flow from checked AUTO2/AUTO4.
+
+    Caller has replayed the complete position and cross-checked its opening
+    in the existing read-only transactions. Debit the entire entry's assumed
+    fee/slippage on its fill day; on each exit fill day recognize reference
+    price PnL less that exit's assumed costs. No allocation of the same entry
+    costs a second time. Funding is NOT measured or assumed settled here.
+    This is a PAPER-only risk-budget input, not D454 allocated trade PnL.
+    """
+    if (type(now_ms) is not int or not 0 < view.opened_at_ms <= view.as_of_ms <= now_ms
+            or view.venue is not PaperVenue.BYBIT_V5
+            or view.margin_quote_currency != "USDT"
+            or record.opening_margin_intent is None
+            or record.opening_margin_intent != view.opening_margin_intent):
+        raise DataValidationError("D568 checked priced Bybit PAPER position required")
+    planned = _read_plan(home, record.opening_intent, record.opening_margin_intent)
+    policy = _read_policy(planned["policy"])
+    if (planned["position_id"] != view.position_id
+            or planned["plan_version"] != view.plan_version
+            or planned["symbol"] != view.symbol
+            or planned["side"] != view.side.value
+            or record.opening_intent.requested_units != view.initial_confirmed_units
+            or record.plan != SyntheticExitPlan(
+                view.initial_confirmed_units, policy.tranches, policy.runner_floor_percent)
+            or view.synthetic_lot_step_units != policy.synthetic_lot_step_units):
+        raise DataValidationError("D568 original PAPER plan mismatch")
+    entrance = tuple(e for e in record.opening_events if e.kind is PaperOrderEventKind.FILL)
+    exits = tuple(e for order in view.exit_orders for e in order.events
+                  if e.kind is PaperOrderEventKind.FILL)
+    if (len(entrance) != 1 or entrance[0].event_at_ms != view.opened_at_ms
+            or entrance[0].filled_units != view.initial_confirmed_units
+            or any(not entrance[0].event_at_ms < e.event_at_ms <= view.as_of_ms
+                   for e in exits)):
+        raise DataValidationError("D568 invalid priced fill chronology")
+    entry = entrance[0]
+    if (entry.hypothetical_reference_price_quote is None
+            or any(e.hypothetical_reference_price_quote is None for e in exits)):
+        raise DataGapError("D568 unpriced PAPER fill cannot authorize loss budget")
+    day_start = now_ms // 86_400_000 * 86_400_000
+    price = entry.hypothetical_reference_price_quote
+    direction = ResearchDirection.LONG if view.side is SyntheticSide.LONG else ResearchDirection.SHORT
+    sign = Decimal(1) if view.side is SyntheticSide.LONG else Decimal(-1)
+    with localcontext(_EXACT_CONTEXT):
+        if sum((e.filled_units for e in exits), Decimal(0)) != view.filled_exit_units:
+            raise DataValidationError("D568 inconsistent exit quantity")
+        cashflow = Decimal(0)
+        if entry.event_at_ms >= day_start:
+            cashflow -= (price * entry.filled_units *
+                         (policy.entry_fee_bps + policy.entry_adverse_slippage_bps)
+                         / BPS_DENOMINATOR)
+        for event in exits:
+            reference = event.hypothetical_reference_price_quote
+            costs = evaluate_synthetic_costs(SyntheticCostScenario(
+                direction=direction, entry_at_ms=entry.event_at_ms,
+                exit_at_ms=event.event_at_ms,
+                entry_hypothetical_notional_quote_units=price * event.filled_units,
+                exit_hypothetical_notional_quote_units=reference * event.filled_units,
+                entry_fee_bps=policy.entry_fee_bps, exit_fee_bps=policy.exit_fee_bps,
+                entry_adverse_slippage_bps=policy.entry_adverse_slippage_bps,
+                exit_adverse_slippage_bps=policy.exit_adverse_slippage_bps,
+            ))
+            if event.event_at_ms >= day_start:
+                cashflow += (sign * (reference - price) * event.filled_units
+                             - costs.exit_fee_units - costs.exit_slippage_cost_units)
+        return cashflow

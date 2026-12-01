@@ -1,5 +1,9 @@
 # Estado operacional — J1 D360 aceita para pesquisa; J2/J3 prospectiva em preparação (15/11/2026 UTC)
 
+## D568 — continuidade após posição precificada (01/12/2026 UTC)
+
+D567 integrado c58d45fb6a8301369473759bf367847d08759054, árvore c9a8324abdd0643843828355ba02cf350ef8dab9; instalação PASS job 990fe0bbc7ab4c0d8d26a5e2d5804c21, painel ativo D566, motor configurado para próxima lease (PID corrente preservado). Readback pré-rollover: 50 ativos, 5 candidatos, 5 metadados atualizados, 0 aberturas, 1 posição encerrada precificada. Coleta 3840720/5245798 trade às 15:46:24 UTC, mark 0/5587323. Pesquisa real D565 24 cenários 1h/6h/75-100-150bps job 5227b48f94c54b47be2616e880e2b257 completa, 536 slots, sem GET/perfil/OOS. D568 candidato: orçamento diário condicional dos fills e custos D454/D448, motivos de risco e POST UTF-8; manter caps, funding desconhecido, nenhuma ordem. CI/revisão e release ainda pendentes; verificar rollover, não assumir novo motor ativo. Ver [D568](J4_PAPER_DAILY_LOSS_D568.md) e #796.
+
 ## D567 — instalação PAPER sem reinício forçado (01/12/2026 UTC)
 
 D566 integrado c055105fe841b6dfa820d79f5bfaea6607e8ada3 tree f211839dfffd443cec4ea8fdd28301f2ea16f313, revisão 6133655656, CI 46666074042/46666074161 SUCCESS. #796 comentário 7314912980. Coleta D564 3745040/5245798 trade às 14:46:10 UTC, mark 0/5587323. Motor D555 e painel D560 ainda instalados; zero abertas, uma fechada, duas intenções terminais e research idle. VPS health/leituras OK, job benigno c0c3a0e6206b453498f608dbbeb8dcea exit0; D505 owner bloqueado job_unavailable, não contornar. D567 candidato: instalador pinado D566, painel primeiro, motor troca no rollover natural, sem parar motor ou alterar perfil/ledger/aquisição/anual. CI/revisão e instalação administrativa pendentes. Ver docs/J2_J4_J5_PAPER_RELEASE_D567.md.

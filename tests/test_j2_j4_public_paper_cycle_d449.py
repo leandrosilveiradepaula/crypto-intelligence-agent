@@ -316,6 +316,21 @@ class Provisional50PaperCycleTests(unittest.TestCase):
         self.assertEqual(self.cycle.sanitized_report()["pending_paper_open_count"],1)
         self.assertFalse(self.cycle.sanitized_report()["orders_sent"])
 
+    def test_d568_risk_abstention_is_counted_after_contract_ready(self):
+        from crypto_intelligence_agent.j4_durable_paper_risk_d452 import PaperRiskUnavailable
+        self.all_closes()
+        def unavailable(_):
+            raise PaperRiskUnavailable("paper_risk_conditional_loss_unavailable")
+        self.cycle._risk = unavailable
+        self.assertEqual(self.cycle.on_public_quote(ticker()),
+                         "public_contract_or_paper_risk_unavailable")
+        counts = self.cycle.sanitized_report()["event_counts"]
+        self.assertEqual(counts["paper_contract_ready"], 1)
+        self.assertEqual(counts["paper_risk_unavailable"], 1)
+        self.assertEqual(counts["paper_risk_conditional_loss_unavailable"], 1)
+        self.assertEqual(counts.get("paper_entry_screen_attempted", 0), 0)
+        self.assertEqual(self.cycle.sanitized_report()["pending_paper_open_count"], 0)
+
     def test_silence_in_other_contract_prevents_entries_not_held_exits(self):
         self.all_closes(omit="BTCUSDT")
         self.assertEqual(
