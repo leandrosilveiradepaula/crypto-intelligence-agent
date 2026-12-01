@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from .j2_j4_paper_shutdown_d575 import check_paper_stop, paper_stop_requested
 from .j2_j4_paper_failure_d579 import PaperPrimaryProgress
+from .j2_kline_receive_buffer_d582 import BufferedKlineSession, KlineFrameAllowance
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -119,6 +120,7 @@ def run_finite_n50_paper_streams(
             and (type(public_contract_source) is not AsyncPublicPaperContractTerms
                  or cycle._contract is not public_contract_source)):
         raise DataValidationError("D463 recent contract source not bound to exact PAPER cycle")
+    receive_buffers = []
     injections = kline_session_factory is not None
     if injections:
         if (not callable(kline_session_factory)
@@ -138,7 +140,13 @@ def run_finite_n50_paper_streams(
         from .bybit_public_ws_once import ENDPOINT, _real_session_factory
         if ENDPOINT != "wss://stream.bybit.com/v5/public/linear":
             raise DataValidationError("D450 Bybit endpoint contract changed")
-        kline_session_factory = _real_session_factory
+        allowance = KlineFrameAllowance(budget.kline.max_frames)
+
+        def kline_session_factory():
+            session = BufferedKlineSession(_real_session_factory(), allowance)
+            receive_buffers.append(session)
+            return session
+
         ticker_session_factory = _real_session_factory
         kline_clock_args = {}
         ticker_clock_args = {}
@@ -330,6 +338,7 @@ def run_finite_n50_paper_streams(
         "kline_lease_status": kline_result.status,
         "ticker_lease_status": ticker_result.status,
         "kline_failure_category": kline_result.failure_category,
+        "kline_receive_buffer": [session.sanitized_report() for session in receive_buffers],
         "ticker_failure_category": ticker_result.failure_category,
         # D469: expose count-only transport context to the owner diagnostic.
         # A failed ticker after 50 confirmed kline closes must never be

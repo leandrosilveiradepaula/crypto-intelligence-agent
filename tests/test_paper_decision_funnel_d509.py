@@ -124,6 +124,28 @@ class PaperDecisionFunnelD509Tests(unittest.TestCase):
         with self.assertRaises(PaperDecisionUnavailable):
             read_paper_decision_funnel(directory=self.home, now_ms=NOW)
 
+    def test_d582_count_only_receive_summary_and_legacy(self):
+        self.write(self.payload)
+        self.assertIsNone(read_paper_decision_funnel(directory=self.home,now_ms=NOW)["kline_receive_buffer_summary"])
+        value={"sessions":1,"received_frames":51,"peak_queued_frames":50,
+               "max_queue_wait_ms":4000,"all_readers_stopped":True}
+        self.payload["kline_receive_buffer_summary"]=value
+        self.write(self.payload)
+        self.assertEqual(read_paper_decision_funnel(directory=self.home,now_ms=NOW)["kline_receive_buffer_summary"],value)
+        for key,bad in (("peak_queued_frames",257),("received_frames",True),
+                        ("sessions",5),("all_readers_stopped",1),("secret","untrusted")):
+            original=deepcopy(value)
+            value[key]=bad
+            self.write(self.payload)
+            with self.assertRaises(PaperDecisionUnavailable):
+                read_paper_decision_funnel(directory=self.home,now_ms=NOW)
+            value.clear()
+            value.update(original)
+        self.payload.update(primary_result="raised_exception",primary_status="not_reported")
+        self.write(self.payload)
+        with self.assertRaises(PaperDecisionUnavailable):
+            read_paper_decision_funnel(directory=self.home,now_ms=NOW)
+
     def test_rejects_unsafe_schema_file_and_untrusted_counter(self):
         self.write(self.payload)
         self.file.chmod(0o644)

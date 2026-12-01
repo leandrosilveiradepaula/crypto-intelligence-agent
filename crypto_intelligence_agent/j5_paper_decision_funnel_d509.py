@@ -15,6 +15,7 @@ import stat
 from .j4_private_paper_ws_operator_d425 import _private_directory, _owner_file
 from .market_data import DataValidationError
 from .j2_j4_paper_failure_d579 import STAGES, CATEGORIES
+from .j2_kline_receive_buffer_d582 import valid_receive_summary
 
 _FILE = "paper-last-public-lease-d459.json"
 _SCHEMA = "d459-operator-public-lease-diagnostic-v1"
@@ -172,6 +173,10 @@ def read_paper_decision_funnel(*, directory: Path, now_ms: int) -> dict:
                 or (value["primary_result"] == "returned"
                     and (stage != "not_reported" or category != "not_reported"))):
             raise DataValidationError("D579 unsafe failure category")
+        buffer = value.get("kline_receive_buffer_summary")
+        if buffer is not None and (not valid_receive_summary(buffer)
+                                   or value["primary_result"] != "returned"):
+            raise DataValidationError("D582 invalid receive summary")
         timestamp = value["observed_at_ms"]
         age = now_ms - timestamp
         if (not 1_600_000_000_000 <= timestamp <= _MAX_CLOCK_MS
@@ -228,6 +233,7 @@ def read_paper_decision_funnel(*, directory: Path, now_ms: int) -> dict:
             "primary_result": value["primary_result"],
             "primary_failure_stage": stage,
             "primary_failure_category": category,
+            "kline_receive_buffer_summary": buffer,
             "research_cohort_complete": ready,
             "counters": dict(sorted(counts.items())),
             "paper_event_counts": events,
