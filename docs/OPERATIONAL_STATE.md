@@ -1,5 +1,9 @@
 # Estado operacional — J1 D360 aceita para pesquisa; J2/J3 prospectiva em preparação (15/11/2026 UTC)
 
+## D585 — ampliação financeira da entrega D584 (01/12/2026 UTC)
+
+D584 CI inicial Linux/Windows/browser SUCCESS (46768770496/46768770747); revisão PO identificou custo total de ordem, acumulado e liquidação isolada. Consolidar no mesmo #814, validar novo head; referências oficiais e exemplos testáveis, sem publicar. STRK encerrou +0.01969996680 pré-funding; 8 ativas/6 fechadas/0 PENDING às 23:28 UTC, D580 efetiva, D583 ainda bloqueada flat/receipt. Trade4513000/5245798, mark0/5587323. Sem GET adicional no cooldown, risco tier STRK consulta web indisponível, tarifa conta/funding settlement/medição slippage ainda não confirmados. #796/#809; docs/J5_PAPER_COST_TRANSPARENCY_D584.md.
+
 ## D584 — transparência de custos após D582 integrada (01/12/2026 UTC)
 
 D582/D583 integradas main 14acf06f58b2ba26885d3c0574806ccc7da317ed, staging PASS, ainda não publicadas: D580 efetiva, 9 posições ativas (STRK parcial +0.20176304985 pré-funding), 5 encerradas, 0 PENDING. Job 4cf4ca6dc6194e5bbb8e0837ce369ee8 exit0 seis registros de PnL reconciliados; nenhuma alteração financeira necessária. Taxa simulada 6bps por lado vs exemplo padrão VIP0 taker5.5/maker2; slippage3bps separado, tarifa da conta desconhecida. D584 candidato adiciona custos/ROI e comparação editável somente leitura, mantém D583 pin e D560 contrato. Trade 4464800/5245798, mark 0/5587323 na última leitura; manter timers. CI/revisão/readback D584 pendentes; #796/#809. Sem ordens reais/custo.

@@ -123,6 +123,8 @@ class DurableConditionalPaperPnLTests(unittest.TestCase):
                 self.assertIsNone(before["roi_closed_margin_pct"])
                 self.assertEqual(Decimal(before["net_before_funding_quote"]), 0)
                 self.assertGreater(Decimal(before["remaining_entry_cost_quote"]), 0)
+                self.assertEqual(Decimal(before["accumulated_before_funding_quote"]),
+                                 -Decimal(before["remaining_entry_cost_quote"]))
                 self.assertFalse(before["unrealized_mark_pnl_available"])
                 after = Decimal("102.4") if side == "LONG" else Decimal("97.6")
                 target_quote = replace(
@@ -181,6 +183,8 @@ class DurableConditionalPaperPnLTests(unittest.TestCase):
                 self.assertEqual(d(c["total_fee_quote"]), report.allocated_entry_fee_quote + report.exit_fee_quote)
                 self.assertEqual(d(c["total_slippage_quote"]), report.allocated_entry_slippage_quote + report.exit_slippage_quote)
                 self.assertEqual(d(c["net_before_funding_quote"]), gross - d(c["total_cost_quote"]))
+                self.assertEqual(d(c["accumulated_before_funding_quote"]),
+                                 d(c["net_before_funding_quote"]) - d(c["remaining_entry_cost_quote"]))
                 self.assertEqual(d(c["closed_entry_notional_quote"]), expected_entry_bbo * d("0.75"))
                 self.assertEqual(d(c["exit_reference_notional_quote"]), expected_exit_bbo * d("0.75"))
                 self.assertEqual(d(c["remaining_entry_notional_quote"]) + d(c["closed_entry_notional_quote"]),

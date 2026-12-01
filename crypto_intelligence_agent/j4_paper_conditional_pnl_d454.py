@@ -85,8 +85,12 @@ class FrozenPaperCostBasis:
                 "total_cost_quote": v(fees + slip),
                 "net_before_funding_quote": v(net),
                 "remaining_entry_cost_quote": v(pnl.outstanding_entry_cost_quote),
+                # Closed PnL prorates entry costs; accumulated position cashflow
+                # recognizes the whole hypothetical opening cost immediately.
+                "accumulated_before_funding_quote": v(net - pnl.outstanding_entry_cost_quote),
                 "roi_initial_margin_pct": pct(net, self.requested_margin_quote),
                 "roi_closed_margin_pct": pct(net, self.allocated_margin_quote),
+                "roi_accumulated_margin_pct": pct(net - pnl.outstanding_entry_cost_quote, self.requested_margin_quote),
                 "closed_quantity_pct": pct(pnl.realized_exit_units, pnl.priced_entry_units),
                 "leverage_at_intent": pnl.leverage_at_open,
                 "venue_fee_schedule_verified": False,

@@ -463,7 +463,7 @@ function checkedCostBreakdown(p) {
     }
     if(costNumber(c.requested_margin_quote)<=0 || costNumber(c.entry_reference_price_quote)<=0 ||
        costNumber(c.closed_quantity_pct)>100 || costNumber(c.allocated_margin_quote)>costNumber(c.requested_margin_quote)) return null;
-    for (const k of ["gross_realized_quote","net_before_funding_quote","roi_initial_margin_pct"]) costNumber(c[k]);
+    for (const k of ["gross_realized_quote","net_before_funding_quote","roi_initial_margin_pct","accumulated_before_funding_quote","roi_accumulated_margin_pct"]) costNumber(c[k]);
     if(c.roi_closed_margin_pct!==null)costNumber(c.roi_closed_margin_pct);
     return c;
   }catch(_){return null;}
@@ -484,8 +484,10 @@ function costBreakdownCard(p){
   money("Lucro / prejuízo bruto realizado","gross_realized_quote");
   money("Taxas atribuídas às saídas","total_fee_quote");
   money("Slippage adicional atribuído","total_slippage_quote");
-  money("Realizado após custos, pré-funding","net_before_funding_quote");
-  decisionMetric(metrics,"Retorno realizado / margem inicial",costFmt(costNumber(c.roi_initial_margin_pct),2)+"%");
+  money("Parcela encerrada após custos, pré-funding","net_before_funding_quote");
+  money("Acumulado da posição, pré-funding","accumulated_before_funding_quote");
+  decisionMetric(metrics,"Retorno das saídas / margem inicial",costFmt(costNumber(c.roi_initial_margin_pct),2)+"%");
+  decisionMetric(metrics,"Acumulado / margem inicial",costFmt(costNumber(c.roi_accumulated_margin_pct),2)+"%");
   decisionMetric(metrics,"Retorno / margem da parcela encerrada",c.roi_closed_margin_pct===null?"Nenhuma saída preenchida":costFmt(costNumber(c.roi_closed_margin_pct),2)+"%");
   money("Nominal restante ao preço de entrada","remaining_entry_notional_quote");
   money("Custo de entrada ainda não alocado","remaining_entry_cost_quote");
@@ -495,10 +497,10 @@ function costBreakdownCard(p){
     " bps; slippage adicional: entrada "+c.entry_slippage_bps+" bps / saída "+c.exit_slippage_bps+
     " bps. 1 bp = 0,01%. Preços de referência do livro, não fills da Bybit. Funding e tarifa efetiva da conta não verificados. O nominal restante não é cotação atual; PnL da parte aberta indisponível.";
   root.append(title,metrics,note);
-  if(costNumber(c.closed_quantity_pct)>0){
+  {
     const btn=document.createElement("button");
     btn.type="button";btn.className="secondary cost-compare";
-    btn.textContent="Comparar custos desta saída";
+    btn.textContent="Comparar custos e risco isolado";
     btn.addEventListener("click",()=>openCostScenario(p,c));
     root.append(btn);
   }
@@ -506,7 +508,7 @@ function costBreakdownCard(p){
 }
 function openCostScenario(p,c){
   // Snapshot intentionally survives polling; timestamp visible, never called live.
-  costScenario={symbol:p.symbol,side:p.side,asOf:p.as_of_ms,c:{...c}};
+  costScenario={symbol:p.symbol,side:p.side,asOf:p.as_of_ms,stop:p.stop_mark_price,c:{...c}};
   $("cost-entry-slip").value=c.entry_slippage_bps;
   $("cost-exit-slip").value=c.exit_slippage_bps;
   $("cost-entry-kind").value="taker";$("cost-exit-kind").value="taker";
@@ -518,22 +520,49 @@ function openCostScenario(p,c){
   $("cost-maker").focus({preventScroll:true});
 }
 function refreshCostScenario(){
-  const output=$("cost-scenario-result");
-  if(!costScenario){output.textContent="Selecione uma saída preenchida.";return;}
+  const output=$("cost-scenario-result"),risk=$("cost-risk-result");
+  risk.textContent="";
+  if(!costScenario){output.textContent="Selecione uma posição precificada.";return;}
   try{
     const c=costScenario.c;
     const maker=Number(numeric("cost-maker",1000)),taker=Number(numeric("cost-taker",1000));
     const feeFor=(id)=>{const kind=$(id).value;if(kind==="maker")return maker;if(kind==="taker")return taker;throw new Error("Tipo de taxa inválido.");};
     const entrySlip=Number(numeric("cost-entry-slip",1000)),exitSlip=Number(numeric("cost-exit-slip",1000));
     const a=costNumber(c.closed_entry_notional_quote),b=costNumber(c.exit_reference_notional_quote);
-    if(a<=0||b<=0)throw new Error("Sem saída precificada.");
+    const initial=costNumber(c.initial_entry_notional_quote),price=costNumber(c.entry_reference_price_quote);
+    const lev=c.leverage_at_intent,sign=costScenario.side==="LONG"?1:costScenario.side==="SHORT"?-1:0;
+    if(initial<=0||a<0||b<0||a>initial||!sign||!Number.isInteger(lev)||lev<1||lev>200)
+      throw new Error("Base da posição inválida.");
+    const reserveRate=Number(numeric("cost-reserve-taker",1000))/10000;
+    const mm=Number(numeric("cost-maintenance",1000))/10000;
+    const feeRate=taker/10000;
+    const margin=initial/lev;
+    // Order reservation uses taker estimates, not the selected hypothetical fill kind.
+    const openReserve=initial*feeRate,closeReserve=initial*(1-sign/lev)*reserveRate;
+    const budget=costNumber(c.requested_margin_quote);
+    const maxNominal=budget/(1/lev+feeRate+(1-sign/lev)*reserveRate);
+    const threshold=price*(1-sign/lev)/(1-sign*mm);
+    const stop=costNumber(costScenario.stop);
+    const distance=sign*(price-threshold)/price*100;
+    const relation=distance<=0?"Sem folga adversa nesse cenário":sign*(price-stop)<=0?
+      "Stop não adverso em relação à entrada":sign*(stop-threshold)<=0?
+      "Liquidação hipotética pode anteceder ou coincidir com o stop":
+      "Stop antes da liquidação hipotética; preenchimento não garantido";
+    risk.textContent="Custo total de ordem de referência: "+costFmt(margin+openReserve+closeReserve)+
+      " USDT (margem "+costFmt(margin)+" + taxa abertura "+costFmt(openReserve)+
+      " + reserva fechamento "+costFmt(closeReserve)+"). Se a margem solicitada fosse o teto TOTAL, nominal teórico "+
+      costFmt(maxNominal)+" USDT antes de lotes e limites. Liquidação isolada de referência: "+
+      costFmt(threshold,8)+" USDT · distância adversa "+costFmt(distance,4)+"% · "+relation+
+      ". Hipóteses: tier fixo, sem margem extra, dedução ou funding; não é preço de liquidação da conta. Reserva não é taxa já paga.";
     const fees=(a*feeFor("cost-entry-kind")+b*feeFor("cost-exit-kind"))/10000;
     const slip=(a*entrySlip+b*exitSlip)/10000;
     const net=costNumber(c.gross_realized_quote)-fees-slip;
     const delta=net-costNumber(c.net_before_funding_quote);
-    output.textContent="Cenário aproximado: taxas "+costFmt(fees)+" USDT · slippage "+costFmt(slip)+
-      " USDT · realizado pré-funding "+costFmt(net)+" USDT · diferença vs diário "+costFmt(delta)+" USDT.";
-  }catch(e){output.textContent="Cenário inválido: "+e.message;}
+    const accum=net-(initial-a)*(feeFor("cost-entry-kind")+entrySlip)/10000;
+    output.textContent="Cenário aproximado: taxas da parcela "+costFmt(fees)+" USDT · slippage "+costFmt(slip)+
+      " USDT · parcela encerrada pré-funding "+costFmt(net)+" USDT · acumulado da posição pré-funding "+
+      costFmt(accum)+" USDT · diferença da parcela vs diário "+costFmt(delta)+" USDT.";
+  }catch(e){output.textContent="Cenário inválido: "+e.message;risk.textContent="";}
 }
 function showPositions(id,positions,emptyText) {
   const root=$(id);
@@ -1231,11 +1260,11 @@ document.addEventListener("DOMContentLoaded",()=>{
   loadLabHistory();
   $("history-next").addEventListener("click",loadMoreHistory);
   $("paper-session-refresh").addEventListener("click",loadPaperSession);
-  for(const id of ["cost-maker","cost-taker","cost-entry-kind","cost-exit-kind","cost-entry-slip","cost-exit-slip"]){
+  for(const id of ["cost-maker","cost-taker","cost-entry-kind","cost-exit-kind","cost-entry-slip","cost-exit-slip","cost-reserve-taker","cost-maintenance"]){
     $(id).addEventListener("input",refreshCostScenario);
     $(id).addEventListener("change",refreshCostScenario);
   }
-  $("cost-scenario-close").addEventListener("click",()=>{costScenario=null;$("cost-scenario").hidden=true;$("cost-scenario-result").textContent="";});
+  $("cost-scenario-close").addEventListener("click",()=>{costScenario=null;$("cost-scenario").hidden=true;$("cost-scenario-result").textContent="";$("cost-risk-result").textContent="";});
   $("decision-refresh").addEventListener("click",loadDecisionFunnel);
   document.querySelectorAll("[data-decision-filter]").forEach(node => {
     node.addEventListener("click", () => {

@@ -188,6 +188,13 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <label>Slippage adicional saída (bps)<input id="cost-exit-slip" inputmode="decimal" value="0"></label>
 </div>
 <p id="cost-scenario-result" class="notice" role="status" aria-live="polite"></p>
+<h3>Margem e liquidação isolada — hipótese</h3>
+<p class="muted">Reserva de fechamento usa a taxa taker não VIP informada, separada das taxas de execução. MMR é um cenário editável, não o tier do ativo. O cálculo se refere à posição inicial, não à carteira atual, e não reproduz cross/portfolio margin.</p>
+<div class="grid">
+<label>Taxa taker não VIP da reserva (bps)<input id="cost-reserve-taker" inputmode="decimal" value="5.5"></label>
+<label>Margem de manutenção hipotética (bps)<input id="cost-maintenance" inputmode="decimal" value="50"></label>
+</div>
+<p id="cost-risk-result" class="notice" role="status" aria-live="polite"></p>
 <button id="cost-scenario-close" type="button" class="secondary">Fechar comparação</button>
 </section>
 <h2 style="margin-top:18px">Histórico de operações anteriores</h2>

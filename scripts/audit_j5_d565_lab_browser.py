@@ -43,6 +43,7 @@ def run(out_dir):
             "entry_slippage_allocated_quote":"0.0075","exit_slippage_quote":"0.007425",
             "total_fee_quote":"0.02985","total_slippage_quote":"0.014925","total_cost_quote":"0.044775",
             "net_before_funding_quote":"0.205225","remaining_entry_cost_quote":"0.0225",
+            "accumulated_before_funding_quote":"0.182725","roi_accumulated_margin_pct":"18.272500",
             "roi_initial_margin_pct":"20.522500","roi_closed_margin_pct":"41.045000",
             "closed_quantity_pct":"50","leverage_at_intent":50,
             "venue_fee_schedule_verified":False,"funding_settlement_verified":False,
@@ -153,10 +154,16 @@ def run(out_dir):
                 paper.locator("summary").click()
                 expect(paper).to_contain_text("41,05%")
                 expect(paper).to_contain_text("0,205225 USDT")
+                expect(paper).to_contain_text("0,182725 USDT")
                 paper.locator(".cost-compare").click()
                 scenario = page.locator("#cost-scenario")
                 expect(scenario).to_be_visible()
                 expect(page.locator("#cost-scenario-result")).to_contain_text("0,20771")
+                expect(page.locator("#cost-risk-result")).to_contain_text("1,05555 USDT")
+                expect(page.locator("#cost-risk-result")).to_contain_text("Stop antes da liquidação")
+                page.locator("#cost-maintenance").fill("150")
+                expect(page.locator("#cost-risk-result")).to_contain_text("pode anteceder ou coincidir")
+                page.locator("#cost-maintenance").fill("50")
                 page.locator("#cost-entry-kind").select_option("maker")
                 page.locator("#cost-exit-kind").select_option("maker")
                 expect(page.locator("#cost-scenario-result")).to_contain_text("0,225125")
