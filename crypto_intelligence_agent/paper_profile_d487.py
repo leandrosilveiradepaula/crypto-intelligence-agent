@@ -20,6 +20,9 @@ import tempfile
 
 from crypto_intelligence_agent.j4_private_paper_ws_operator_d425 import _private_directory
 from crypto_intelligence_agent.market_data import DataValidationError
+from crypto_intelligence_agent.paper_runner_trailing import (
+    continuous_runner_policy_payload, parse_continuous_runner_policy,
+)
 from crypto_intelligence_agent.synthetic_partial_exits import (
     ExitBasis, SyntheticExitPlan, SyntheticExitTranche, plan_synthetic_partial_exits,
 )
@@ -38,7 +41,7 @@ PAPER_LISTS = frozenset(("target_distances_bps", "tranches"))
 ALLOWED = {
     "research": RESEARCH_INTS | RESEARCH_DECIMALS |
                 RESEARCH_STRATEGY | {"experimental_paper_relaxation"},
-    "paper": PAPER_DECIMALS | PAPER_INTS | PAPER_LISTS,
+    "paper": PAPER_DECIMALS | PAPER_INTS | PAPER_LISTS | {"runner_trailing"},
 }
 
 
@@ -97,6 +100,7 @@ def snapshot(path: Path) -> dict:
             key: data["paper"][key] for key in
             ("leverage", "margin_quote", "stop_distance_bps",
              "target_distances_bps", "tranches", "runner_floor_percent")
+             + (("runner_trailing",) if "runner_trailing" in data["paper"] else ())
         },
         "applies_to": "future_paper_sessions_only",
         "orders_sent": False,
@@ -155,6 +159,12 @@ def _apply(document: dict, edits: dict) -> dict:
                 doc[section][key] = _valid_int(value, key)
             elif key in PAPER_DECIMALS:
                 doc[section][key] = _valid_decimal(value, key)
+            elif key == "runner_trailing":
+                if value is None:
+                    doc[section].pop(key, None)
+                else:
+                    doc[section][key] = continuous_runner_policy_payload(
+                        parse_continuous_runner_policy(value))
             elif key == "target_distances_bps":
                 if type(value) is not list or len(value) != 2:
                     raise DataValidationError("two price targets required")

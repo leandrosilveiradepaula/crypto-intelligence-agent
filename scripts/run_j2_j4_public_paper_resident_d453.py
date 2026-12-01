@@ -29,6 +29,7 @@ from crypto_intelligence_agent.j4_private_paper_ws_operator_d425 import (
 )
 from crypto_intelligence_agent.market_data import DataValidationError
 from crypto_intelligence_agent.paper_risk_gate import PaperRiskLimits
+from crypto_intelligence_agent.paper_runner_trailing import parse_continuous_runner_policy
 from crypto_intelligence_agent.synthetic_entry_hypotheses import CompressionBreakoutConfig
 from crypto_intelligence_agent.j2_configurable_indicators_d513 import parse_indicator_selection
 from crypto_intelligence_agent.synthetic_feature_engine import FeatureConfig
@@ -127,14 +128,17 @@ def read_owner_paper_policy(path: Path) -> PaperPublicCycleConfig:
         ),
         indicators=parse_indicator_selection(r["indicators"]) if "indicators" in r else None,
     )
-    p = _exact_keys(root["paper"], {
+    required_paper = {
         "leverage", "margin_quote", "stop_distance_bps",
         "target_distances_bps", "tranches", "runner_floor_percent",
         "synthetic_lot_step_units", "entry_fee_bps", "exit_fee_bps",
         "entry_adverse_slippage_bps", "exit_adverse_slippage_bps",
         "max_spread_bps", "max_book_participation_bps",
         "min_fill_latency_ms", "max_fill_wait_ms",
-    }, "paper")
+    }
+    p = root["paper"]
+    if type(p) is not dict or set(p) not in (required_paper, required_paper | {"runner_trailing"}):
+        raise DataValidationError("D453 invalid PAPER policy structure")
     if (type(p["tranches"]) is not list
             or type(p["target_distances_bps"]) is not list
             or not 1 <= len(p["tranches"]) == len(p["target_distances_bps"]) <= 64):
@@ -187,6 +191,8 @@ def read_owner_paper_policy(path: Path) -> PaperPublicCycleConfig:
         research=research, entry=entry, exits=exits, limits=limits,
         leverage=SyntheticLeverageSettings(p["leverage"]),
         margin_quote=_d(p["margin_quote"], "margin quote"),
+        runner_trailing=(parse_continuous_runner_policy(p["runner_trailing"])
+                         if "runner_trailing" in p else None),
     )
 
 

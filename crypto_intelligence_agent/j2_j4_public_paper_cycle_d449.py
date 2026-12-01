@@ -28,8 +28,9 @@ from .j2_observed_paper_entry_d447 import (
 )
 from .j4_automatic_entry_materializer_d448 import (
     PaperEntryExitPolicy, arm_observed_paper_entry,
-    materialize_observed_paper_entry,
+    materialize_observed_paper_entry, validate_entry_runner,
 )
+from .paper_runner_trailing import PaperRunnerTrailPolicy
 from .j4_private_paper_ws_operator_d425 import (
     _MANIFEST, _JOURNAL, _private_directory, _owner_file,
     exclusive_paper_operator_lock, load_private_paper_routes,
@@ -71,6 +72,7 @@ class PaperPublicCycleConfig:
     margin_quote: Decimal
     max_contract_age_ms: int = 30_000
     paper_demo_ignore_book_depth: bool = False
+    runner_trailing: PaperRunnerTrailPolicy | None = None
 
     def __post_init__(self) -> None:
         if (type(self.research) is not CompressionBreakoutConfig
@@ -85,6 +87,7 @@ class PaperPublicCycleConfig:
                 or not 1 <= self.max_contract_age_ms <= 60_000
                 or type(self.paper_demo_ignore_book_depth) is not bool):
             raise DataValidationError("D449 complete bounded PAPER policy required")
+        validate_entry_runner(self.exits, self.runner_trailing)
         first = self.exits.tranches[0]
         if (self.entry.target_distance_bps != self.exits.target_distances_bps[0]
                 or self.entry.stop_distance_bps != self.exits.stop_distance_bps
@@ -521,6 +524,8 @@ class PublicPaperCycle:
                 private_paper_directory=self._home,
                 intent_id=result.intent_id, policy=self._config.exits,
                 allow_paper_entry_strategy=True,
+                **({"runner_trailing": self._config.runner_trailing}
+                   if self._config.runner_trailing is not None else {}),
             )
             if armed["status"] != "paper_entry_plan_armed":
                 raise DataValidationError("D449 strategy not durable after OPEN")

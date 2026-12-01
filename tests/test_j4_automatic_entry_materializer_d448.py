@@ -151,6 +151,37 @@ class D448PaperLifecycleTests(unittest.TestCase):
                 self.assertFalse(second["hypothetical_open_fill_written"])
                 self.assertEqual(len(self.positions.load(pos_id).exit_orders), 1)
 
+    def test_d566_new_entry_freezes_runner_policy_and_legacy_stays_unchanged(self):
+        from crypto_intelligence_agent.paper_runner_trailing import (
+            CONTINUOUS_CHECKPOINT, PaperRunnerTrailPolicy)
+        intent,args=self.pending()
+        trail=PaperRunnerTrailPolicy(Decimal("0"),Decimal("75"),5000,5000,
+                                     CONTINUOUS_CHECKPOINT)
+        with self.assertRaises(DataValidationError):
+            arm_observed_paper_entry(private_paper_directory=self.home,intent_id=intent,
+                policy=replace(POLICY,runner_floor_percent=Decimal("40")),
+                runner_trailing=trail,allow_paper_entry_strategy=True)
+        self.assertEqual(arm_observed_paper_entry(
+            private_paper_directory=self.home,intent_id=intent,policy=POLICY,
+            runner_trailing=trail,allow_paper_entry_strategy=True)["status"],
+            "paper_entry_plan_armed")
+        with self.assertRaises(DataValidationError):
+            self.arm(intent)
+        quote=self.fill_quote(args)
+        result=self.complete(intent,quote,quote.received_at_ms)
+        self.assertEqual(result["status"],"paper_position_routed_for_continuous_held_monitor")
+        router=load_private_paper_routes(self.home)
+        route=router.route_for_position(router.monitored_position_ids[0])
+        self.assertEqual(route.runner_policy,trail)
+        self.assertFalse(Path(route.runner_path).exists()) # not yet fully confirmed runner
+        manifest=json.loads((self.home/"paper-routes.json").read_text())
+        before=manifest["positions"][0]["runner"]
+        self.assertEqual(before["journal_mode"],CONTINUOUS_CHECKPOINT)
+        self.assertEqual(before["trail_distance_bps"],"75")
+        self.complete(intent,None,quote.received_at_ms+20)
+        self.assertEqual(json.loads((self.home/"paper-routes.json").read_text())["positions"][0]["runner"],before)
+        self.assertFalse(result["orders_sent"])
+
     def tearDownNothing(self):
         # Disjoint owner state for the second side of the parametrized case.
         self.tmp.cleanup()
