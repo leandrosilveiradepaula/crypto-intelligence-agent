@@ -14,6 +14,7 @@ import stat
 
 from .j4_private_paper_ws_operator_d425 import _private_directory, _owner_file
 from .market_data import DataValidationError
+from .j2_j4_paper_failure_d579 import STAGES, CATEGORIES
 
 _FILE = "paper-last-public-lease-d459.json"
 _SCHEMA = "d459-operator-public-lease-diagnostic-v1"
@@ -162,6 +163,13 @@ def read_paper_decision_funnel(*, directory: Path, now_ms: int) -> dict:
                 or value.get("protected_positions_at_venue") is not False
                 or type(value.get("observed_at_ms")) is not int):
             raise DataValidationError("D509 unexpected private lease schema")
+        stage = value.get("primary_failure_stage", "not_reported")
+        category = value.get("primary_failure_category", "not_reported")
+        if (type(stage) is not str or stage not in STAGES
+                or type(category) is not str or category not in CATEGORIES
+                or (value["primary_result"] == "returned"
+                    and (stage != "not_reported" or category != "not_reported"))):
+            raise DataValidationError("D579 unsafe failure category")
         timestamp = value["observed_at_ms"]
         age = now_ms - timestamp
         if (not 1_600_000_000_000 <= timestamp <= _MAX_CLOCK_MS
@@ -185,8 +193,10 @@ def read_paper_decision_funnel(*, directory: Path, now_ms: int) -> dict:
                 any(type(v) is not int or not 0 <= v <= 5_000_000
                     for v in raw_events.values())):
             raise DataValidationError("D509 untrusted PAPER events")
-        events = {name: raw_events.get(name) for name in
-                  sorted(SAFE_PAPER_EVENT_COUNTS)}
+        # Old receipts populated every counter with zero on exception.
+        # No returned cycle report means the counts are unknown, not zero.
+        events = {name: (raw_events.get(name) if value["primary_result"] == "returned" else None)
+                  for name in sorted(SAFE_PAPER_EVENT_COUNTS)}
         # D459 is the latest completed lease only. 'now' always comes
         # from the separate D456 heartbeat and never from this receipt.
         if age > _MAX_AGE_MS:
@@ -214,6 +224,8 @@ def read_paper_decision_funnel(*, directory: Path, now_ms: int) -> dict:
             "sampled_at_ms": now_ms,
             "last_lease_age_ms": age,
             "primary_result": value["primary_result"],
+            "primary_failure_stage": stage,
+            "primary_failure_category": category,
             "research_cohort_complete": ready,
             "counters": dict(sorted(counts.items())),
             "paper_event_counts": events,

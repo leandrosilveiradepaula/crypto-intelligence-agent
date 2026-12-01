@@ -449,6 +449,38 @@ class ResidentPaperOperatorTests(unittest.TestCase):
         self.assertEqual(json.loads(raw)["primary_result"], "raised_exception")
         self.assertEqual((self.paper / "paper-last-public-lease-d459.json").stat().st_mode & 0o777, 0o600)
 
+    def test_d579_primary_stage_and_fallback_evidence_without_raw_errors(self):
+        from crypto_intelligence_agent.bybit_public_j1_transport import J1BybitCaptureError
+        from crypto_intelligence_agent.j5_paper_decision_funnel_d509 import read_paper_decision_funnel
+        fixed = 1_800_000_000_000
+        def primary(**kwargs):
+            kwargs["primary_progress"].enter("rest_warmup")
+            raise J1BybitCaptureError("provider_rate_limit_no_retry")
+        fallback = {
+            "status": "held_paper_lease_completed", "orders_sent": False,
+            "held_financial_quote_callbacks": 27, "held_noncausal_quote_abstentions": 2,
+            "held_contract_count": 1, "ticker_acks": 1,
+            "raw_private": "DO_NOT_EXPORT",
+        }
+        prefix = "crypto_intelligence_agent.j2_j4_resident_paper_operator_d453."
+        with patch(prefix + "run_dynamic_public_paper_lease_once", side_effect=primary), \
+             patch(prefix + "run_held_paper_without_n50", return_value=fallback), \
+             patch(prefix + "time.time_ns", return_value=fixed * 1_000_000):
+            result = run_resident_paper_observer(
+                private_j2_directory=self.j2, private_paper_directory=self.paper,
+                config=SETTINGS, policy=ResidentPaperRunPolicy(self.budget, 0, 1),
+                **self.flags)
+        self.assertEqual(result["held_only_fallbacks"], 1)
+        self.assertEqual(result["last_held_financial_quote_callbacks"], 27)
+        self.assertEqual(result["last_held_status"], "held_paper_lease_completed")
+        self.assertNotIn("DO_NOT_EXPORT", json.dumps(result))
+        receipt = read_paper_decision_funnel(directory=self.paper, now_ms=fixed)
+        self.assertEqual(receipt["status"], "last_lease_abstained")
+        self.assertEqual(receipt["primary_failure_stage"], "rest_warmup")
+        self.assertEqual(receipt["primary_failure_category"], "provider_rate_limit_no_retry")
+        self.assertIsNone(receipt["paper_event_counts"]["paper_position_created"])
+        self.assertFalse(receipt["orders_sent"])
+
     def test_second_owner_instance_cannot_grab_resident_lock(self):
         lock = _resident_lock(self.paper)
         try:

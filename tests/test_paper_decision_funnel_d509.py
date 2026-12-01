@@ -108,6 +108,22 @@ class PaperDecisionFunnelD509Tests(unittest.TestCase):
             "last_lease_stale",
         )
 
+    def test_d579_legacy_exception_counts_unknown_and_categories_allowlisted(self):
+        self.payload.update(primary_result="raised_exception", primary_status="not_reported")
+        self.write(self.payload)
+        out = read_paper_decision_funnel(directory=self.home, now_ms=NOW)
+        self.assertIsNone(out["paper_event_counts"]["paper_position_created"])
+        self.assertEqual(out["primary_failure_stage"], "not_reported")
+        self.payload.update(primary_failure_stage="n50_capture",
+                            primary_failure_category="provider_rate_limit_no_retry")
+        self.write(self.payload)
+        out = read_paper_decision_funnel(directory=self.home, now_ms=NOW)
+        self.assertEqual(out["primary_failure_stage"], "n50_capture")
+        self.payload["primary_failure_category"] = "PRIVATE_PROVIDER_RESPONSE"
+        self.write(self.payload)
+        with self.assertRaises(PaperDecisionUnavailable):
+            read_paper_decision_funnel(directory=self.home, now_ms=NOW)
+
     def test_rejects_unsafe_schema_file_and_untrusted_counter(self):
         self.write(self.payload)
         self.file.chmod(0o644)

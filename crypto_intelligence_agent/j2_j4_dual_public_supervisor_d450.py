@@ -9,6 +9,7 @@ daemon, release, or new financial ledger is introduced.
 from __future__ import annotations
 
 from .j2_j4_paper_shutdown_d575 import check_paper_stop, paper_stop_requested
+from .j2_j4_paper_failure_d579 import PaperPrimaryProgress
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -374,6 +375,7 @@ def run_dynamic_public_paper_lease_once(
     rest_warmup_filename: str | None = None,
     auto_capture_rest_warmup: bool = False,
     stop_requested: Callable[[], bool] | None = None,
+    primary_progress: PaperPrimaryProgress | None = None,
 ) -> dict:
     """Complete D451 -> pinned J2 epoch -> D452 -> D449/D450 finite lease.
 
@@ -388,6 +390,12 @@ def run_dynamic_public_paper_lease_once(
     )
     from .j2_j4_public_paper_cycle_d449 import PaperPublicCycleConfig
     from .j4_durable_paper_risk_d452 import build_dynamic_public_paper_cycle
+    if primary_progress is not None and type(primary_progress) is not PaperPrimaryProgress:
+        raise DataValidationError("D579 typed progress required")
+    def stage(name):
+        if primary_progress is not None:
+            primary_progress.enter(name)
+    stage("admission")
     flags = (allow_public_network, allow_public_websocket,
              confirm_personal_readonly_research, confirm_region_eligible,
              confirm_public_data_rights, enable_hypothetical_paper_cycle)
@@ -403,6 +411,7 @@ def run_dynamic_public_paper_lease_once(
             or (auto_capture_rest_warmup and rest_warmup_filename is not None)):
         raise DataValidationError("D450 typed durable N50 PAPER run inputs required")
     check_paper_stop(stop_requested)
+    stage("n50_capture")
     snapshot = capture_dynamic_public_n50(
         allow_public_network=True,
         confirm_personal_readonly_research=True,
@@ -412,12 +421,14 @@ def run_dynamic_public_paper_lease_once(
         **({"stop_requested": stop_requested} if stop_requested is not None else {}),
     )
     check_paper_stop(stop_requested)
+    stage("epoch_pin")
     pinned = pin_dynamic_public_n50_epoch(
         snapshot=snapshot, private_j2_directory=private_j2_directory,
     )
     # The historical source must be independently captured and frozen
     # BEFORE the latest WebSocket-confirmed candle, not fetched on demand
     # during a time-critical PAPER decision.
+    stage("rest_warmup")
     rest_history = None
     if auto_capture_rest_warmup:
         from .j2_rest_n50_history_d461 import capture_rest_n50_24h
@@ -461,6 +472,7 @@ def run_dynamic_public_paper_lease_once(
     # contract terms in a separate bounded GET worker only when candidate
     # PAPER symbols emerge, and requires a NEW quote after that GET.
     check_paper_stop(stop_requested)
+    stage("contract_source")
     contract_source = (
         AsyncPublicPaperContractTerms(
             snapshot=pinned.selected,
@@ -469,6 +481,7 @@ def run_dynamic_public_paper_lease_once(
             client=public_rest_client, wall_ms=public_rest_clock,
         ) if rest_history is not None else None
     )
+    stage("paper_state_load")
     cycle, risk = build_dynamic_public_paper_cycle(
         snapshot=pinned.selected,
         closed_journal_path=pinned.closed_journal_path,
@@ -476,6 +489,7 @@ def run_dynamic_public_paper_lease_once(
         config=config, historical_rest_warmup=rest_history,
         public_contract_source=contract_source,
     )
+    stage("dual_streams")
     lease = run_finite_n50_paper_streams(
         cycle=cycle, scope=pinned.selected.scope,
         journal_path=pinned.closed_journal_path,
