@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## D567 — J2/J4/J5: disponibilização D565/D566 (01/12/2026 UTC)
+
+Código D565/D566 integrado e testado. Instalar em checkout isolado, atualizar painel sem perder estado, selecionar versão para próxima lease do motor sem restart forçado, comprovar recibo causal real e resultado. Installer candidato sob CI/revisão; acesso owner bloqueado, administrador necessário se não houver canal autorizado. D564/D560/D555 anual, perfil e trailing desativado preservados. Acesso móvel externo continua pendente. #796.
+
 ## Continuidade D566 — J2/J4/J5 (01/12/2026)
 
 Entrega conjunta candidata: preparação causal da coorte em lote e motivo de rejeição verificável; trailing residual durável de longa duração, configuração e leitura no painel PAPER. Sem habilitação automática ou migração; sem ordens reais. Aceite via CI no head, revisão e posterior verificação PAPER com dados reais e gate separado. J3/D564/D555 independentes e preservados. [Contrato D566](J2_J4_CONTINUOUS_PAPER_D566.md).

@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## D567 — publicar código PAPER no rollover natural (01/12/2026 UTC)
+
+D566 integrado, CI Linux/Windows/browser verde. Não forçar reinício do motor: Restart=always e max-cycles 1 já existentes selecionam nova WorkingDirectory no fim da lease. Painel readback primeiro, perfil/ledger/anual preservados, gates de zero posições e intenções terminais, research idle, lock, J1 e pin exato. Rollback apenas se motor ainda não pode ter iniciado código novo; em incerteza revisão owner. Nenhuma mudança de política, exposição, custo, ordens ou aquisição. Execução owner recusada job_unavailable apesar de job benigno OK: não contornar. Release separado da integração. #796.
+
 ## D566 — coorte causal e runner contínuo (01/12/2026)
 
 - Reutilizar uma leitura REST e transação WS para os 50 recibos, manter gate causal de 3s e limitar retry rejeitado a 1s. Não inferir a causa operacional sem auditoria real.
