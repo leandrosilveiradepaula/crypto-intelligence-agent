@@ -34,6 +34,9 @@ Quando o usuário solicitar "gere prompt para novo chat", gerar prompt operacion
 ## Restrições de custo e segurança
 Custo adicional autorizado R$ 0,00. Usar ferramentas livres, APIs gratuitas, VPS já existente. Créditos Codex da conta permitidos sem compra ou consumo adicional cobrado. Repositório PÚBLICO por decisão do Product Owner: jamais versionar chaves, tokens, credenciais, identificadores privados da infraestrutura ou dados pessoais.
 
+## Caderno estratégico de pesquisa
+Manter a issue #809 como índice central obrigatório dos achados quantitativos (positivos, negativos, mistos e limitações), com matriz, fonte/digest, versão, janela, cobertura, custos, risco, decisão pendente e referências aos resultados privados. Não repetir pesquisa arquivada ou selecionar configuração automaticamente; preservar holdout e decisão final do PO. Ver docs/J3_EXIT_TRADEOFFS_D578.md para comparações de saídas reproduzíveis.
+
 ## Engenharia e validação
 Cada work unit para Codex deve incluir objetivo, contexto, escopo e exclusões, critérios de aceite, testes e evidências. Preferir issues duráveis e PRs revisáveis; não pedir implementação do projeto inteiro num prompt. Evitar duplicações, hardcodes de parâmetros configuráveis, regressões e alteração fora de escopo. Validar contratos e cálculos financeiros. CI verde não demonstra rentabilidade nem prontidão completa. Registrar decisões no docs/DECISIONS.md e estado em docs/OPERATIONAL_STATE.md.
 
