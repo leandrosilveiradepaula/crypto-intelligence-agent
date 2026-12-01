@@ -11,6 +11,9 @@ The caller must invoke it in a dedicated unprivileged owner process.
 from __future__ import annotations
 
 from .j2_j4_paper_shutdown_d575 import PaperStopRequested, paper_stop_requested
+from .j2_j4_paper_failure_d579 import (
+    PaperPrimaryProgress, classify_primary_failure, held_summary,
+)
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -305,6 +308,8 @@ def run_resident_paper_observer(
     _owner_process(home)
     if j2home == home or any(p.startswith("j1-") for p in home.parts + j2home.parts):
         raise DataValidationError("D453 dedicated distinct PAPER and J2 directories required")
+    progress = PaperPrimaryProgress()
+    last_held = held_summary(None)
     offline = primary_lease is not None or held_fallback_lease is not None
     if offline:
         if (not callable(primary_lease) or not callable(held_fallback_lease)
@@ -327,7 +332,7 @@ def run_resident_paper_observer(
             confirm_public_data_rights=True, enable_hypothetical_paper_cycle=True,
             rest_warmup_filename=rest_warmup_filename,
             auto_capture_rest_warmup=auto_capture_rest_warmup,
-            stop_requested=should_stop,
+            stop_requested=should_stop, primary_progress=progress,
         )
         held_fallback_lease = lambda: run_held_paper_without_n50(
             private_paper_directory=home,
@@ -379,7 +384,8 @@ def run_resident_paper_observer(
             home, _STATUS_FILE,
             json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("ascii"),
         )
-    def persist_lease_diagnostics(outcome: object, *, returned: bool) -> None:
+    def persist_lease_diagnostics(outcome: object, *, returned: bool,
+                                  error: Exception | None = None) -> None:
         """One owner-only safe summary; never save raw Bybit frames or errors.
 
         D459 distinguishes an error raised before dual-WS supervision from
@@ -447,6 +453,9 @@ def run_resident_paper_observer(
             "observed_at_ms": clock_ms(),
             "primary_result": ("returned" if returned else "raised_exception"),
             "primary_status": observed_status,
+            "primary_failure_stage": progress.stage if not returned else "not_reported",
+            "primary_failure_category": (classify_primary_failure(error)
+                                         if error is not None else "not_reported"),
             "kline_lease_status": allowed_status(
                 "kline_lease_status", _SAFE_KLINE_STATES,
             ),
@@ -500,7 +509,7 @@ def run_resident_paper_observer(
             # market orders or individual trading signals.
             "paper_event_counts": {
                 name: bounded(events.get(name)) or 0
-                for name in sorted(SAFE_PAPER_EVENT_COUNTS)
+                for name in sorted(SAFE_PAPER_EVENT_COUNTS) if returned
             },
             "real_orders_sent": False,
             "protected_positions_at_venue": False,
@@ -556,10 +565,12 @@ def run_resident_paper_observer(
             # A degraded research return is NOT a healthy listener, even if
             # it did not raise. Fail over to independent held ticker feed.
             primary_error: str | None = None
+            progress.enter("not_reported")
             try:
                 observed = observe_with_heartbeat(
                     "observing_public_lease", primary_lease,
                 )
+                progress.enter("receipt")
                 persist_lease_diagnostics(observed, returned=True)
                 if (type(observed) is dict
                         and observed.get("status") == "finite_public_paper_research_stopped"
@@ -583,11 +594,11 @@ def run_resident_paper_observer(
                     break
                 persist_lease_diagnostics(None, returned=False)
                 primary_error = "primary_abstained"
-            except Exception:
+            except Exception as error:
                 # A primary programming/transport failure must NEVER abandon
                 # an existing PAPER position without trying its independent
                 # public ticker route. Do not print exception content.
-                persist_lease_diagnostics(None, returned=False)
+                persist_lease_diagnostics(None, returned=False, error=error)
                 primary_error = "primary_abstained"
             if paper_stop_requested(should_stop):
                 final_failure = primary_error
@@ -608,6 +619,7 @@ def run_resident_paper_observer(
                     # socket is a terminal loss of PAPER quote observation.
                     # Persist failure explicitly instead of a stale "active".
                     fallback = None
+                last_held = held_summary(fallback)
                 if paper_stop_requested(should_stop):
                     final_failure = primary_error
                     break
@@ -637,6 +649,7 @@ def run_resident_paper_observer(
             "cycles_attempted": attempts,
             "primary_leases_completed": completed,
             "held_only_fallbacks": fallbacks,
+            **last_held,
             "last_status_is_not_native_stop": True,
             "orders_sent": False,
             "approved_for_live_use": False,

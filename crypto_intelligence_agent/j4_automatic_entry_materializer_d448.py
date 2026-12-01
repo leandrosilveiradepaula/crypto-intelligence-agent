@@ -54,6 +54,7 @@ _MAX_PLAN_BYTES = 8192
 _MAX_MANIFEST_BYTES = 32_768
 _MAX_POSITIONS = 50
 _MAX_TIME_AGE_MS = 3_000
+_MAX_FILL_WAIT_MS = 3_600_000
 _FILL_PREFIX = "fixture_d448_assumed_"
 _EXPIRE_PREFIX = "fixture_d448_expired_"
 
@@ -128,7 +129,7 @@ class PaperEntryExitPolicy:
                 or type(self.min_fill_latency_ms) is not int
                 or not 1 <= self.min_fill_latency_ms <= 60_000
                 or type(self.max_fill_wait_ms) is not int
-                or not self.min_fill_latency_ms <= self.max_fill_wait_ms <= 3_600_000):
+                or not self.min_fill_latency_ms <= self.max_fill_wait_ms <= _MAX_FILL_WAIT_MS):
             raise DataValidationError("D448 unsafe or unbounded PAPER fill terms")
         _dec(self.synthetic_lot_step_units, "lot step")
         # Existing PRE1 checks runner percentage bounds and conservation.
@@ -238,6 +239,21 @@ def validate_entry_runner(policy: PaperEntryExitPolicy,
         raise DataValidationError("D566 trailing requires positive residual exactly equal to runner floor")
 
 
+def validate_entry_exit_lots(policy: PaperEntryExitPolicy, units: Decimal) -> None:
+    """Use the exact same lot checks before reservation and during arming."""
+    if type(policy) is not PaperEntryExitPolicy:
+        raise DataValidationError("D580 typed exit policy required")
+    plan = SyntheticExitPlan(units, policy.tranches, policy.runner_floor_percent)
+    with localcontext(_EXACT_CONTEXT):
+        if units % policy.synthetic_lot_step_units != 0:
+            raise DataValidationError("D448 entry units misaligned with declared lot")
+        schedule = plan_synthetic_partial_exits(plan)
+        if any(x.exit_units % policy.synthetic_lot_step_units != 0
+               for x in schedule.allocations) or (
+                   schedule.residual_floor_units % policy.synthetic_lot_step_units != 0):
+            raise DataValidationError("D448 PAPER exit/runner quantities not lot-aligned")
+
+
 def _planned(intent, receipt: PaperMarginIntentReceipt,
              policy: PaperEntryExitPolicy,
              runner_trailing: PaperRunnerTrailPolicy | None = None) -> dict:
@@ -249,18 +265,7 @@ def _planned(intent, receipt: PaperMarginIntentReceipt,
         raise DataValidationError("D448 exact Bybit PAPER opening and receipt required")
     validate_entry_runner(policy, runner_trailing)
     receipt.verify_intent(intent)
-    units = intent.requested_units
-    if units % policy.synthetic_lot_step_units != 0:
-        raise DataValidationError("D448 entry units misaligned with declared lot")
-    exit_plan = SyntheticExitPlan(
-        initial_units=units, tranches=policy.tranches,
-        residual_floor_percent=policy.runner_floor_percent,
-    )
-    schedule = plan_synthetic_partial_exits(exit_plan)
-    if any(x.exit_units % policy.synthetic_lot_step_units != 0
-           for x in schedule.allocations) or (
-               schedule.residual_floor_units % policy.synthetic_lot_step_units != 0):
-        raise DataValidationError("D448 PAPER exit/runner quantities not lot-aligned")
+    validate_entry_exit_lots(policy, intent.requested_units)
     mark = receipt.hypothetical_mark_quote
     long = intent.position_side is SyntheticSide.LONG
     with localcontext(_EXACT_CONTEXT):
@@ -569,12 +574,125 @@ def _report(status: str, *, position_count: int = 0,
     }
 
 
+def _pending_expiry(home, position_path, entry, receipt, *, now, planned, apply, orders):
+    """Caller holds D425. Only cancel a proven unfilled, expired PAPER OPEN.
+
+    An absent plan is not reconstructed from today's policy. Its wait is
+    bounded by the maximum admitted by ALL D448 policies (one hour).
+    A present but unsafe or corrupt plan is not treated as absent.
+    """
+    intent = entry.intent
+    if (intent.effect is not PaperOrderEffect.OPEN
+            or intent.venue is not PaperVenue.BYBIT_V5
+            or type(receipt) is not PaperMarginIntentReceipt
+            or receipt.quote_currency != "USDT"
+            or entry.snapshot.status is not PaperOrderStatus.PENDING
+            or entry.events or entry.snapshot.filled_total_units != 0
+            or now < entry.snapshot.as_of_ms):
+        raise DataValidationError("D580 requires pristine unfilled PAPER OPEN")
+    receipt.verify_intent(intent)
+    plan_name = _plan_filename(intent.intent_id)
+    if planned is None:
+        try:
+            (home / plan_name).lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            raise DataValidationError("D580 unarmed plan absence not proven")
+        wait = _MAX_FILL_WAIT_MS
+    else:
+        wait = _read_policy(planned["policy"]).max_fill_wait_ms
+    if now - intent.created_at_ms <= wait:
+        raise DataValidationError("D580 PAPER OPEN not proven expired")
+    from .paper_position_inspection import _read_database
+    from .paper_position_reservations import _TABLES, _VERSION
+    position_id = "fixture_d448_pos_" + sha256(intent.intent_id.encode("ascii")).hexdigest()[:24]
+    with _read_database(position_path, _TABLES, "paper_position_meta", _VERSION) as con:
+        if (con.execute("SELECT 1 FROM paper_position_order_ids WHERE intent_id=? OR position_id=?",
+                        (intent.intent_id, position_id)).fetchone() is not None
+                or con.execute("SELECT 1 FROM paper_positions WHERE position_id=?",
+                               (position_id,)).fetchone() is not None):
+            raise DataValidationError("D580 pending OPEN already associated with AUTO4")
+    # Validate existing held routes as well. No edit, reroute or cancellation
+    # of positions/exits. A corrupt manifest remains a blocker.
+    routes = _read_routes(home)
+    if any(x["position_id"] == position_id for x in routes):
+        raise DataValidationError("D580 pending OPEN already routed")
+    if apply:
+        event = PaperOrderEvent(
+            "fixture_d580_expired_" + sha256(intent.intent_id.encode("ascii")).hexdigest()[:24],
+            PaperOrderEventKind.CANCELLED, now,
+        )
+        saved = orders.append_events(intent.intent_id, (event,), as_of_ms=now)
+        if (saved.snapshot.status is not PaperOrderStatus.CANCELLED
+                or saved.snapshot.filled_total_units != 0 or saved.events != (event,)):
+            raise DataValidationError("D580 cancellation readback differs")
+    return {**_report("paper_open_expired_cancelled" if apply else "paper_open_expiry_eligible"),
+            "plan_absent": planned is None, "pending_cancelled": apply}
+
+
+def recover_expired_paper_open(*, private_paper_directory: Path, expected_created_at_ms: int,
+                               expected_units: Decimal, as_of_ms: int, apply: bool = False) -> dict:
+    """Owner-only one-shot repair of exactly one pinned expired PENDING.
+
+    Does not invoke the motor or materialize a position. No real order, no
+    network, no rearming or policy read. The original D572 skips CANCELLED.
+    """
+    if type(apply) is not bool or type(expected_units) is not Decimal:
+        raise DataValidationError("D580 exact owner repair arguments required")
+    expected_at = _utc_ms(expected_created_at_ms, "D580 expected creation")
+    now = _utc_ms(as_of_ms, "D580 cancellation time")
+    home = _private_directory(private_paper_directory)
+    lock = _owner_locked(home)
+    try:
+        order_path, position_path = _paths(home)
+        from .paper_position_inspection import _read_database
+        from .paper_order_store import _TABLES, _VERSION
+        with _read_database(order_path, _TABLES, "paper_order_meta", _VERSION) as con:
+            ids = con.execute(
+                "SELECT intent_id FROM paper_order_intents WHERE effect='OPEN' "
+                "AND intent_id LIKE 'fixture_observed_open_%' ORDER BY intent_id LIMIT 4097"
+            ).fetchall()
+            if len(ids) > 4096:
+                raise DataValidationError("D580 OPEN inventory exceeds bound")
+            entries = [SQLitePaperOrderJournal._checked_entry(con, x["intent_id"]) for x in ids]
+        pending = [x for x in entries if x.snapshot.status is PaperOrderStatus.PENDING]
+        if len(pending) != 1:
+            raise DataValidationError("D580 expected exactly one PENDING")
+        entry = pending[0]
+        if entry.intent.created_at_ms != expected_at or entry.intent.requested_units != expected_units:
+            raise DataValidationError("D580 PENDING identity changed")
+        # Use checked receipt and full plan validation if a sidecar exists.
+        # The writer constructor is used only in the actual repair mode.
+        if apply:
+            orders = SQLitePaperOrderJournal(order_path)
+            receipt = orders.read_margin_receipt(entry.intent.intent_id)
+        else:
+            from .paper_margin_receipt import META_PREFIX
+            with _read_database(order_path, _TABLES, "paper_order_meta", _VERSION) as con:
+                row = con.execute("SELECT value FROM paper_order_meta WHERE key=?",
+                                  (META_PREFIX + entry.intent.intent_id,)).fetchone()
+                receipt = PaperMarginIntentReceipt.deserialize(row["value"]) if row else None
+            orders = None
+        if receipt is None:
+            raise DataValidationError("D580 missing PRE11 receipt")
+        try:
+            planned = _read_plan(home, entry.intent, receipt)
+        except FileNotFoundError:
+            planned = None
+        return _pending_expiry(home, position_path, entry, receipt, now=now,
+                               planned=planned, apply=apply, orders=orders)
+    finally:
+        os.close(lock)
+
+
 def materialize_observed_paper_entry(
     *, private_paper_directory: Path, intent_id: str,
     quote: BybitTickerQuote | None, as_of_ms: int,
     enable_hypothetical_open_fill: bool = False,
     paper_demo_ignore_book_depth: bool = False,
     concurrent_risk_source=None, concurrent_risk_limits=None,
+    allow_expired_unarmed_recovery: bool = False,
 ) -> dict:
     """Full-simulated-fill or recover FULL AUTO2 -> AUTO4 -> held D425 route.
 
@@ -583,7 +701,8 @@ def materialize_observed_paper_entry(
     A PAPER entry is not tradable, and a route is NOT a venue-native stop.
     """
     if (type(enable_hypothetical_open_fill) is not bool
-            or type(paper_demo_ignore_book_depth) is not bool):
+            or type(paper_demo_ignore_book_depth) is not bool
+            or type(allow_expired_unarmed_recovery) is not bool):
         raise DataValidationError("D448 simulated fill opt-ins must be boolean")
     if not enable_hypothetical_open_fill:
         return _report("hypothetical_open_fill_optin_required")
@@ -607,7 +726,13 @@ def materialize_observed_paper_entry(
         receipt = orders.read_margin_receipt(intent_id)
         if receipt is None:
             raise DataValidationError("D448 missing PRE11 receipt")
-        planned = _read_plan(home, entry.intent, receipt)
+        try:
+            planned = _read_plan(home, entry.intent, receipt)
+        except FileNotFoundError:
+            if not allow_expired_unarmed_recovery or quote is not None:
+                raise
+            return _pending_expiry(home, position_path, entry, receipt, now=now,
+                                   planned=None, apply=True, orders=orders)
         policy = _read_policy(planned["policy"])
         if entry.intent.effect is not PaperOrderEffect.OPEN:
             raise DataValidationError("D448 only OPEN can materialize")

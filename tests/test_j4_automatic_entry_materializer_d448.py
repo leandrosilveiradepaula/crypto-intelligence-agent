@@ -305,6 +305,59 @@ class D448PaperLifecycleTests(unittest.TestCase):
                          PaperOrderStatus.PENDING)
         self.assertFalse((self.home / "paper-routes.json").exists())
 
+    def test_d580_unarmed_expiry_uses_maximum_policy_wait_and_zero_fills(self):
+        from crypto_intelligence_agent.j4_automatic_entry_materializer_d448 import recover_expired_paper_open
+        intent, args = self.pending()
+        entry = self.orders.load(intent)
+        at = entry.intent.created_at_ms
+        units = entry.intent.requested_units
+        before = self.position_path.read_bytes()
+        for when in (at+60_500, at+3_600_000):
+            with self.assertRaises(DataValidationError):
+                recover_expired_paper_open(private_paper_directory=self.home,
+                    expected_created_at_ms=at, expected_units=units, as_of_ms=when, apply=True)
+        now = at+3_600_001
+        with self.assertRaises(DataValidationError):
+            recover_expired_paper_open(private_paper_directory=self.home,
+                expected_created_at_ms=at+1, expected_units=units, as_of_ms=now, apply=True)
+        eligible = recover_expired_paper_open(private_paper_directory=self.home,
+            expected_created_at_ms=at, expected_units=units, as_of_ms=now)
+        self.assertEqual(eligible["status"], "paper_open_expiry_eligible")
+        self.assertTrue(eligible["plan_absent"])
+        self.assertEqual(self.orders.load(intent).snapshot.status, PaperOrderStatus.PENDING)
+        out = materialize_observed_paper_entry(private_paper_directory=self.home,
+            intent_id=intent, quote=None, as_of_ms=now,
+            enable_hypothetical_open_fill=True, allow_expired_unarmed_recovery=True)
+        self.assertTrue(out["pending_cancelled"])
+        self.assertTrue(out["plan_absent"])
+        saved = self.orders.load(intent)
+        self.assertEqual(saved.snapshot.status, PaperOrderStatus.CANCELLED)
+        self.assertEqual(saved.snapshot.filled_total_units, Decimal(0))
+        self.assertEqual(len(saved.events), 1)
+        self.assertEqual(self.position_path.read_bytes(), before)
+        self.assertFalse((self.home/"paper-routes.json").exists())
+
+    def test_d580_corrupt_plan_is_not_missing_and_armed_expiry_is_safe(self):
+        from crypto_intelligence_agent.j4_automatic_entry_materializer_d448 import recover_expired_paper_open
+        intent, args = self.pending()
+        self.arm(intent)
+        e = self.orders.load(intent)
+        path = next(self.home.glob("paper-entry-plan-*"))
+        original = path.read_bytes()
+        path.write_bytes(b"{}")
+        options = dict(private_paper_directory=self.home, expected_created_at_ms=e.intent.created_at_ms,
+                       expected_units=e.intent.requested_units, as_of_ms=e.intent.created_at_ms+3_600_001,
+                       apply=True)
+        with self.assertRaises(DataValidationError):
+            recover_expired_paper_open(**options)
+        self.assertEqual(self.orders.load(intent).snapshot.status, PaperOrderStatus.PENDING)
+        path.write_bytes(original)
+        result = recover_expired_paper_open(**options)
+        self.assertFalse(result["plan_absent"])
+        self.assertTrue(result["pending_cancelled"])
+        self.assertEqual(self.orders.load(intent).snapshot.status, PaperOrderStatus.CANCELLED)
+        self.assertEqual(self.orders.load(intent).snapshot.filled_total_units, Decimal(0))
+
     def test_d489_expired_pending_open_is_cancelled_without_fictitious_fill(self):
         intent, args = self.pending()
         self.arm(intent)

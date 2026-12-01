@@ -29,7 +29,7 @@ from .j2_observed_paper_entry_d447 import (
 )
 from .j4_automatic_entry_materializer_d448 import (
     PaperEntryExitPolicy, arm_observed_paper_entry,
-    materialize_observed_paper_entry, validate_entry_runner,
+    materialize_observed_paper_entry, validate_entry_runner, validate_entry_exit_lots,
 )
 from .paper_runner_trailing import PaperRunnerTrailPolicy
 from .j4_private_paper_ws_operator_d425 import (
@@ -291,6 +291,7 @@ class PublicPaperCycle:
                             entry.intent.created_at_ms, entry.snapshot.as_of_ms,
                             time.time_ns() // 1_000_000,
                         ), enable_hypothetical_open_fill=True,
+                        allow_expired_unarmed_recovery=True,
                     )
                 except DataValidationError:
                     # Missing/corrupt strategy is a BLOCKER, not a reason to
@@ -303,6 +304,8 @@ class PublicPaperCycle:
                     self._count("recovered_position")
                 elif result["status"] == "paper_open_expired_cancelled":
                     self._count("recovered_expired_paper_open")
+                    if result.get("plan_absent") is True:
+                        self._count("paper_expired_unarmed_open_cancelled")
                 else:
                     raise DataValidationError("D449 unknown recovered OPEN state")
 
@@ -565,6 +568,14 @@ class PublicPaperCycle:
                     self._count("configured_margin_does_not_fit_contract_lot")
                     return "configured_margin_does_not_fit_contract_lot"
                 qty, effective_margin = size
+                try:
+                    validate_entry_exit_lots(self._config.exits, qty)
+                except (DataValidationError, ArithmeticError):
+                    # Never reserve an OPEN whose exact configured partials
+                    # cannot be represented. No rounding, margin increase or
+                    # policy change; other symbols remain eligible.
+                    self._count("paper_exit_lot_incompatible")
+                    return "paper_exit_lot_incompatible"
                 receipt = PaperMarginPreflightRequest(
                     self._config.leverage, effective_margin, contract,
                     self._config.max_contract_age_ms,

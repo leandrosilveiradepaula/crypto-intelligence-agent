@@ -194,6 +194,38 @@ class Provisional50PaperCycleTests(unittest.TestCase):
                     symbol=sym, open_ms=LAST, received_ms=RECEIPT,
                 ), "confirmed_close_buffered")
 
+    def test_d580_incompatible_partial_lots_never_reserve_or_tear_down_cycle(self):
+        self.all_closes()
+        prefix = "crypto_intelligence_agent.j2_j4_public_paper_cycle_d449."
+        with patch(prefix+"_effective_size", return_value=(Decimal("0.05"), Decimal("1"))), \
+             patch(prefix+"reserve_observed_paper_entry") as reserve:
+            self.assertEqual(self.cycle.on_public_quote(ticker()), "paper_exit_lot_incompatible")
+            reserve.assert_not_called()
+        self.assertEqual(self.cycle.sanitized_report()["pending_paper_open_count"], 0)
+        self.assertEqual(self.cycle.sanitized_report()["event_counts"]["paper_exit_lot_incompatible"], 1)
+        self.assertFalse((self.private/"paper-routes.json").exists())
+
+    def test_d580_restart_recovers_expired_unarmed_open_after_actual_reservation(self):
+        from crypto_intelligence_agent.j2_j4_public_paper_cycle_d449 import _read_observed_opens
+        self.all_closes()
+        prefix = "crypto_intelligence_agent.j2_j4_public_paper_cycle_d449."
+        with patch(prefix+"arm_observed_paper_entry", side_effect=OSError("fixture crash")):
+            with self.assertRaises(OSError):
+                self.cycle.on_public_quote(ticker())
+        entries = _read_observed_opens(self.private/"paper-orders.sqlite")
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0].snapshot.status, PaperOrderStatus.PENDING)
+        at = entries[0].intent.created_at_ms + 3_600_001
+        with patch(prefix+"time.time_ns", return_value=at*1_000_000):
+            recovered = PublicPaperCycle(scope=self.scope, closed_journal_path=self.closed,
+                private_paper_directory=self.private, config=SETTINGS,
+                contract_for_quote=contract, risk_for_quote=paper_risk)
+        saved = _read_observed_opens(self.private/"paper-orders.sqlite")[0]
+        self.assertEqual(saved.snapshot.status, PaperOrderStatus.CANCELLED)
+        self.assertEqual(saved.snapshot.filled_total_units, Decimal(0))
+        self.assertEqual(recovered.sanitized_report()["event_counts"]["paper_expired_unarmed_open_cancelled"], 1)
+        self.assertEqual(recovered.sanitized_report()["pending_paper_open_count"], 0)
+
     def test_50_causal_closes_to_one_selected_paper_held_position_and_partial(self):
         self.all_closes(omit="BTCUSDT")
         self.assertEqual(
