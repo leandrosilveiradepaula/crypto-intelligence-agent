@@ -27,6 +27,7 @@ from .bybit_public_ws_once import (
 )
 from .bybit_ws_offline_pipeline import ingest_offline_ws_batch
 from .market_data import DataGapError, DataValidationError
+from .j2_kline_receive_buffer_d582 import BufferedKlineSession
 
 
 # Exact literals from our own validators only: never echo an exception's
@@ -113,6 +114,12 @@ _SAFE_REJECTION_CLASSES = {
     "WS object envelope required": "ws_envelope_invalid",
     "WS wall clock must be positive UTC ms": "ws_receive_clock_invalid",
     "unexpected WS control frame": "ws_control_frame_unexpected",
+    "D582 invalid buffered frame": "ws_receive_buffer_invalid_frame",
+    "D582 receive buffer overflow": "ws_receive_buffer_overflow",
+    "D582 receive buffer expired": "ws_receive_buffer_expired",
+    "D582 receive reader failed": "ws_receive_reader_failed",
+    "D582 receive reader did not stop": "ws_receive_reader_not_stopped",
+    "D582 receive budget exhausted": "ws_frame_budget_exhausted",
 }
 
 
@@ -434,14 +441,18 @@ def supervise_ws_research(
                     if received_attempts > (budget.max_frames * 4 + MAX_SECONDS):
                         return report("ws_budget_ended_abstain", "receive_budget")
                     try:
-                        raw = session.recv(min(RECEIVE_TIMEOUT_SECONDS, remaining))
+                        timeout = min(RECEIVE_TIMEOUT_SECONDS, remaining)
+                        if type(session) is BufferedKlineSession:
+                            raw, at_ms = session.recv_timed(timeout)
+                        else:
+                            raw = session.recv(timeout)
+                            at_ms = wall_ms()
                     except TimeoutError:
                         continue
                     frames += 1
                     payload = _bounded_json(raw)
                     if type(payload) is not dict:
                         raise DataValidationError("WS object envelope required")
-                    at_ms = wall_ms()
                     if type(at_ms) is not int or at_ms <= 0:
                         raise DataValidationError("WS wall clock must be positive UTC ms")
                     if _is_public_pong(payload):

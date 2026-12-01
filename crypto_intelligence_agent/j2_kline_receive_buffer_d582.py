@@ -1,0 +1,165 @@
+"""D582: bounded FIFO transport read-ahead for the PAPER kline socket only.
+
+Timestamp at application recv return, NOT server send time or NIC arrival.
+One reader, one existing validator/journal consumer, no financial callbacks
+in the reader. No pre-ACK promotion, replay, timestamp rewriting or network
+request. The queue is ephemeral; overflow/expiry is an explicit failure.
+"""
+from collections import deque
+import math
+import threading
+import time
+
+from .bybit_public_ws_once import MAX_FRAME_BYTES
+from .market_data import DataValidationError
+
+CAPACITY = 256
+MAX_QUEUE_AGE_MS = 10_000
+POLL_SECONDS = 0.25
+
+
+class KlineFrameAllowance:
+    """Shared receive budget across reconnects of a single finite lease."""
+    def __init__(self, limit):
+        if type(limit) is not int or not 1 <= limit <= 200_000:
+            raise DataValidationError("D582 invalid receive allowance")
+        self._remaining = limit
+        self._lock = threading.Lock()
+
+    def available(self):
+        with self._lock:
+            return self._remaining > 0
+
+    def consume(self):
+        with self._lock:
+            if not self._remaining:
+                raise DataValidationError("D582 receive budget exhausted")
+            self._remaining -= 1
+
+
+class BufferedKlineSession:
+    """The only consumer of the wrapped socket's recv method.
+
+    No injected clocks are used by the real D450 factory. The optional clock
+    is a test seam and never changes transport timestamps to match a candle.
+    """
+    def __init__(self, source, allowance, *, wall_ms=None):
+        if type(allowance) is not KlineFrameAllowance:
+            raise DataValidationError("D582 typed allowance required")
+        self._source = source
+        self._allowance = allowance
+        self._wall = wall_ms if wall_ms is not None else lambda: time.time_ns() // 1_000_000
+        self._condition = threading.Condition()
+        self._queue = deque()
+        self._thread = None
+        self._closed = False
+        self._failure = None
+        self._exhausted = False
+        self._received = self._peak = self._wait_max = 0
+
+    def send(self, payload):
+        # Same caller/connection and subscribe/heartbeat protocol as before.
+        self._source.send(payload)
+
+    def _fail_locked(self, kind):
+        self._failure = kind
+        self._queue.clear()
+        self._condition.notify_all()
+
+    def _reader(self):
+        try:
+            while True:
+                with self._condition:
+                    if self._closed or self._failure is not None:
+                        return
+                    if not self._allowance.available():
+                        self._exhausted = True
+                        self._condition.notify_all()
+                        return
+                try:
+                    raw = self._source.recv(POLL_SECONDS)
+                except TimeoutError:
+                    continue
+                # Capture immediately, before validation, locks and SQLite.
+                mono = time.monotonic_ns()
+                at = self._wall()
+                self._allowance.consume()
+                with self._condition:
+                    if self._closed:
+                        return
+                    self._received += 1
+                    if (type(raw) not in (str, bytes) or not 1 <= len(raw) <= MAX_FRAME_BYTES
+                            or type(at) is not int or at <= 0):
+                        self._fail_locked("D582 invalid buffered frame")
+                        return
+                    if len(self._queue) >= CAPACITY:
+                        self._fail_locked("D582 receive buffer overflow")
+                        return
+                    self._queue.append((raw, at, mono))
+                    self._peak = max(self._peak, len(self._queue))
+                    self._condition.notify()
+        except Exception as error:
+            # Fixed internal categories only. Never expose provider payload.
+            with self._condition:
+                if not self._closed:
+                    self._fail_locked("transport" if isinstance(error, (OSError, RuntimeError))
+                                      else "D582 receive reader failed")
+
+    def recv_timed(self, timeout):
+        if (type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0):
+            raise DataValidationError("D582 invalid receive timeout")
+        until = time.monotonic() + timeout
+        with self._condition:
+            if self._closed:
+                raise OSError("D582 closed")
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._reader, name="cia-kline-recv",
+                                                daemon=True)
+                self._thread.start()
+            while True:
+                if self._failure == "transport":
+                    raise OSError("D582 transport closed")
+                if self._failure is not None:
+                    raise DataValidationError(self._failure)
+                if self._closed:
+                    raise OSError("D582 closed")
+                if self._queue:
+                    raw, at, mono = self._queue.popleft()
+                    age = (time.monotonic_ns() - mono) // 1_000_000
+                    self._wait_max = max(self._wait_max, age)
+                    if age > MAX_QUEUE_AGE_MS:
+                        self._fail_locked("D582 receive buffer expired")
+                        raise DataValidationError(self._failure)
+                    return raw, at
+                if self._exhausted:
+                    raise DataValidationError("D582 receive budget exhausted")
+                left = until - time.monotonic()
+                if left <= 0:
+                    raise TimeoutError("D582 receive timeout")
+                self._condition.wait(left)
+
+    def recv(self, timeout):
+        # Protocol compatibility; the supervisor MUST use recv_timed instead.
+        return self.recv_timed(timeout)[0]
+
+    def close(self):
+        with self._condition:
+            if self._closed:
+                return
+            self._closed = True
+            self._queue.clear()
+            thread = self._thread
+            self._condition.notify_all()
+        try:
+            self._source.close()
+        finally:
+            if thread is not None:
+                thread.join(3)
+                if thread.is_alive():
+                    raise DataValidationError("D582 receive reader did not stop")
+
+    def sanitized_report(self):
+        with self._condition:
+            return {"received_frames": self._received, "peak_queued_frames": self._peak,
+                    "max_queue_wait_ms": self._wait_max,
+                    "reader_stopped": self._thread is None or not self._thread.is_alive()}
