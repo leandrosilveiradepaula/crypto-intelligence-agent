@@ -105,7 +105,7 @@ class D570AdmissionTests(unittest.TestCase):
         b["limits"]=replace(b["limits"],max_pending_open_orders=2)
         # D447 runs the normal risk screen before the locked health check.
         # The pending entry must still block any OTHER candidate.
-        self.assertEqual(self.reserve(b).status,"paper_margin_denied_risk_gate_blocked")
+        self.assertEqual(self.reserve(b).status,"paper_margin_denied_paper_risk_gate_blocked")
         from crypto_intelligence_agent.paper_open_health import _audit_paper_open_health_locked
         from crypto_intelligence_agent.market_data import DataValidationError
         intent=self.orders.load(pid).intent
