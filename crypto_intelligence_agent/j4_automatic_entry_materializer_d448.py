@@ -8,7 +8,7 @@ it records stop/targets before an assumed fill, allowing crash recovery.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal, localcontext
 from hashlib import sha256
 import json
@@ -22,7 +22,7 @@ from .j4_private_paper_ws_operator_d425 import (
     _MANIFEST, _JOURNAL, _SCHEMA, _owner_file, _private_directory,
     exclusive_paper_operator_lock, load_private_paper_routes,
 )
-from .market_data import DataValidationError
+from .market_data import DataGapError, DataValidationError
 from .paper_closed_route_archive_d502 import archive_closed_route
 from .paper_position_inspection import inspect_paper_position
 from .paper_runner_trailing import (
@@ -472,8 +472,7 @@ def _read_routes(home: Path) -> list[dict]:
     return data["positions"]
 
 
-def _route_position(home: Path, planned: dict) -> None:
-    existing = _read_routes(home)
+def _expected_route(planned: dict) -> dict:
     policy = _read_policy(planned["policy"])
     route = {
         "position_id": planned["position_id"],
@@ -490,6 +489,12 @@ def _route_position(home: Path, planned: dict) -> None:
             **continuous_runner_policy_payload(runner),
             "file": "runner-d566-" + sha256(planned["position_id"].encode("ascii")).hexdigest()[:24] + ".sqlite",
         }
+    return route
+
+
+def _route_position(home: Path, planned: dict) -> None:
+    existing = _read_routes(home)
+    route = _expected_route(planned)
     named = [x for x in existing if x["position_id"] == planned["position_id"]]
     if named:
         if len(named) != 1 or named[0] != route:
@@ -532,6 +537,25 @@ def _route_position(home: Path, planned: dict) -> None:
         raise DataValidationError("D448 route was not visible to held worker")
 
 
+def _preflight_new_route(home: Path, planned: dict) -> bool:
+    """Check route capacity before any new fill; no archive/write here."""
+    existing = _read_routes(home)
+    if any(x["position_id"] == planned["position_id"] for x in existing):
+        return False
+    if len(existing) >= _MAX_POSITIONS:
+        retained = []
+        for item in existing:
+            v = inspect_paper_position(home / _JOURNAL, item["position_id"]).balance
+            if not (v.confirmed_remaining_units == 0 and v.reserved_unfilled_units == 0
+                    and v.filled_exit_units == v.initial_confirmed_units):
+                retained.append(item)
+        existing = retained
+    if len(existing) >= _MAX_POSITIONS:
+        return False
+    prospective = existing + [_expected_route(planned)]
+    return len(_json({"schema_version": _SCHEMA, "positions": prospective}).encode("ascii")) <= _MAX_MANIFEST_BYTES
+
+
 def _report(status: str, *, position_count: int = 0,
             wrote_fill: bool = False) -> dict:
     return {
@@ -550,6 +574,7 @@ def materialize_observed_paper_entry(
     quote: BybitTickerQuote | None, as_of_ms: int,
     enable_hypothetical_open_fill: bool = False,
     paper_demo_ignore_book_depth: bool = False,
+    concurrent_risk_source=None, concurrent_risk_limits=None,
 ) -> dict:
     """Full-simulated-fill or recover FULL AUTO2 -> AUTO4 -> held D425 route.
 
@@ -564,6 +589,15 @@ def materialize_observed_paper_entry(
         return _report("hypothetical_open_fill_optin_required")
     now = _utc_ms(as_of_ms, "D448 accounting timestamp")
     home = _private_directory(private_paper_directory)
+    concurrent = concurrent_risk_source is not None or concurrent_risk_limits is not None
+    if concurrent:
+        from .j4_durable_paper_risk_d452 import DurablePaperRiskSource
+        from .paper_risk_gate import PaperRiskLimits
+        if (type(concurrent_risk_source) is not DurablePaperRiskSource
+                or type(concurrent_risk_limits) is not PaperRiskLimits
+                or concurrent_risk_source._home != home
+                or not concurrent_risk_source._conditional_daily_loss):
+            raise DataValidationError("D570 bound durable local PAPER risk source required")
     _plan_filename(intent_id)
     lock = _owner_locked(home)
     try:
@@ -657,10 +691,37 @@ def materialize_observed_paper_entry(
                     else quote.bid_price
                 ),
             )
-            saved = orders.append_events(
-                intent_id, (event,), as_of_ms=quote.received_at_ms,
-                opening_paper_health_path=position_path,
-            )
+            if concurrent:
+                from .paper_risk_gate import evaluate_paper_risk
+                try:
+                    current = concurrent_risk_source(quote)
+                    if current.pending_open_orders != 1:
+                        return _report("paper_entry_fill_pending_conflict")
+                    current = replace(
+                        current, pending_open_orders=0,
+                        mark_price_quote=max(quote.mark_price, event.hypothetical_reference_price_quote),
+                    )
+                    decision = evaluate_paper_risk(
+                        entry.intent, concurrent_risk_limits, current,
+                        decision_at_ms=quote.received_at_ms,
+                    )
+                    if not decision.allowed_for_paper_only:
+                        return _report("paper_entry_fill_risk_denied")
+                    if not _preflight_new_route(home, planned):
+                        return _report("paper_entry_fill_route_capacity")
+                except (DataGapError, DataValidationError, OSError):
+                    return _report("paper_entry_fill_risk_unavailable")
+            from .paper_open_health import PaperOpenHealthDenied
+            try:
+                saved = orders.append_events(
+                    intent_id, (event,), as_of_ms=quote.received_at_ms,
+                    opening_paper_health_path=position_path,
+                    allow_routed_paper_positions=concurrent,
+                )
+            except PaperOpenHealthDenied:
+                if concurrent:
+                    return _report("paper_entry_fill_health_denied")
+                raise
             wrote_fill = True
         if (saved.snapshot.status is not PaperOrderStatus.FILLED
                 or len(saved.events) != 1

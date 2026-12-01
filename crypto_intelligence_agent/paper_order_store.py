@@ -515,6 +515,7 @@ class SQLitePaperOrderJournal:
         decision_at_ms: int,
         position_journal_path: str | Path,
         margin_assessment: PaperMarginAssessment | None = None,
+        allow_routed_paper_positions: bool = False,
     ) -> "tuple[PaperOpenHealth, PaperOpenRiskReservation | None]":
         """Guard health + OPEN risk + reservation under ONE order-file lock.
 
@@ -525,6 +526,8 @@ class SQLitePaperOrderJournal:
         """
         from .paper_open_health import _audit_paper_open_health_locked
 
+        if type(allow_routed_paper_positions) is not bool:
+            raise DataValidationError("D570 explicit local PAPER admission flag required")
         self._check_paper_open_risk_inputs(intent, limits, observation)
         margin_receipt = (
             None if margin_assessment is None else
@@ -534,6 +537,7 @@ class SQLitePaperOrderJournal:
             health = _audit_paper_open_health_locked(
                 conn, self.path, position_journal_path,
                 decision_at_ms=decision_at_ms,
+                local_paper_intent=intent if allow_routed_paper_positions else None,
             )
             if not health.new_open_allowed:
                 return health, None
@@ -558,6 +562,7 @@ class SQLitePaperOrderJournal:
         self, intent_id: str, events: tuple[PaperOrderEvent, ...],
         *, as_of_ms: int,
         opening_paper_health_path: str | Path | None = None,
+        allow_routed_paper_positions: bool = False,
     ) -> PaperJournalEntry:
         """Atomically append hypothetical events AND checkpoint after full replay.
 
@@ -571,6 +576,9 @@ class SQLitePaperOrderJournal:
             raise DataValidationError("bounded immutable paper event batch required")
         if any(type(event) is not PaperOrderEvent for event in events):
             raise DataValidationError("paper event batch contains wrong type")
+        if (type(allow_routed_paper_positions) is not bool
+                or (allow_routed_paper_positions and opening_paper_health_path is None)):
+            raise DataValidationError("D570 local PAPER fill requires health guard")
         cutoff = _utc_ms(as_of_ms, "as_of_ms")
         with self._transaction() as conn:
             from .paper_open_health import _verify_locked_order_schema
@@ -585,15 +593,17 @@ class SQLitePaperOrderJournal:
                         or any(e.kind is not PaperOrderEventKind.FILL for e in events)):
                     raise DataValidationError("guarded PAPER fill requires OPEN FILL events")
                 from .paper_operator_kill_switch import _read_locked
-                from .paper_open_health import _audit_paper_open_health_locked
+                from .paper_open_health import _audit_paper_open_health_locked, PaperOpenHealthDenied
                 if _read_locked(conn).active:
                     raise DataValidationError("PAPER kill switch blocks new hypothetical OPEN fills")
                 health = _audit_paper_open_health_locked(
                     conn, self.path, opening_paper_health_path,
                     decision_at_ms=cutoff,
+                    local_paper_intent=previous.intent if allow_routed_paper_positions else None,
+                    local_paper_fill=allow_routed_paper_positions,
                 )
                 if not health.new_open_allowed:
-                    raise DataValidationError("PAPER position health blocks new OPEN fill")
+                    raise PaperOpenHealthDenied("PAPER position health blocks new OPEN fill")
             if cutoff < previous.snapshot.as_of_ms:
                 raise DataValidationError("paper checkpoint cannot go backwards")
             known = {e.event_id: _event_json(e) for e in previous.events}
