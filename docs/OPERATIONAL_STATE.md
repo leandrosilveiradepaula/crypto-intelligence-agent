@@ -2,7 +2,7 @@
 
 ## D566 — continuidade J2/J4/J5 (01/12/2026)
 
-D565 integrado no SHA `cedd92edc86d37a7504876376c3105287ad4bc11`, tree `42c6359d0c6fb7e3e84273ee51f4c7c37108c8c5`; CI `46657477821` e `46657477686` aprovadas, 3835 testes Linux. Issue #796 permanece aberta. Nenhuma publicação na VPS. D566 branch `chatgpt/d566-causal-cohort-fast-path`: coorte em lote, diagnóstico causal e trailing opcional contínuo integrado ao plano e painel. CI/merge pendentes no candidato. Auditoria owner bloqueada (job_unavailable), causa da coorte não concluída desconhecida. Próxima ação: validar SHA exato, revisar, integrar se verde e preparar aceitação PAPER sem alterar coleta/perfil. Ver [D566](J2_J4_CONTINUOUS_PAPER_D566.md).
+D565 integrado no SHA `cedd92edc86d37a7504876376c3105287ad4bc11`, tree `42c6359d0c6fb7e3e84273ee51f4c7c37108c8c5`; CI `46657477821` e `46657477686` aprovadas, 3835 testes Linux. Issue #796 permanece aberta. Nenhuma publicação na VPS. D566 branch `chatgpt/d566-causal-cohort-fast-path`: coorte em lote, diagnóstico causal e trailing opcional contínuo integrado ao plano e painel. CI inicial Linux/browser verdes; Windows 46661120930 falhou no fechamento de conexão SQLite da fixture, WinError 32 durante cleanup. Corrigido na mesma branch com contextlib.closing; revalidar CI completa. VPS health OK, túnel/broker ativos e leitura de serviço/job existente funciona em 14:17 UTC. Execução owner anteriormente bloqueada (job_unavailable), não confundir com VPS offline; causa da coorte não concluída desconhecida. Próxima ação: validar SHA exato, revisar, integrar se verde e preparar aceitação PAPER sem alterar coleta/perfil. Ver [D566](J2_J4_CONTINUOUS_PAPER_D566.md).
 
 
 ## D565 — laboratório configurável e diagnóstico das entradas (01/12/2026 UTC)

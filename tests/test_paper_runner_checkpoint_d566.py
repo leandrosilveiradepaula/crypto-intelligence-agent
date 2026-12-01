@@ -1,4 +1,5 @@
 """D566 long runner checkpoint, actual AUTO4 fixture and no exchange traffic."""
+from contextlib import closing
 from decimal import Decimal as D
 from pathlib import Path
 import sqlite3
@@ -138,7 +139,7 @@ class ContinuousRunnerCheckpointTests(unittest.TestCase):
         with self.assertRaises(DataValidationError):
             load_paper_runner_journal(self.path,self.position_path,self.id,
                 policy=PaperRunnerTrailPolicy(D(100),D(50),5000,5000),as_of_ms=T+100)
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("UPDATE paper_runner_state SET digest='bad'")
         with self.assertRaises(DataValidationError):
             self.load(0)
