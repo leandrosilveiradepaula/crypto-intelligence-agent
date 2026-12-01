@@ -10,7 +10,7 @@ snapshot can be reread/audited without another HTTP request after restart.
 """
 from __future__ import annotations
 
-from .j2_j4_paper_shutdown_d575 import PaperStopRequested, check_paper_stop, paper_stop_requested
+from .j2_j4_paper_shutdown_d575 import check_paper_stop
 
 from dataclasses import dataclass
 from decimal import Decimal, localcontext, Context

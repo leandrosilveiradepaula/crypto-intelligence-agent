@@ -10,7 +10,7 @@ The caller must invoke it in a dedicated unprivileged owner process.
 """
 from __future__ import annotations
 
-from .j2_j4_paper_shutdown_d575 import PaperStopRequested, check_paper_stop, paper_stop_requested
+from .j2_j4_paper_shutdown_d575 import PaperStopRequested, paper_stop_requested
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -209,7 +209,7 @@ def run_held_paper_without_n50(
         session_factory=session_factory, book=book, budget=budget,
         on_quote=on_quote,
         on_session_reset=router.begin_new_market_session,
-        stop_requested=stop_requested,
+        stop_requested=lambda: paper_stop_requested(stop_requested),
         **clock_args,
     )
     return {
@@ -548,7 +548,7 @@ def run_resident_paper_observer(
     try:
         persist("starting", last_cycle=0)
         while policy.max_cycles is None or attempts < policy.max_cycles:
-            if should_stop():
+            if paper_stop_requested(should_stop):
                 break
             attempts += 1
             persist("observing_public_lease", last_cycle=attempts)
@@ -624,7 +624,7 @@ def run_resident_paper_observer(
             persist("lease_ended_not_protected", last_cycle=attempts,
                     last_failure=primary_error)
             if policy.max_cycles is None or attempts < policy.max_cycles:
-                if should_stop():
+                if paper_stop_requested(should_stop):
                     break
                 sleep(policy.restart_pause_seconds)
         else:

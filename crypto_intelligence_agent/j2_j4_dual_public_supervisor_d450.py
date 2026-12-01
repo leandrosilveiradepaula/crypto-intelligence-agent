@@ -8,7 +8,7 @@ daemon, release, or new financial ledger is introduced.
 """
 from __future__ import annotations
 
-from .j2_j4_paper_shutdown_d575 import PaperStopRequested, check_paper_stop, paper_stop_requested
+from .j2_j4_paper_shutdown_d575 import check_paper_stop, paper_stop_requested
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass

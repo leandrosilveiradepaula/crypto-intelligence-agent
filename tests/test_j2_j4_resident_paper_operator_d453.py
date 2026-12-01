@@ -217,6 +217,31 @@ class ResidentPaperOperatorTests(unittest.TestCase):
             fd=_resident_lock(self.paper)
             os.close(fd)
 
+    def test_d575_stop_during_held_fallback_does_not_claim_coverage(self):
+        from threading import Event
+        stop=Event()
+        module="crypto_intelligence_agent.j2_j4_resident_paper_operator_d453."
+        def held(**kwargs):
+            self.assertFalse(kwargs["stop_requested"]())
+            stop.set()
+            self.assertTrue(kwargs["stop_requested"]())
+            return {"status":"held_paper_lease_stopped","orders_sent":False}
+        with patch(module+"run_dynamic_public_paper_lease_once",
+                   return_value={"status":"finite_public_paper_research_degraded","orders_sent":False}),patch(
+                   module+"run_held_paper_without_n50",side_effect=held) as fallback:
+            outcome=run_resident_paper_observer(
+                private_j2_directory=self.j2,private_paper_directory=self.paper,
+                config=SETTINGS,policy=ResidentPaperRunPolicy(self.budget,0,2),
+                should_stop=stop.is_set,**self.flags)
+        self.assertEqual(outcome["status"],"stopped")
+        self.assertEqual(outcome["cycles_attempted"],1)
+        self.assertEqual(outcome["held_only_fallbacks"],1)
+        self.assertEqual(outcome["primary_leases_completed"],0)
+        self.assertEqual(fallback.call_count,1)
+        recorded=json.loads((self.paper/"paper-operator-state-d453.json").read_text())
+        self.assertEqual(recorded["last_failure_class"],"degraded_primary")
+        self.assertFalse(recorded["position_monitoring_guaranteed"])
+
     def test_unexpected_primary_exception_still_uses_held_fallback(self):
         seen = []
         def primary():

@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## D575 — J4/J6: atualização do motor sem sessão intermediária
+
+D574 implantado, painel D572 validado com arquivo real. Motor configurado D572; verificar processo novo pelo job read-only. Em paralelo D575 candidato encerra cooperativamente REST/WS e fallback, preservando registros e status terminal. Aceite offline e CI; validação real de latência e liberação separadas, sem trocar motor antes da evidência D572. #796.
+
 ## D572 — J3/J5: histórico de pesquisas e reprodutibilidade
 
 D570 integrado e D571 com job VPS armado. Em paralelo, persistir relatórios D522/matrizes, reabrir D569 e resultados futuros no painel, validar integridade, reinício, falhas de gravação, escopo loopback e três larguras. Sem modificar perfil, coletor ou motor. Código candidato, CI/release posteriores. #796.

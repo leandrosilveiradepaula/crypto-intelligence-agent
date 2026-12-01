@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## D574/D575 — atualização acumulada, parada cooperativa
+
+Não exigir execução de versões intermediárias quando a árvore integrada mais recente incorpora correções aprovadas. D574 escolheu D572 diretamente e preservou perfil/ledger/coleta; não interrompeu processo D566. D575 candidato repassa o pedido de parada do CLI aos limites existentes de REST e WS e ao fallback, sem inventar encerramentos financeiros, sem publicar histórico parcial e sem iniciar novos callbacks financeiros após observar stop. Manter falhas reais distintas de pedido de parada. Nunca afirmar stop nativo ou cobertura contínua. Não prometer prazo absoluto de 25s sem medir transportes/transações reais; novos releases continuam sujeitos a gate de estado e custódia. #796.
+
 ## D572 — persistência do laboratório sem ampliar privilégios
 
 Guardar a matriz exata e o estado completo do relatório D522 com hashes, arquivos 0600 exclusivos, em subdiretório 0700 da política já autorizado para escrita. Reusar validação D522; catálogo separado e leitura D569 somente leitura. Até 128 pesquisas e páginas de 12, sem exclusão automática. Relatório não salvo permanece na memória e não pode ser descartado por outra pesquisa; nova tentativa tenta salvar antes. Consulta de arquivo não altera perfil nem job atual. Não reexecutar pesquisa, aumentar acesso ou alterar motor. Código candidato; D571 em implantação condicionada. #796.
