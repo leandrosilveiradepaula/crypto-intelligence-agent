@@ -327,6 +327,24 @@ class Provisional50PaperCycleTests(unittest.TestCase):
         # has not delivered the current confirmed candle.
         self.assertEqual(self.cycle.sanitized_report()["pending_paper_open_count"], 0)
 
+    def test_d565_complete_cohort_reports_stage_not_zero_signals(self):
+        self.all_closes()
+        prefix = "crypto_intelligence_agent.j2_j4_public_paper_cycle_d449."
+        with patch(prefix + "read_bybit_closed_research_series",
+                   side_effect=DataGapError("fixture history")):
+            for _ in range(3):
+                self.assertEqual(self.cycle._prepare(now_ms=RECEIPT), "closed_history_incomplete")
+        with patch(prefix + "evaluate_observed_bybit_research",
+                   side_effect=DataValidationError("fixture invalid input")):
+            self.assertEqual(self.cycle._prepare(now_ms=RECEIPT), "closed_history_incomplete")
+        counts = self.cycle.sanitized_report()["event_counts"]
+        self.assertEqual(counts["cohort_preparation_attempted"], 1)
+        self.assertEqual(counts["cohort_ws_history_rejected_seen"], 1)
+        self.assertEqual(counts["cohort_indicator_evaluation_rejected_seen"], 1)
+        self.assertNotIn("cohort_researched", counts)
+        self.assertNotIn("cohort_technical_hypotheses", counts)
+        self.assertFalse((self.private / "paper-routes.json").exists())
+
     def test_stale_cohort_abstains_and_does_not_guess_margin(self):
         self.all_closes()
         self.assertEqual(

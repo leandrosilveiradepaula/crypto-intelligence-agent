@@ -16,6 +16,7 @@ from .bybit_public_ticker_supervisor_d386 import _FAILURE_CLASSES as _TICKER_CLA
 from .bybit_ws_supervisor import _SAFE_REJECTION_CLASSES as _KLINE_CLASSES
 from .j4_private_paper_ws_operator_d425 import _private_directory, _owner_file
 from .market_data import DataValidationError
+from .j5_paper_decision_funnel_d509 import SAFE_PAPER_EVENT_COUNTS
 
 _FILENAME = "paper-last-public-lease-d459.json"
 _BASE = frozenset((
@@ -127,8 +128,15 @@ def read_last_paper_lease(*, directory: Path, now_ms: int) -> dict:
             parse_constant=lambda _: (_ for _ in ()).throw(
                 DataValidationError("D470 nonfinite number")),
         )
-        if type(value) is not dict or set(value) not in (_BASE, _BASE | _D469):
+        if (type(value) is not dict or
+                set(value) - {"paper_event_counts"} not in (_BASE, _BASE | _D469)):
             raise DataValidationError("D470 unexpected local diagnostic schema")
+        if "paper_event_counts" in value:
+            events = value["paper_event_counts"]
+            if (type(events) is not dict or set(events) - SAFE_PAPER_EVENT_COUNTS
+                    or any(type(v) is not int or not 0 <= v <= _COUNT_CAP
+                           for v in events.values())):
+                raise DataValidationError("D470 unexpected PAPER event counts")
         v = value
         ts = v["observed_at_ms"]
         if (v["schema_version"] != "d459-operator-public-lease-diagnostic-v1"
