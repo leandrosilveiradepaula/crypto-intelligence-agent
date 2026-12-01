@@ -11,6 +11,7 @@ The caller must invoke it in a dedicated unprivileged owner process.
 from __future__ import annotations
 
 from .j2_j4_paper_shutdown_d575 import PaperStopRequested, paper_stop_requested
+from .j2_kline_receive_buffer_d582 import summarize_receive_buffers
 from .j2_j4_paper_failure_d579 import (
     PaperPrimaryProgress, classify_primary_failure, held_summary,
 )
@@ -410,7 +411,7 @@ def run_resident_paper_observer(
                 "transport_disconnected", "frame_budget_exhausted",
                 "reconnection_deferred", "receive_budget",
                 "invalid_or_gapped_market_data",
-                "paired_public_stream_stopped",
+                "paired_public_stream_stopped", "ws_receive_buffer_unconsumed",
             ))
             return value if type(value) is str and value in safe else "none_or_unknown"
         # D469: the D466 evidence retained 50/50 real confirmed closes
@@ -489,6 +490,8 @@ def run_resident_paper_observer(
                 events.get("cohort_researched"),
             ),
             "kline_failure_category": bounded_failure("kline_failure_category"),
+            "kline_receive_buffer_summary": summarize_receive_buffers(
+                stream.get("kline_receive_buffer")) if returned else None,
             "kline_confirmed_events_appended": counter("kline_confirmed_events_appended"),
             "kline_postclose_trade_clock_accepted": counter("kline_postclose_trade_clock_accepted"),
             "kline_temporal_discard_count": counter("kline_temporal_discard_count"),

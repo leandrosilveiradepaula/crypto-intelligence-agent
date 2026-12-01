@@ -167,3 +167,47 @@ class BufferedKlineSession:
             return {"received_frames": self._received, "peak_queued_frames": self._peak,
                     "max_queue_wait_ms": self._wait_max,
                     "reader_stopped": self._thread is None or not self._thread.is_alive()}
+
+
+def summarize_receive_buffers(value):
+    """Finite, count-only evidence. Empty/legacy/invalid means unavailable."""
+    if type(value) is not list or not 1 <= len(value) <= 4:
+        return None
+    keys = {"received_frames", "peak_queued_frames", "max_queue_wait_ms", "reader_stopped"}
+    for item in value:
+        if (type(item) is not dict or set(item) != keys
+                or type(item["received_frames"]) is not int
+                or not 0 <= item["received_frames"] <= 200_000
+                or type(item["peak_queued_frames"]) is not int
+                or not 0 <= item["peak_queued_frames"] <= min(CAPACITY, item["received_frames"])
+                or type(item["max_queue_wait_ms"]) is not int
+                or not 0 <= item["max_queue_wait_ms"] <= 5_000_000
+                or type(item["reader_stopped"]) is not bool):
+            return None
+    total = sum(x["received_frames"] for x in value)
+    if total > 200_000:
+        return None
+    return {
+        "sessions": len(value),
+        "received_frames": total,
+        "peak_queued_frames": max(x["peak_queued_frames"] for x in value),
+        "max_queue_wait_ms": max(x["max_queue_wait_ms"] for x in value),
+        "all_readers_stopped": all(x["reader_stopped"] for x in value),
+    }
+
+
+def valid_receive_summary(value):
+    if type(value) is not dict or set(value) != {
+        "sessions", "received_frames", "peak_queued_frames",
+        "max_queue_wait_ms", "all_readers_stopped",
+    }:
+        return False
+    return (
+        type(value["sessions"]) is int and 1 <= value["sessions"] <= 4
+        and type(value["received_frames"]) is int and 0 <= value["received_frames"] <= 200_000
+        and type(value["peak_queued_frames"]) is int
+        and 0 <= value["peak_queued_frames"] <= min(CAPACITY, value["received_frames"])
+        and type(value["max_queue_wait_ms"]) is int
+        and 0 <= value["max_queue_wait_ms"] <= 5_000_000
+        and type(value["all_readers_stopped"]) is bool
+    )

@@ -1,5 +1,6 @@
 """D582 exercises the actual ordered supervisor and SQLite close journal."""
 from collections import deque
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -45,6 +46,19 @@ class Burst:
 
 
 class BufferTests(unittest.TestCase):
+    def test_count_only_buffer_summary(self):
+        from crypto_intelligence_agent.j2_kline_receive_buffer_d582 import summarize_receive_buffers, valid_receive_summary
+        one={"received_frames":51,"peak_queued_frames":50,"max_queue_wait_ms":4100,"reader_stopped":True}
+        two={"received_frames":20,"peak_queued_frames":3,"max_queue_wait_ms":40,"reader_stopped":False}
+        out=summarize_receive_buffers([one,two])
+        self.assertEqual(out,{"sessions":2,"received_frames":71,"peak_queued_frames":50,
+                              "max_queue_wait_ms":4100,"all_readers_stopped":False})
+        self.assertTrue(valid_receive_summary(out))
+        self.assertIsNone(summarize_receive_buffers([]))
+        self.assertIsNone(summarize_receive_buffers([dict(one,secret="not exported")]))
+        self.assertIsNone(summarize_receive_buffers([dict(one,received_frames=True)]))
+        self.assertIsNone(summarize_receive_buffers([dict(one,received_frames=200000),two]))
+
     def test_fifo_original_receipts_and_clean_stop(self):
         src = Burst(["one", "two", "three"])
         stamps = iter((101, 102, 103))
@@ -176,7 +190,7 @@ class BufferTests(unittest.TestCase):
                 self.assertEqual(out.subscriptions_acknowledged,1)
                 self.assertEqual(len(callbacks),50)
                 self.assertEqual([x[0] for x in callbacks],["kline.60."+s for s in symbols])
-                with sqlite3.connect(path) as con:
+                with closing(sqlite3.connect(path)) as con:
                     rows=con.execute("SELECT received_ms,payload FROM confirmed").fetchall()
                 self.assertEqual(len(rows),50)
                 lags=[at-json.loads(payload)["server_ms"] for at,payload in rows]
