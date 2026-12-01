@@ -543,6 +543,13 @@ async function loadDecisionFunnel() {
     decisionMetric(steps, "Posições PAPER criadas", number(e.paper_position_created));
     const names = {
       cohort_rest_ws_join_rejected_seen:"Junção causal REST + WS rejeitada (ocorreu no ciclo)",
+      cohort_join_input_seen:"Escopo, hora ou callback incompatível",
+      cohort_join_archive_seen:"Arquivo REST não passou na integridade/continuidade",
+      cohort_join_journal_seen:"Diário WS indisponível ou inválido",
+      cohort_join_missing_receipt_seen:"Faltou comprovante WS para a hora exata",
+      cohort_join_receipt_identity_seen:"Identidade do comprovante WS divergiu",
+      cohort_join_server_lag_seen:"Fechamento WS recebido com atraso superior a 3s",
+      cohort_join_clock_seen:"Cronologia do servidor ou do último negócio incompatível",
       cohort_ws_history_rejected_seen:"Histórico WS rejeitado (ocorreu no ciclo)",
       cohort_indicator_evaluation_rejected_seen:"Dados rejeitados na avaliação dos indicadores (ocorreu no ciclo)",
       cohort_last_bar_mismatch_seen:"Última vela não corresponde ao fechamento (ocorreu no ciclo)",

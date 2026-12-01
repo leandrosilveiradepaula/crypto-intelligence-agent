@@ -345,6 +345,27 @@ class Provisional50PaperCycleTests(unittest.TestCase):
         self.assertNotIn("cohort_technical_hypotheses", counts)
         self.assertFalse((self.private / "paper-routes.json").exists())
 
+    def test_d566_failed_join_is_throttled_without_relaxing_gate(self):
+        from crypto_intelligence_agent.j2_rest_ws_causal_warmup_d462 import CausalWarmupRejected
+        self.all_closes()
+        # This is a deliberately injected join failure, not a market result.
+        self.cycle._rest_warmup = object()
+        prefix = "crypto_intelligence_agent.j2_j4_public_paper_cycle_d449."
+        with patch(prefix + "read_causal_rest_warmup_ws_cohort",
+                   side_effect=CausalWarmupRejected("server_lag")) as read:
+            self.assertEqual(self.cycle._prepare(now_ms=RECEIPT),"closed_history_incomplete")
+            for n in range(1,100):
+                self.assertEqual(self.cycle._prepare(now_ms=RECEIPT+n),"closed_history_incomplete")
+            self.assertEqual(read.call_count,1)
+            self.assertEqual(self.cycle._prepare(now_ms=RECEIPT+1000),"closed_history_incomplete")
+            self.assertEqual(read.call_count,2)
+            self.assertEqual(self.cycle._prepare(now_ms=RECEIPT+120001),"closed_cohort_stale")
+            self.assertEqual(read.call_count,2)
+        events=self.cycle.sanitized_report()["event_counts"]
+        self.assertEqual(events["cohort_join_server_lag_seen"],1)
+        self.assertNotIn("cohort_researched",events)
+        self.assertFalse((self.private/"paper-routes.json").exists())
+
     def test_stale_cohort_abstains_and_does_not_guess_margin(self):
         self.all_closes()
         self.assertEqual(

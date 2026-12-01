@@ -36,7 +36,10 @@ from .j4_private_paper_ws_operator_d425 import (
 )
 from .market_data import DataGapError, DataValidationError
 from .j2_rest_n50_history_d461 import RestN50History
-from .j2_rest_ws_causal_warmup_d462 import read_causal_rest_warmup_ws_close
+from .j2_rest_ws_causal_warmup_d462 import (
+    CAUSAL_REJECTION_REASONS, CausalWarmupRejected,
+    read_causal_rest_warmup_ws_cohort,
+)
 from .paper_causal_fill_d394 import _checked_market
 from .paper_intrahour_quote_router_d391 import PaperIntrahourQuoteRouter
 from .paper_margin_preflight import (
@@ -196,6 +199,7 @@ class PublicPaperCycle:
         self._closes: dict[str, tuple[int, int]] = {}
         self._ranked: tuple[_Candidate, ...] = ()
         self._prepared_close_ms: int | None = None
+        self._rest_join_retry_at_ms = 0
         self._attempted: set[str] = set()
         self._pending: dict[str, str] = {}
         self._router: PaperIntrahourQuoteRouter | None = None
@@ -296,6 +300,7 @@ class PublicPaperCycle:
             self._closes[symbol] = (open_ms, received_ms)
             self._ranked = ()
             self._prepared_close_ms = None
+            self._rest_join_retry_at_ms = 0
             self._attempted.clear()
             self._count("confirmed_close_observed")
             return "confirmed_close_buffered"
@@ -323,17 +328,30 @@ class PublicPaperCycle:
             return self._preparation_abstention("closed_cohort_stale",
                 "cohort_stale_seen")
         self._counts.setdefault("cohort_preparation_attempted", 1)
+        joined_cohort = None
+        if self._rest_warmup is not None:
+            # Failed immutable joins must not re-decode 50 histories on every
+            # ticker. Retry only after 1s, with the same existing age gate.
+            # Pending fills and held exits are handled BEFORE this method.
+            if now_ms < self._rest_join_retry_at_ms:
+                return "closed_history_incomplete"
+            try:
+                joined_cohort = read_causal_rest_warmup_ws_cohort(
+                    history=self._rest_warmup, scope=self._scope,
+                    journal_path=self._closed, open_ms=close+1-HOUR_MS,
+                    receipts={s: event[1] for s, event in self._closes.items()},
+                )
+            except (DataGapError, DataValidationError) as exc:
+                self._rest_join_retry_at_ms = now_ms + 1000
+                if isinstance(exc, CausalWarmupRejected) and exc.reason in CAUSAL_REJECTION_REASONS:
+                    self._counts.setdefault("cohort_join_" + exc.reason + "_seen", 1)
+                return self._preparation_abstention(
+                    "closed_history_incomplete", "cohort_rest_ws_join_rejected_seen")
         studies = {}
         for symbol in sorted(self._symbols):
             try:
-                if self._rest_warmup is not None:
-                    joined = read_causal_rest_warmup_ws_close(
-                        history=self._rest_warmup,
-                        scope=self._scope, journal_path=self._closed,
-                        symbol=symbol, open_ms=close+1-HOUR_MS,
-                        received_ms=self._closes[symbol][1],
-                    )
-                    series = joined.series
+                if joined_cohort is not None:
+                    series = joined_cohort[symbol].series
                 else:
                     series = read_bybit_closed_research_series(
                         self._closed, scope=self._scope, symbol=symbol,
