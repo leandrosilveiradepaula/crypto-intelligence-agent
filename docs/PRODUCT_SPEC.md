@@ -1,5 +1,9 @@
 # Especificação do produto
 
+## D570 — carteira PAPER com posições simultâneas
+
+Número de posições variável conforme sinais, margem e limites existentes, uma posição líquida por ativo. Uma entrada pendente por vez para reservar risco sem duplicação; monitorar todas as posições em paralelo no feed existente. Reconciliar rotas locais, revalidar risco e preços no preenchimento, manter parciais/trailing e proteção hipotética sem alegar stop nativo. Não permite ordens reais. Código candidato e aceite: docs/J4_MULTIPLE_PAPER_POSITIONS_D570.md.
+
 ## D568 — continuidade da simulação após fills precificados
 
 Orçamento de perda diária PAPER condicional calculado pelo replay do diário existente e custos congelados na abertura, sem funding verificado e sem autoridade financeira real. Registros ausentes ou inconsistentes não são zero. Limites e proteções permanecem; UI explicita estágio de contrato, risco e avaliação. Pesquisa aceita nomes em português UTF-8. Código candidato e aceite em docs/J4_PAPER_DAILY_LOSS_D568.md.
