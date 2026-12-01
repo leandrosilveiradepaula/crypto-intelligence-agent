@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from crypto_intelligence_agent.bybit_public_j1_transport import (
     BoundedBybitPublicClient, J1BybitCaptureError,
 )
+from crypto_intelligence_agent.j1_n50_ws_epoch_rotation import load_active_n50_ws_epoch
 from crypto_intelligence_agent.j3_acquisition_permit_d551 import permit_for_campaign
 from crypto_intelligence_agent.j3_derivatives_history_d536 import collect_derivatives, trade_coverage
 from crypto_intelligence_agent.j3_exact_history_d543 import collect_exact_batch
@@ -29,7 +30,7 @@ from crypto_intelligence_agent.j3_long_history_d528 import load_plan
 from crypto_intelligence_agent.j3_mark_campaign_d547 import replay_readiness
 from crypto_intelligence_agent.j3_local_supervisor_d558 import (
     Coverage, STATE_FILE, claim, decode_state, halt, initial_state, next_action,
-    rest_allowed, settle, window,
+    rest_allowed, reviewed_progress_pause, settle, window, PAUSE_MS, HOUR_MS,
 )
 from crypto_intelligence_agent.j4_automatic_entry_materializer_d448 import (
     _read_owner_bytes, _atomic_private_write,
@@ -48,6 +49,13 @@ SYSTEMCTL="/usr/bin/systemctl"
 J1_WS="cia-j1-n50-ws"
 J1_ROTATE="cia-j1-n50-ws-rotate"
 J1_REST="cia-j1-rest-hourly"
+J1_EPOCH=BASE/"j1-n50-ws-epochs/active"
+EXPECTED_ROTATION_GUARD=(
+    "{ path=/home/cia-probe/agent/ws-venv/bin/python ; argv[]="
+    "/home/cia-probe/agent/ws-venv/bin/python -I -B "
+    "/opt/cia-collection-supervisor/repo/scripts/run_j3_local_supervisor_d558.py rest-gate"
+    " ; ignore_errors=no"
+)
 COMPETITORS=(
     "cia-j3-research@*.service", "cia-j3-history-*.service",
     J1_WS+".service", J1_ROTATE+".service", J1_REST+".service",
@@ -80,16 +88,55 @@ def command(*args):
     return result.stdout.strip()
 
 
+def rotation_not_due_after_guard_skip():
+    """Do not turn arbitrary exec-condition results into success.
+
+    Rotation's own 36h policy does no GET while an epoch is young.
+    Check the exact installed guard, live pointer/cache, and leave one hour
+    of margin before renewal becomes due. This does not approve N50 signals
+    or repair a failed, due, expired or ambiguous rotation.
+    """
+    raw=command("show","-P","ExecCondition",J1_ROTATE+".service")
+    if ("\n" in raw or " } {" in raw
+            or raw.split(" ; start_time=",1)[0]!=EXPECTED_ROTATION_GUARD
+            or " ; start_time=" not in raw or not raw.endswith(" }")):
+        return False
+    exit_us=command("show","-P","ExecMainExitTimestampMonotonic",J1_WS+".service")
+    if (not exit_us.isascii() or not exit_us.isdecimal()
+            or len(exit_us)>20 or int(exit_us)==0):
+        return False
+    elapsed_us=time.monotonic_ns()//1000-int(exit_us)
+    if not 0<=elapsed_us<=70*60*1_000_000:
+        return False
+    n=now_ms()
+    epoch=load_active_n50_ws_epoch(state_directory=J1_EPOCH,current_at_ms=n,
+                                   allow_private_pointer_read=True)
+    return (epoch.status=="active_n50_ws_epoch_revalidated"
+            and type(epoch.activated_at_ms) is int
+            and 0<=n-epoch.activated_at_ms<35*HOUR_MS)
+
+
 def j1_quiescent_and_healthy():
+    def deny(reason):
+        emit(status="j1_gate_deferred",gate_reason=reason,public_gets=0)
+        return False
     if command("list-units","--type=service","--state=active,activating,deactivating",
                "--no-legend","--plain",*COMPETITORS):
-        return False
+        return deny("competing_service")
     for name in (J1_WS,J1_ROTATE):
         if command("show","-P","ActiveState",name+".timer")!="active":
-            return False
-        if command("show","-P","Result",name+".service")!="success":
-            return False
-    return command("show","-P","ActiveState",J1_REST+".timer")=="inactive"
+            return deny("required_timer_inactive")
+    if command("show","-P","Result",J1_WS+".service")!="success":
+        return deny("ws_result_not_success")
+    if command("show","-P","ActiveState",J1_REST+".timer")!="inactive":
+        return deny("rest_fallback_active")
+    rotation=command("show","-P","Result",J1_ROTATE+".service")
+    if rotation=="success":
+        return True
+    if rotation=="exec-condition" and rotation_not_due_after_guard_skip():
+        emit(status="rotation_not_due_epoch_validated",public_gets=0)
+        return True
+    return deny("rotation_not_healthy_or_due")
 
 
 @contextmanager
@@ -168,14 +215,14 @@ def collect_one(home,plan,permit,state,deadline):
         outcome="ok"
         if client.requests_attempted==0 and after==state.coverage and now_ms()>=deadline-30_000:
             outcome="window_elapsed_no_get"
-        return after,outcome,client.requests_attempted
+        return after,outcome,client.requests_attempted,None
     except J1BybitCaptureError as exc:
         # Only the documented 10006 with evidence of persisted progress qualifies.
         # Any other network/access/region/integrity failure stays latched.
         if str(exc)!="provider_rate_limit_no_retry" or client.last_provider_retcode!=10006:
             raise
         after=update_dataset(home,plan,state.coverage,dataset)
-        return after,"rate_limit",client.requests_attempted
+        return after,"rate_limit",client.requests_attempted,client.sanitized_quota_fields()
 
 
 def initialize(a):
@@ -261,6 +308,7 @@ def tick():
                 # Durable claim BEFORE any GET. J1 REST ExecCondition now defers.
                 pending=claim(state,start)
                 save_state(pending)
+                quota=None
                 try:
                     if not j1_quiescent_and_healthy():
                         result=settle(pending,actual,now_ms(),outcome="competing_service",gets=0)
@@ -269,8 +317,13 @@ def tick():
                         result=settle(pending,actual,now_ms(),outcome="window_elapsed_no_get",gets=0)
                         gets=0
                     else:
-                        after,outcome,gets=collect_one(home,plan,permit,pending,slot[1])
-                        result=settle(pending,after,now_ms(),outcome=outcome,gets=gets)
+                        after,outcome,gets,quota=collect_one(home,plan,permit,pending,slot[1])
+                        pause=reviewed_progress_pause(quota) if outcome=="rate_limit" else PAUSE_MS
+                        result=settle(pending,after,now_ms(),outcome=outcome,gets=gets,
+                                      rate_limit_pause_ms=PAUSE_MS if pause is None else pause)
+                        if outcome=="rate_limit" and pause is None:
+                            # Preserve reconciled progress but latch uncertain provider metadata.
+                            result=halt(result,now_ms(),"unclassified_failure")
                 except (MarketDataError,J1BybitCaptureError,OSError,ValueError,TypeError,
                         ArithmeticError,RuntimeError,sqlite3.Error,subprocess.SubprocessError) as exc:
                     result=halt(pending,now_ms(),"unclassified_failure")
@@ -281,7 +334,8 @@ def tick():
                 save_state(result)
                 emit(status=result.mode,reason=result.reason,dataset=action,
                      coverage=asdict(result.coverage),not_before_ms=result.not_before_ms,
-                     public_gets=gets,automatic_retry=False)
+                     public_gets=gets,automatic_retry=False,
+                     **({"provider_retcode":10006,**quota} if quota is not None else {}))
                 return 0
     except BlockingIOError:
         emit(status="deferred_history_lock_busy",public_gets=0)

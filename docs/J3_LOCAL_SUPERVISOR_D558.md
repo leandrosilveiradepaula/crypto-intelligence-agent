@@ -74,3 +74,47 @@ real da API. D558 ainda não instalado no momento da implementação;
 D557 continua sob gates reais. Dados históricos 2.646.760/5.245.798
 (50,45%), mark 0/5.587.323, último terminal 29/11 01:00:08 UTC.
 A aquisição completa não implica lucro ou validação financeira.
+
+## D564 — separar rotação dispensada de falha e retomar com espera fundamentada
+
+01/12 02:36 UTC: D563 antecipou o prazo após 6h24m de pausa (job
+01a04676a1bb49ee83a0b38926244762 exit0); o tick real não fez GET porque
+J1 rotate estava Result=exec-condition: o próprio rest-gate D558 havia
+adiado a rotação às 02:01 UTC. J1 WS 50/50 às 02h, nenhum concorrente,
+coorte revalidada offline (job 0260bb6b66b94b3c9703fe9b13670b0d, idade
+15,416h), logo rotação de 36h ainda não devida. Não confundir com nova
+rejeição do provedor. D564 mantém os gates anteriores; reconhece somente
+exec-condition do guard exato com WS recente e epoch integralmente
+revalidada com pelo menos 1h de margem antes de 36h. Falha real, expiração,
+configuração inesperada, serviço concorrente, WS inválido ou fallback
+REST ativo continuam vetos. Logs agora discriminam os motivos.
+
+D564: para novo retCode10006 inequívoco com avanço persistido e quota
+sem headers (ou reset observado válido no intervalo 0..10 min), pausa
+local de 1h (>= reset observado + 60s), sem retry interno, mesmos slots,
+50 GET e 10s de pacing. Não é garantia da Bybit: documentação oficial
+https://bybit-exchange.github.io/docs/v5/rate-limit e /docs/v5/error
+explica janela por segundo e cabeçalhos, não fixa 24h para 10006.
+Headers presentes com reset desconhecido/fora do limite do parser
+latch para revisão, preservando cobertura; zero progresso mantém halt
+e guard de 24h originais. 403/access/region/outros erros não relaxados.
+D563 antecipação única já aplicada, não encurtar estado legado novamente.
+Schema D558 permanece idêntico, compatível com executor D560 instalado.
+Não alterar ranking, perfil, motor PAPER, fontes/IP, limites ou reservas.
+D461 já reusa snapshot exatamente igual; reaproveitamento inter-horas
+exige preservar proveniência/tempo de cada vela e contrato de dados,
+não foi alterado aqui. CI/revisão e release isolado do supervisor
+pendentes; não substituir checkout em uso nem iniciar campanha paralela.
+
+### Release isolado D564
+
+`upgrade_local_supervisor_d564_once.sh --confirm-supervisor-code-only SHA TREE HOST`
+reusa o timer D558, instala checkout root-controlado separado e apenas
+override de WorkingDirectory/ExecStart do supervisor. Mantém o checkout
+D558 original dos guards J1/REST e seus hashes, state D558 e D560 intactos.
+Testes focados offline como owner, SHA/tree integrados após CI, janela
+UTC :05–:08 ou :42–:49, sem coleta/pesquisa/rotação concorrente, timer
+pausado somente durante a troca e restaurado antes do aceite. Sem start
+manual de serviço, nova autorização de rede ou migração. Falha restaura
+o override e timer e retém o checkout novo para revisão. Não instalar
+enquanto houver lote ativo, não alterar deadline existente na migração.

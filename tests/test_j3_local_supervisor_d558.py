@@ -1,6 +1,7 @@
 """D558 offline state-machine and local scheduler contracts."""
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 import os
 import shutil
 import subprocess
@@ -11,7 +12,7 @@ from unittest.mock import patch
 
 from crypto_intelligence_agent.j3_local_supervisor_d558 import (
     Coverage, PAUSE_MS, claim, decode_state, halt, initial_state, next_action,
-    rest_allowed, settle, window,
+    rest_allowed, reviewed_progress_pause, settle, window, PROGRESS_PAUSE_MS,
 )
 from crypto_intelligence_agent.market_data import DataValidationError
 from scripts import run_j3_local_supervisor_d558 as runner
@@ -64,6 +65,27 @@ class LocalSupervisorPolicyTests(unittest.TestCase):
         self.assertFalse(rest_allowed(recovered,stop+PAUSE_MS-1))
         self.assertTrue(rest_allowed(recovered,stop+PAUSE_MS))
         self.assertEqual(next_action(recovered,START+PAUSE_MS+18*60_000),"trade-5m")
+
+    def test_d564_adaptive_pause_preserves_legacy_state_and_no_progress_latch(self):
+        self.assertEqual(reviewed_progress_pause({"provider_quota_headers_present":False}),HOUR)
+        self.assertEqual(reviewed_progress_pause({"provider_quota_headers_present":True,
+            "provider_reset_header_delta_ms":600000}),HOUR)
+        for quota in ({"provider_quota_headers_present":True},
+                      {"provider_quota_headers_present":True,"provider_reset_header_delta_ms":600001}):
+            self.assertIsNone(reviewed_progress_pause(quota))
+        pending=claim(init(),START)
+        after=settle(pending,replace(BASE,trade_saved=3000),START+1000,
+                     outcome="rate_limit",gets=2,rate_limit_pause_ms=PROGRESS_PAUSE_MS)
+        self.assertEqual(after.not_before_ms,START+1000+HOUR)
+        self.assertEqual(decode_state(after.encode()),after)
+        self.assertEqual(next_action(after,START+HOUR),"cooldown")
+        self.assertFalse(rest_allowed(after,START+HOUR))
+        zero=settle(pending,BASE,START+1000,outcome="rate_limit",gets=1,
+                    rate_limit_pause_ms=PROGRESS_PAUSE_MS)
+        self.assertEqual(zero.mode,"halted")
+        self.assertEqual(zero.not_before_ms,START+1000+PAUSE_MS)
+        with self.assertRaises(DataValidationError):
+            settle(pending,BASE,START+1000,outcome="rate_limit",gets=1,rate_limit_pause_ms=0)
 
     def test_zero_progress_and_unknown_failure_latch(self):
         pending=claim(init(),START)
@@ -123,12 +145,20 @@ class RunnerTests(unittest.TestCase):
         return rc,saved,fetch.call_count
 
     def test_claim_before_io_and_durable_cooldown(self):
-        rc,saved,gets=self.exercise(init(),result=(replace(BASE,trade_saved=3000),"rate_limit",2))
+        rc,saved,gets=self.exercise(init(),result=(replace(BASE,trade_saved=3000),"rate_limit",2,{"provider_quota_headers_present":False}))
         self.assertEqual((rc,gets),(0,1))
         self.assertEqual(len(saved),2)
-        self.assertEqual(saved[-1].not_before_ms,START+PAUSE_MS)
+        self.assertEqual(saved[-1].not_before_ms,START+PROGRESS_PAUSE_MS)
         self.assertFalse(rest_allowed(saved[-1],START))
         self.assertEqual(decode_state(saved[-1].encode()),saved[-1])
+
+    def test_unknown_reset_latches_preserving_progress(self):
+        rc,saved,gets=self.exercise(init(),result=(replace(BASE,trade_saved=3000),
+            "rate_limit",2,{"provider_quota_headers_present":True}))
+        self.assertEqual((rc,gets),(0,1))
+        self.assertEqual(saved[-1].mode,"halted")
+        self.assertEqual(saved[-1].coverage.trade_saved,3000)
+        self.assertTrue(saved[-1].block_rest)
 
     def test_interrupted_competing_and_unknown_do_not_retry(self):
         rc,saved,gets=self.exercise(claim(init(),START))
@@ -140,6 +170,51 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual((rc,gets),(1,1))
         self.assertEqual(saved[-1].mode,"halted")
         self.assertFalse(rest_allowed(saved[-1],START+PAUSE_MS))
+
+
+class RotationGateTests(unittest.TestCase):
+    def test_expected_guard_skip_only_with_young_live_epoch_and_recent_ws(self):
+        raw=runner.EXPECTED_ROTATION_GUARD+" ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }"
+        stamp=1_000_000_000
+        with patch.object(runner,"command",side_effect=lambda *a: raw if a[2]=="ExecCondition" else str(stamp)), \
+             patch.object(runner.time,"monotonic_ns",return_value=stamp*1000+1000), \
+             patch.object(runner,"now_ms",return_value=START), \
+             patch.object(runner,"load_active_n50_ws_epoch") as load:
+            for age,status,expected in ((15,"active_n50_ws_epoch_revalidated",True),
+                (35,"active_n50_ws_epoch_revalidated",False),
+                (1,"active_n50_ws_epoch_read_abstain",False),
+                (-1,"active_n50_ws_epoch_revalidated",False)):
+                load.return_value=SimpleNamespace(status=status,activated_at_ms=START-age*HOUR)
+                self.assertEqual(runner.rotation_not_due_after_guard_skip(),expected)
+        with patch.object(runner,"command",return_value="{ path=/other ; argv[]=other ; ignore_errors=no }"), \
+             patch.object(runner,"load_active_n50_ws_epoch") as load:
+            self.assertFalse(runner.rotation_not_due_after_guard_skip())
+            load.assert_not_called()
+        with patch.object(runner,"command",side_effect=lambda *a: raw if a[2]=="ExecCondition" else "0"), \
+             patch.object(runner.time,"monotonic_ns",return_value=100*60*10**9), \
+             patch.object(runner,"load_active_n50_ws_epoch") as load:
+            self.assertFalse(runner.rotation_not_due_after_guard_skip())
+            load.assert_not_called()
+
+    def test_only_intentional_skip_can_use_alternative_gate(self):
+        def run(rotation, fresh, competing="", ws="success", rest="inactive"):
+            def command(*a):
+                if a[0]=="list-units": return competing
+                if a[2]=="ActiveState": return rest if a[3]==runner.J1_REST+".timer" else "active"
+                if a[2]=="Result": return ws if a[3]==runner.J1_WS+".service" else rotation
+                raise AssertionError(a)
+            with patch.object(runner,"command",side_effect=command), \
+                 patch.object(runner,"rotation_not_due_after_guard_skip",return_value=fresh) as proof, \
+                 redirect_stdout(StringIO()):
+                ready=runner.j1_quiescent_and_healthy()
+                return ready,proof.call_count
+        self.assertEqual(run("success",False),(True,0))
+        self.assertEqual(run("exec-condition",True),(True,1))
+        self.assertEqual(run("exec-condition",False),(False,1))
+        self.assertEqual(run("exit-code",True),(False,0))
+        self.assertEqual(run("exec-condition",True,competing="another.service"),(False,0))
+        self.assertEqual(run("exec-condition",True,ws="exit-code"),(False,0))
+        self.assertEqual(run("exec-condition",True,rest="active"),(False,0))
 
 
 class LocalUnitTests(unittest.TestCase):
@@ -163,6 +238,13 @@ class LocalUnitTests(unittest.TestCase):
     def test_install_syntax(self):
         path=ROOT/"deploy/vps/research/install_local_supervisor_d558_once.sh"
         subprocess.run([shutil.which("bash"),"-n",str(path)],check=True)
+        upgrade=path.parent/"upgrade_local_supervisor_d564_once.sh"
+        subprocess.run([shutil.which("bash"),"-n",str(upgrade)],check=True)
+        text=upgrade.read_text()
+        self.assertIn("D564_STATE_AND_J1_GUARDS_PRESERVED=YES",text)
+        self.assertIn('test "$BEFORE" = "$(state_digest "$NEW")"',text)
+        self.assertNotIn("systemctl restart",text)
+        self.assertNotIn('systemctl start "$SERVICE"',text)
 
 
 if __name__=="__main__":
