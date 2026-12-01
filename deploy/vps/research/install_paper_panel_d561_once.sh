@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# D561: only the private PAPER config/readback service; motor stays on D555.
+# D561/D562: only the private PAPER config/readback service; motor stays on D555.
 set -Eeuo pipefail
 umask 077
 die() { printf 'D561_STOP=%s\n' "$1" >&2; exit 65; }
@@ -94,9 +94,41 @@ test "$(systemctl show -P DropInPaths "$PANEL")" = "$DIR/90-cia-d507-pinned.conf
 test ! -e "$DROP" && test ! -L "$DROP" || die existing_override
 test "$(systemctl show -P MemoryMax "$PANEL")" = 201326592 || die memory_limit
 PANEL_ARGS="$PY -m scripts.serve_paper_profile_lab_d487 --enable-owner-paper-profile --policy-file $POLICY --historical-directory $BASE/d495-resident-20261123/j2 --paper-session-directory $BASE/d487-profile-20261123/paper_live --demo-position-directory $BASE/d482-demo-20261123/paper --annual-report-directory $BASE/d541-research-results"
-EXEC="$(systemctl show -P ExecStart "$PANEL")"
-case "$EXEC" in *"argv[]=$PANEL_ARGS ;"*) ;; *) die panel_args ;; esac
-MOTOR_EXEC="$(systemctl show -P ExecStart "$MOTOR")"
+# ExecStart includes volatile runtime metadata. Compare the static
+# identity, and independently prove the motor configuration/process.
+exec_identity() {
+  local raw identity
+  raw="$(systemctl show -P ExecStart "$1")" || return 1
+  case "$raw" in
+    '{ path='*' ; argv[]='*' ; ignore_errors='*' ; start_time='*' ; stop_time='*' ; pid='*' ; code='*' ; status='*' }') ;;
+    *) return 1 ;;
+  esac
+  [[ "$raw" != *$'\n'* && "$raw" != *' } {'* ]] || return 1
+  identity="${raw%% ; start_time=*}"
+  case "$identity" in
+    *' ; ignore_errors=no'|*' ; ignore_errors=yes') printf '%s\n' "$identity" ;;
+    *) return 1 ;;
+  esac
+}
+motor_config_digest() {
+  systemctl cat "$MOTOR" | sha256sum | cut -d ' ' -f 1
+}
+motor_unchanged() {
+  test "$(systemctl is-active "$MOTOR")" = active || die motor_inactive
+  test "$(systemctl show -P WorkingDirectory "$MOTOR")" = "$OLD" || die motor_path_changed
+  test "$(exec_identity "$MOTOR")" = "$MOTOR_EXEC" || die motor_command_changed
+  test "$(motor_config_digest)" = "$MOTOR_CONFIG" || die motor_config_changed
+  test "$(systemctl show -P MainPID "$MOTOR")" = "$MOTOR_PID" || die motor_pid_changed
+  test "$(systemctl show -P ExecMainStartTimestampMonotonic "$MOTOR")" = "$MOTOR_START" || die motor_start_changed
+}
+EXEC="$(exec_identity "$PANEL")" || die panel_command_parse
+case "$EXEC" in *"argv[]=$PANEL_ARGS ; ignore_errors=no") ;; *) die panel_args ;; esac
+MOTOR_EXEC="$(exec_identity "$MOTOR")" || die motor_command_parse
+MOTOR_CONFIG="$(motor_config_digest)" || die motor_config_read
+[[ "$MOTOR_CONFIG" =~ ^[0-9a-f]{64}$ ]] || die motor_config_digest
+MOTOR_PID="$(systemctl show -P MainPID "$MOTOR")"
+MOTOR_START="$(systemctl show -P ExecMainStartTimestampMonotonic "$MOTOR")"
+[[ "$MOTOR_PID" =~ ^[1-9][0-9]*$ && "$MOTOR_START" =~ ^[1-9][0-9]*$ ]] || die motor_runtime_identity
 paper_gate || die J1_gate
 panel_snapshot() {
   "$ROOT_PY" -I - "$1" <<'PY'
@@ -110,6 +142,8 @@ def get(path, expected=200):
             code,raw=r.status,r.read(2_000_001)
     except HTTPError as e:
         code,raw=e.code,e.read(2_000_001)
+    except OSError:
+        raise SystemExit("D561_HTTP_NOT_READY") from None
     if code!=expected or len(raw)>2_000_000:
         raise ValueError("HTTP contract")
     return raw
@@ -177,14 +211,14 @@ test "$locked" = LOCKED && kill -0 "$LOCK_PID" || die profile_lock
 BEFORE="$(panel_snapshot before)" || die final_panel_readback
 paper_gate || die J1_gate_changed
 test "$(systemctl show -P WorkingDirectory "$PANEL")" = "$OLD" || die panel_changed
-test "$(systemctl show -P WorkingDirectory "$MOTOR")" = "$OLD" || die motor_changed
+motor_unchanged
 ARMED=1
 systemctl stop "$PANEL"
 ( set -o noclobber; printf '[Service]\nWorkingDirectory=%s\n' "$NEW" > "$DROP" )
 chmod 0644 "$DROP"
 systemctl daemon-reload
 test "$(systemctl show -P WorkingDirectory "$PANEL")" = "$NEW" &&
-  test "$(systemctl show -P ExecStart "$PANEL")" = "$EXEC" &&
+  test "$(exec_identity "$PANEL")" = "$EXEC" &&
   test "$(systemctl show -P MemoryMax "$PANEL")" = 201326592 || die panel_override
 systemctl start "$PANEL"
 READY=0
@@ -196,11 +230,12 @@ for attempt in $(seq 1 10); do
   sleep 1
 done
 test "$READY" = 1 || die new_panel_readback
+echo D562_PANEL_READBACK=PASS
 kill -0 "$LOCK_PID" || die profile_lock_lost
-test "$(systemctl is-active "$PANEL")" = active &&
-  test "$(systemctl is-active "$MOTOR")" = active &&
-  test "$(systemctl show -P WorkingDirectory "$MOTOR")" = "$OLD" &&
-  test "$(systemctl show -P ExecStart "$MOTOR")" = "$MOTOR_EXEC" || die service_changed
+test "$(systemctl is-active "$PANEL")" = active || die panel_inactive_after
+test "$(exec_identity "$PANEL")" = "$EXEC" || die panel_command_changed
+motor_unchanged
+echo D562_MOTOR_COMMAND_CONFIG_PROCESS=UNCHANGED
 paper_gate || die J1_gate_after
 ARMED=0
 echo D561_PANEL_ONLY_RELEASE=PASS
