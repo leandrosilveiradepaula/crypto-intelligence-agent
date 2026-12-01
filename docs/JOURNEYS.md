@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## D576 — J2/J4/J6: recuperar oportunidade ainda válida
+
+Motor D572 efetivamente em execução. D575 integrada e stop isolado comprovado (0,106s, sem mercado). D576 candidato distingue falta transitória de mark e cotação pré-close de veto definitivo, conserva limites, janela e ledgers. Regressão de duas posições com reset de sessão e recuperação de mark, expiração e veto real; CI e revisão. Não publicar antes do primeiro recibo D572. #796.
+
 ## D575 — J4/J6: atualização do motor sem sessão intermediária
 
 D574 implantado, painel D572 validado com arquivo real. Motor configurado D572; verificar processo novo pelo job read-only. Em paralelo D575 candidato encerra cooperativamente REST/WS e fallback, preservando registros e status terminal. Aceite offline e CI; validação real de latência e liberação separadas, sem trocar motor antes da evidência D572. #796.

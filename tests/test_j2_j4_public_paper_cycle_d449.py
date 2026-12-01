@@ -276,22 +276,35 @@ class Provisional50PaperCycleTests(unittest.TestCase):
         self.assertEqual(send(ticker(second,at=RECEIPT+50,seq=11)),"paper_other_open_pending")
         self.assertEqual(send(ticker(at=RECEIPT+500,seq=12)),
                          "paper_position_routed_for_continuous_held_monitor")
-        retained=ticker(at=RECEIPT+600,seq=13)
-        send(retained)
+        # A reconnect clears real ephemeral marks. The second candidate
+        # must remain eligible when the first held contract has no mark.
+        risk.reset_market_session()
+        self.cycle.on_ticker_session_reset()
         old=self.cycle._router
-        self.assertEqual(send(ticker(second,at=RECEIPT+700,seq=14)),"paper_open_pending_armed")
-        self.assertEqual(send(ticker(second,at=RECEIPT+1200,seq=15)),
+        self.assertEqual(send(ticker(second,at=RECEIPT+700,seq=14)),
+                         "public_contract_or_paper_risk_unavailable")
+        self.assertEqual(self.cycle.sanitized_report()["pending_paper_open_count"],0)
+        retained=ticker(at=RECEIPT+800,seq=15)
+        send(retained)
+        self.assertEqual(send(ticker(second,at=RECEIPT+900,seq=16)),
+                         "paper_candidate_mark_retry_deferred")
+        self.assertEqual(send(ticker(second,at=RECEIPT+1700,seq=17)),
+                         "paper_open_pending_armed")
+        self.assertEqual(send(ticker(second,at=RECEIPT+2200,seq=18)),
                          "paper_position_routed_for_continuous_held_monitor")
+        counts=self.cycle.sanitized_report()["event_counts"]
+        self.assertEqual(counts["paper_candidate_mark_retry_scheduled"],1)
+        self.assertEqual(counts["paper_risk_mark_coverage_missing"],1)
         self.assertEqual(self.cycle._router.monitored_symbols,frozenset({"ETHUSDT",second}))
         self.assertEqual(self.cycle._router._last["ETHUSDT"],retained)
         self.assertEqual(self.cycle._router._seen,old._seen)
         self.assertEqual(self.cycle._router._max_events,500000)
-        self.assertEqual(risk.inspect(ticker(second,at=RECEIPT+1200,seq=15)).portfolio_exposure_quote,
+        self.assertEqual(risk.inspect(ticker(second,at=RECEIPT+2200,seq=18)).portfolio_exposure_quote,
                          Decimal("420"))
         ledger=SQLitePaperPositionJournal(self.private/"paper-positions.sqlite")
         first_id=next(pid for pid in self.cycle._router.monitored_position_ids
                       if ledger.load(pid).symbol=="ETHUSDT")
-        send(ticker(at=RECEIPT+1600,mark="107.3",seq=16))
+        send(ticker(at=RECEIPT+2600,mark="107.3",seq=19))
         self.assertEqual(ledger.load(first_id).reserved_unfilled_units,Decimal("0.6"))
         self.assertFalse(self.cycle.sanitized_report()["orders_sent"])
 
@@ -363,18 +376,50 @@ class Provisional50PaperCycleTests(unittest.TestCase):
         self.assertEqual(self.cycle.sanitized_report()["pending_paper_open_count"],1)
         self.assertFalse(self.cycle.sanitized_report()["orders_sent"])
 
+    def test_d576_expired_candidate_stops_refresh_and_does_not_touch_ledger(self):
+        self.all_closes()
+        self.cycle._local_paper_positions=True
+        calls=[]
+        def pending(q):
+            calls.append(q.received_at_ms)
+            raise DataGapError("fixture pending contract")
+        self.cycle._contract=pending
+        self.assertEqual(self.cycle.on_public_quote(ticker()),"public_contract_refresh_pending")
+        expiry=DECISION+ENTRY.max_signal_age_ms+1
+        self.assertEqual(self.cycle.on_public_quote(ticker(at=expiry,seq=11)),
+                         "observed_ticker_or_signal_stale")
+        self.assertEqual(self.cycle.on_public_quote(ticker(at=expiry+1000,seq=12)),
+                         "no_new_paper_candidate")
+        self.assertEqual(calls,[RECEIPT])
+        self.assertEqual(self.cycle.sanitized_report()["event_counts"]["paper_candidate_window_expired"],1)
+        self.assertEqual(self.cycle.sanitized_report()["pending_paper_open_count"],0)
+        self.assertFalse((self.private/"paper-routes.json").exists())
+
+    def test_d576_preclose_exchange_clock_does_not_consume_candidate(self):
+        self.all_closes()
+        q=replace(ticker(),exchange_at_ms=DECISION-1)
+        self.assertEqual(self.cycle.on_public_quote(q),"paper_candidate_quote_clock_wait")
+        self.assertEqual(self.cycle.sanitized_report()["pending_paper_open_count"],0)
+        self.assertEqual(self.cycle.on_public_quote(ticker(at=RECEIPT+200,seq=11)),
+                         "paper_open_pending_armed")
+        self.assertEqual(self.cycle.sanitized_report()["event_counts"]["paper_candidate_quote_clock_wait_seen"],1)
+
     def test_d568_risk_abstention_is_counted_after_contract_ready(self):
         from crypto_intelligence_agent.j4_durable_paper_risk_d452 import PaperRiskUnavailable
         self.all_closes()
         def unavailable(_):
             raise PaperRiskUnavailable("paper_risk_conditional_loss_unavailable")
         self.cycle._risk = unavailable
+        self.cycle._local_paper_positions=True
         self.assertEqual(self.cycle.on_public_quote(ticker()),
                          "public_contract_or_paper_risk_unavailable")
         counts = self.cycle.sanitized_report()["event_counts"]
         self.assertEqual(counts["paper_contract_ready"], 1)
         self.assertEqual(counts["paper_risk_unavailable"], 1)
         self.assertEqual(counts["paper_risk_conditional_loss_unavailable"], 1)
+        self.assertEqual(counts.get("paper_candidate_mark_retry_scheduled",0),0)
+        self.assertEqual(self.cycle.on_public_quote(ticker(at=RECEIPT+2000,seq=11)),
+                         "no_new_paper_candidate")
         self.assertEqual(counts.get("paper_entry_screen_attempted", 0), 0)
         self.assertEqual(self.cycle.sanitized_report()["pending_paper_open_count"], 0)
 

@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## D576 — não confundir dependência transitória com veto econômico
+
+Reavaliar falta de mark recente de posição aberta somente no builder PAPER durável, em nova cotação causal, após 1s e com recheck integral de risco, sem exceder janela original. Não repetir vetos de custo, perda, exposição, saúde ou PnL. Não consumir tentativa por cotação pré-close; não iniciar refresh/risco após expiração. Saídas e pendências continuam prioritárias. Contar recusas de relógio D450 e avaliações (não ativos únicos). D575 integrada e D572 efetiva; não interromper ciclo. #796.
+
 ## D574/D575 — atualização acumulada, parada cooperativa
 
 Não exigir execução de versões intermediárias quando a árvore integrada mais recente incorpora correções aprovadas. D574 escolheu D572 diretamente e preservou perfil/ledger/coleta; não interrompeu processo D566. D575 candidato repassa o pedido de parada do CLI aos limites existentes de REST e WS e ao fallback, sem inventar encerramentos financeiros, sem publicar histórico parcial e sem iniciar novos callbacks financeiros após observar stop. Manter falhas reais distintas de pedido de parada. Nunca afirmar stop nativo ou cobertura contínua. Não prometer prazo absoluto de 25s sem medir transportes/transações reais; novos releases continuam sujeitos a gate de estado e custódia. #796.

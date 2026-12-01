@@ -457,6 +457,7 @@ def run_resident_paper_observer(
             "ticker_subscription_acks": counter("ticker_acks"),
             "accepted_confirmed_close_callbacks": counter("accepted_closed_callbacks"),
             "accepted_public_ticker_callbacks": counter("accepted_public_ticker_callbacks"),
+            "paper_quote_clock_abstentions": counter("paper_quote_clock_abstentions"),
             "ticker_failure_category": ticker_failure(),
             "ticker_frames_seen": counter("ticker_frames_seen"),
             "ticker_sessions_attempted": counter("ticker_sessions_attempted"),

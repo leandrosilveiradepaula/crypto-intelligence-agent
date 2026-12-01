@@ -59,6 +59,7 @@ from .synthetic_position_state import SyntheticLeverageSettings, SyntheticSide
 _ORDER_FILE = "paper-orders.sqlite"
 _MAX_OPEN = 4096
 _MAX_COHORT = 50
+_MARK_RETRY_MS = 1_000
 
 
 @dataclass(frozen=True)
@@ -205,6 +206,7 @@ class PublicPaperCycle:
         self._prepared_close_ms: int | None = None
         self._rest_join_retry_at_ms = 0
         self._attempted: set[str] = set()
+        self._mark_retry_at_ms: dict[str, int] = {}
         self._pending: dict[str, str] = {}
         self._router: PaperIntrahourQuoteRouter | None = None
         self._router_event_budget = MAX_EVENTS
@@ -322,6 +324,7 @@ class PublicPaperCycle:
             self._prepared_close_ms = None
             self._rest_join_retry_at_ms = 0
             self._attempted.clear()
+            self._mark_retry_at_ms.clear()
             self._count("confirmed_close_observed")
             return "confirmed_close_buffered"
 
@@ -486,6 +489,26 @@ class PublicPaperCycle:
             if not candidates or quote.symbol in self._attempted:
                 return "no_new_paper_candidate"
             candidate = candidates[0]
+            # Do not request contract refresh or read the position ledger for
+            # an expired signal. D447 remains the authoritative final check.
+            # Held exits and existing pending fills above are independent of
+            # this new-entry window.
+            decision = candidate.series.candles[-1].close_time_ms + 1
+            if quote.received_at_ms - decision > self._config.entry.max_signal_age_ms:
+                self._attempted.add(quote.symbol)
+                self._mark_retry_at_ms.pop(quote.symbol, None)
+                self._count("paper_candidate_window_expired")
+                return "observed_ticker_or_signal_stale"
+            if (quote.exchange_at_ms < decision
+                    or quote.received_at_ms < quote.exchange_at_ms
+                    or quote.received_at_ms - quote.exchange_at_ms > self._config.entry.max_quote_age_ms):
+                # A delayed/pre-close observation is not a final rejection
+                # of the signal; only a subsequent causal BBO may proceed.
+                self._counts.setdefault("paper_candidate_quote_clock_wait_seen", 1)
+                return "paper_candidate_quote_clock_wait"
+            if quote.received_at_ms < self._mark_retry_at_ms.get(quote.symbol, 0):
+                return "paper_candidate_mark_retry_deferred"
+            self._mark_retry_at_ms.pop(quote.symbol, None)
             if self._local_paper_positions and self._pending:
                 # One in-flight entry, not one held position. Defer without
                 # consuming the other candidate's attempt for this cohort.
@@ -517,6 +540,16 @@ class PublicPaperCycle:
                     self._count("paper_risk_unavailable")
                     if isinstance(exc, PaperRiskUnavailable):
                         self._count(exc.reason)
+                        if (self._local_paper_positions
+                                and exc.reason == "paper_risk_mark_coverage_missing"):
+                            # The durable ledger has not been modified. A
+                            # temporarily absent/stale held mark is not a
+                            # permanent economic veto. Re-read the WHOLE
+                            # risk snapshot on a later causal quote, at most
+                            # once per second and within the original age.
+                            self._attempted.discard(quote.symbol)
+                            self._mark_retry_at_ms[quote.symbol] = quote.received_at_ms + _MARK_RETRY_MS
+                            self._count("paper_candidate_mark_retry_scheduled")
                     return "public_contract_or_paper_risk_unavailable"
                 if (type(contract) is not PaperLinearContractFixture
                         or type(risk) is not PaperRiskObservation
