@@ -302,6 +302,23 @@ def _audit_with_orders(
     return PaperOpenHealth(tuple(fills), False, reason)
 
 
+def _checked_single_pending_open(entries, intent: PaperOrderIntent):
+    """Exact existing unfilled OPEN; no other unreconciled order allowed.
+
+    Reused by the read-only fill risk and locked AUTO2 health checks. Never
+    use this to exclude an arbitrary intent, partial fill or UNKNOWN.
+    """
+    if (type(intent) is not PaperOrderIntent
+            or intent.effect is not PaperOrderEffect.OPEN):
+        raise DataValidationError("D570 typed existing OPEN required")
+    unresolved = tuple(e for e in entries if e.snapshot.requires_reconciliation)
+    if (len(unresolved) != 1 or unresolved[0].intent != intent
+            or unresolved[0].snapshot.status is not PaperOrderStatus.PENDING
+            or unresolved[0].events or unresolved[0].snapshot.filled_total_units != 0):
+        raise DataValidationError("D570 existing pending OPEN not exclusively reconciled")
+    return unresolved[0]
+
+
 def _audit_paper_open_health_locked(
     order_connection, order_journal_path: str | Path,
     position_journal_path: str | Path, *, decision_at_ms: int,

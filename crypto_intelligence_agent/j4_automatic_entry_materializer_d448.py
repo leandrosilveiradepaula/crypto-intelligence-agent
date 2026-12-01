@@ -694,11 +694,11 @@ def materialize_observed_paper_entry(
             if concurrent:
                 from .paper_risk_gate import evaluate_paper_risk
                 try:
-                    current = concurrent_risk_source(quote)
-                    if current.pending_open_orders != 1:
+                    current = concurrent_risk_source.for_pending_fill(quote, entry.intent)
+                    if current.pending_open_orders != 0 or current.unresolved_open_exists:
                         return _report("paper_entry_fill_pending_conflict")
                     current = replace(
-                        current, pending_open_orders=0,
+                        current,
                         mark_price_quote=max(quote.mark_price, event.hypothetical_reference_price_quote),
                     )
                     decision = evaluate_paper_risk(

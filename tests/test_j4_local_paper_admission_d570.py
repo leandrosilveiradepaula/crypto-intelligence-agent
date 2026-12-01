@@ -103,7 +103,21 @@ class D570AdmissionTests(unittest.TestCase):
         pid=self.arm(self.reserve(a))
         b=self.args("SOLUSDT",1200)
         b["limits"]=replace(b["limits"],max_pending_open_orders=2)
-        self.assertEqual(self.reserve(b).status,"paper_health_denied_paper_local_open_pending_conflict")
+        # D447 runs the normal risk screen before the locked health check.
+        # The pending entry must still block any OTHER candidate.
+        self.assertEqual(self.reserve(b).status,"paper_margin_denied_risk_gate_blocked")
+        from crypto_intelligence_agent.paper_open_health import _audit_paper_open_health_locked
+        from crypto_intelligence_agent.market_data import DataValidationError
+        intent=self.orders.load(pid).intent
+        foreign=replace(intent,intent_id="fixture_observed_open_"+"e"*24)
+        with self.orders._transaction() as conn:
+            h=_audit_paper_open_health_locked(conn,self.orders.path,self.pos,
+                decision_at_ms=b["now_ms"],local_paper_intent=foreign,local_paper_fill=True)
+        self.assertEqual(h.reason,"paper_local_open_pending_conflict")
+        self.assertTrue(self.risk(a["quote"]).unresolved_open_exists)
+        self.assertFalse(self.risk.for_pending_fill(a["quote"],intent).unresolved_open_exists)
+        with self.assertRaises(DataValidationError):
+            self.risk.for_pending_fill(a["quote"],foreign)
         self.risk.reset_market_session()
         self.assertEqual(self.fill(pid,a)["status"],"paper_entry_fill_risk_unavailable")
         self.assertEqual(self.orders.load(pid).snapshot.status,PaperOrderStatus.PENDING)

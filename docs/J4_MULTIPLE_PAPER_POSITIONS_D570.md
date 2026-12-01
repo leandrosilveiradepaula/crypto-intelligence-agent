@@ -10,3 +10,6 @@ D391 não pode perder watermark ou sequência de posição já monitorada ao adi
 
 ## Aceite
 Demonstrar dois sinais/posições com dados de fixture explicitamente offline, segunda intenção após primeiro fill, ambas roteadas, parcial da primeira, retenção de watermark e orçamento; cap no preenchimento, marca ausente, rota adulterada, símbolo já ativo, intenção pendente concorrente, contrato estrito legado e zero ordens. Testar suite afetada e CI completa, revisar SHA e só integrar se verde. Implantação e validação pública PAPER posteriores. Codex não tem executor direto disponível nesta sessão; coordenação implementou candidato. Sem negociar ou mudar perfil. #796.
+
+## Regressão da primeira CI (01/12 16:22 UTC)
+Linux 142792965161 executou 3866 testes, cinco novas falhas com a mesma causa: PENDING faz parte de requires_reconciliation, logo o primeiro fill D570 era vetado pela própria intenção. Não afrouxar o gate de abertura. Compartilhar a verificação do único PENDING exato sem eventos/fills em leitura de risco específica do fill e no AUTO2 lock; somente esse registro é excluído, qualquer outra pendência/UNKNOWN continua bloqueando. Teste adicional demonstra observação normal ainda bloqueada e tentativa de excluir identidade diferente recusada. CI nova pendente.

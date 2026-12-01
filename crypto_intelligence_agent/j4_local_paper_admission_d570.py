@@ -10,7 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from .market_data import DataGapError, DataValidationError
-from .paper_open_health import PaperOpenHealth, PaperProtectionState
+from .paper_open_health import PaperOpenHealth, PaperProtectionState, _checked_single_pending_open
 from .paper_position_inspection import inspect_paper_position
 from .synthetic_order_lifecycle import PaperOrderEffect, PaperOrderIntent, PaperOrderStatus, PaperVenue
 from .j4_private_paper_ws_operator_d425 import _JOURNAL, _private_directory, load_private_paper_routes
@@ -38,17 +38,14 @@ def checked_routed_paper_health(*, health, entries, receipts, order_path: Path,
     if states - {PaperProtectionState.CLOSED_FLAT_HYPOTHETICAL_ONLY,
                  PaperProtectionState.PROTECTED_HYPOTHETICAL_ONLY}:
         return health
-    if any(e.snapshot.requires_reconciliation or e.snapshot.status is PaperOrderStatus.UNKNOWN
-           for e in entries):
-        return deny("paper_open_health_unknown")
-    pending = [e for e in entries if e.intent.effect is PaperOrderEffect.OPEN
-               and e.snapshot.status in (PaperOrderStatus.PENDING, PaperOrderStatus.ACKNOWLEDGED,
-                                         PaperOrderStatus.PARTIALLY_FILLED)]
     if for_fill:
-        if (len(pending) != 1 or pending[0].intent != intent
-                or pending[0].events or pending[0].snapshot.status is not PaperOrderStatus.PENDING):
+        try:
+            _checked_single_pending_open(entries, intent)
+        except DataValidationError:
             return deny("paper_local_open_pending_conflict")
-    elif pending:
+    elif any(e.snapshot.requires_reconciliation for e in entries):
+        if any(e.snapshot.status is PaperOrderStatus.UNKNOWN for e in entries):
+            return deny("paper_open_health_unknown")
         return deny("paper_local_open_pending_conflict")
     active = tuple(f for f in health.fills
                    if f.protection_state is PaperProtectionState.PROTECTED_HYPOTHETICAL_ONLY)
