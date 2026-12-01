@@ -379,7 +379,6 @@ class Provisional50PaperCycleTests(unittest.TestCase):
     def test_d576_expired_candidate_stops_refresh_and_does_not_touch_ledger(self):
         self.all_closes()
         self.cycle._local_paper_positions=True
-        from crypto_intelligence_agent.j4_durable_paper_risk_d452 import PaperRiskUnavailable
         calls=[]
         def pending(q):
             calls.append(q.received_at_ms)
