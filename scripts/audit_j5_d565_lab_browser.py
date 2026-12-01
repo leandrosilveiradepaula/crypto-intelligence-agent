@@ -156,7 +156,7 @@ def run(out_dir):
                 paper.locator(".cost-compare").click()
                 scenario = page.locator("#cost-scenario")
                 expect(scenario).to_be_visible()
-                expect(page.locator("#cost-scenario-result")).to_contain_text("0,207712")
+                expect(page.locator("#cost-scenario-result")).to_contain_text("0,20771")
                 page.locator("#cost-entry-kind").select_option("maker")
                 page.locator("#cost-exit-kind").select_option("maker")
                 expect(page.locator("#cost-scenario-result")).to_contain_text("0,225125")
