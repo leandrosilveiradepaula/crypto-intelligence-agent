@@ -1,5 +1,9 @@
 # Especificação do produto
 
+## D565 — laboratório e gestão de saídas configuráveis (01/12/2026)
+
+Formulário de indicadores e bateria exploratória de até 24 combinações + dois controles. Pesquisa sem salvar perfil, sem GET de mercado; 1h usa arquivos disponíveis, 5m exige suplemento compatível. Exibir cobertura, cenários de ordenação intrabar, custos assumidos, contagens e abstenções; não selecionar vencedor automaticamente. Parcial configurável sobre posição inicial ou restante, mínimo residual conservado; prévia anterior a lote e custos. Explicitar coorte não avaliada em vez de confundir com zero hipóteses. Acesso privado loopback; acesso externo e trailing automático ainda não entregues. #796, docs/J2_J4_J5_CONFIGURABLE_LAB_D565.md.
+
 ## D529 — pesquisa retrospectiva longa (24/11/2026)
 
 D528 integrado em 7ae59574b1b21e6a132e083fe729df0def874f52, CI 45510118117/45510118137 SUCCESS; 38,6 GB livres na VPS via host_status; coleta real ainda pendente, MCP sem acesso owner. D529 reusa hipóteses D526 e saídas D517 em modo REST retrospectivo separado: indicadores contínuos por sequência, reset nas lacunas, RSI somente veto, 1h/5m, 24/48/72h, matriz padrão 420 cenários por partição. Partições 60/20/20 sem cruzamento de trajetórias; holdout exige parâmetros congelados e não deve ser usado para ajuste. Métricas por mês e regime, hashes e cobertura; coorte sobrevivente, não N50 histórico. Não equivaler ao reseed D526, carteira ou liquidação. Ver docs/J3_LONG_REPLAY_D529.md. Código e testes candidatos; CI e execução real pendentes. Próximo: coleta owner 90d e expansão 365d, replay desenvolvimento após aceite, 5m e universo mais amplo. Sem alteração J1, perfil, serviço, ordens ou custo.

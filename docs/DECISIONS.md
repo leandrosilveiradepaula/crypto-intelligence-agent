@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## D565 — pesquisa configurável, não ativação automática (01/12/2026 UTC)
+
+PO autorizou diagnóstico das entradas, laboratório, gestão de vencedores, painel e acesso móvel em paralelo à aquisição. Reusar D513/D520/D522 e PRE1; até 24 hipóteses editáveis mais dois controles, RSI como gatilho ou veto, FR, 1h com arquivos disponíveis ou 5m com suplemento; até 12h por trajetória exploratória. Não confundir com replay anual D547, nem usar reservas para ajustar. Identificar etapas de abstenção sem presumir causa nem afrouxar gates. Permitir duas parciais por posição inicial ou saldo restante; piso residual sobre posição inicial e conservação exata. Salvar explicitamente somente para próximo PAPER. Sem troca do perfil, 50x, sizing D527, ordens, publicação externa ou custos. Trailing automático e acesso autenticado externo exigem implementação/gates separados. #796.
+
 ## D564 — corrigir gate circular da aquisição (01/12/2026 UTC)
 
 PO solicitou reduzir espera sem burlar limite do provedor. D563 antecipou cooldown inicial após >6h (zero GET), tick 02:36 UTC deferiu por Result=exec-condition de rotação adiada pelo próprio D558. Epoch revalidada idade 15,416h, WS 50/50. D564 reconhece skip somente com guard exato, WS recente e epoch íntegra ainda não devida (<35h), mantém demais vetos. Para novo 10006 com ganho, cooldown 1h se sem quota headers ou reset validado <=10min, sem retry interno; reset ambíguo, zero ganho e falhas de acesso continuam latched. Não trocar fonte/IP, aumentar pacing/budget, alterar schema do estado, perfil, J1/PAPER ou custo. Ver #788 e docs/J3_LOCAL_SUPERVISOR_D558.md.
