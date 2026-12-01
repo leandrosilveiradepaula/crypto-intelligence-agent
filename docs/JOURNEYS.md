@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## D568 — J4/J6: superar a trava de diário virgem sem inventar PnL
+
+D567 instalado sem reiniciar motor; nova versão aguarda primeiro rollover confirmado. Laboratório real 24 cenários concluído. D568 candidato integra custos/fluxo diário condicional D454, motivos de risco e UTF-8, preservando perfil e limites. Validar, revisar, disponibilizar PAPER e demonstrar novo ciclo real após fechamento precificado; não prometer fills, funding ou ordens reais. #796.
+
 ## D567 — J2/J4/J5: disponibilização D565/D566 (01/12/2026 UTC)
 
 Código D565/D566 integrado e testado. Instalar em checkout isolado, atualizar painel sem perder estado, selecionar versão para próxima lease do motor sem restart forçado, comprovar recibo causal real e resultado. Installer candidato sob CI/revisão; acesso owner bloqueado, administrador necessário se não houver canal autorizado. D564/D560/D555 anual, perfil e trailing desativado preservados. Acesso móvel externo continua pendente. #796.

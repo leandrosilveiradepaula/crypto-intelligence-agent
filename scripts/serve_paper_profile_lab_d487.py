@@ -706,7 +706,9 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
                 length=int(self.headers.get("Content-Length","0"))
                 if not 2<=length<=70_000:
                     raise DataValidationError("D522 bounded request required")
-                data=json.loads(self.rfile.read(length).decode("ascii"),
+                # Browser JSON labels in Portuguese are UTF-8. Keep the
+                # same origin, size, unique-key and typed-number validation.
+                data=json.loads(self.rfile.read(length).decode("utf-8"),
                     object_pairs_hook=_no_duplicates,parse_constant=_reject_number,
                     parse_float=_reject_number)
                 return self._respond(202,job.start(data))

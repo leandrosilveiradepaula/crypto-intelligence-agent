@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## D568 — orçamento diário condicional exclusivamente PAPER (01/12/2026 UTC)
+
+D452 virgem era trava após qualquer fill, ainda que D454 já precificasse o histórico. Para o builder dinâmico exclusivamente PAPER, contabilizar preço de referência e custos assumidos por dia UTC, max(0,-fluxo diário), custos de abertura debitados no fill sem dupla alocação, perdas arredondadas para cima se necessário. Funding não medido; nunca usar como PnL real. Posição/planos/pricing incompletos bloqueiam novas aberturas; preservar saúde, kill switch, limites, perfil, 50x, proteção e controles de ordens. Construtor legado estrito por padrão. Diagnóstico e UTF-8 agrupados. Aceite e implantação separados. #796, docs/J4_PAPER_DAILY_LOSS_D568.md.
+
 ## D567 — publicar código PAPER no rollover natural (01/12/2026 UTC)
 
 D566 integrado, CI Linux/Windows/browser verde. Não forçar reinício do motor: Restart=always e max-cycles 1 já existentes selecionam nova WorkingDirectory no fim da lease. Painel readback primeiro, perfil/ledger/anual preservados, gates de zero posições e intenções terminais, research idle, lock, J1 e pin exato. Rollback apenas se motor ainda não pode ter iniciado código novo; em incerteza revisão owner. Nenhuma mudança de política, exposição, custo, ordens ou aquisição. Execução owner recusada job_unavailable apesar de job benigno OK: não contornar. Release separado da integração. #796.

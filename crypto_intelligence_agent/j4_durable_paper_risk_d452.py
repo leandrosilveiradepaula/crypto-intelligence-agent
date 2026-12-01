@@ -2,14 +2,15 @@
 
 RO snapshots replay ALL order/position journals via canonical validators,
 verify opening identity/receipt and derive pending count and gross exposure
-from fresh PUBLIC mark observations. A prior hypothetical fill without cost
-and realized-PnL ledger is NOT proof of zero realized loss; deny new opens.
+from fresh PUBLIC mark observations. A prior hypothetical fill without priced immutable evidence is NOT proof of
+zero realized loss. D568 explicitly permits a conditional pre-funding daily
+budget in the public PAPER-only path; all unpriced or inconsistent data block.
 Held exits remain independently serviced by the D449/D391 quote router.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal, localcontext
+from decimal import Decimal, ROUND_CEILING, localcontext
 import os
 from pathlib import Path
 import threading
@@ -19,6 +20,7 @@ from .j4_private_paper_ws_operator_d425 import (
     _JOURNAL, _private_directory, _owner_file,
 )
 from .market_data import DataGapError, DataValidationError
+from .j4_paper_conditional_pnl_d454 import _conditional_daily_cashflow_from_checked_record
 from .paper_causal_fill_d394 import _checked_market
 from .paper_open_health import _checked_order_entries
 from .paper_operator_kill_switch import _read_locked
@@ -39,6 +41,22 @@ from .synthetic_order_lifecycle import (
 _ORDER_FILE = "paper-orders.sqlite"
 _MAX_ROWS = 4096
 
+PAPER_RISK_UNAVAILABLE_REASONS = frozenset((
+    "paper_risk_mark_coverage_missing",
+    "paper_risk_legacy_loss_guard",
+    "paper_risk_conditional_loss_unavailable",
+))
+
+
+class PaperRiskUnavailable(DataGapError):
+    """Bounded, non-sensitive reason for a local PAPER risk abstention."""
+
+    def __init__(self, reason: str):
+        if reason not in PAPER_RISK_UNAVAILABLE_REASONS:
+            raise DataValidationError("D568 invalid risk reason")
+        self.reason = reason
+        super().__init__(reason)
+
 
 @dataclass(frozen=True)
 class DurablePaperRiskSnapshot:
@@ -53,6 +71,8 @@ class DurablePaperRiskSnapshot:
     filled_exit_count: int
     mark_coverage_complete: bool
     realized_loss_known_zero: bool
+    conditional_daily_loss_enabled: bool = False
+    conditional_daily_loss_quote: Decimal | None = None
 
     def sanitized_report(self) -> dict[str, object]:
         return {
@@ -67,6 +87,11 @@ class DurablePaperRiskSnapshot:
             "filled_exit_count": self.filled_exit_count,
             "market_mark_coverage_complete": self.mark_coverage_complete,
             "realized_loss_known_zero": self.realized_loss_known_zero,
+            "conditional_daily_loss_enabled": self.conditional_daily_loss_enabled,
+            "conditional_daily_loss_before_funding_quote": (
+                None if self.conditional_daily_loss_quote is None
+                else format(self.conditional_daily_loss_quote, "f")),
+            "funding_settlement_verified": False,
             "venue_account_authenticated": False,
             "financial_pnl_verified": False,
             "orders_sent": False,
@@ -78,7 +103,11 @@ class DurablePaperRiskSource:
     """Callable risk provider for D449, fed by actual D386 post-ACK quotes."""
 
     def __init__(self, *, private_paper_directory: Path,
-                 max_quote_age_ms: int = 3000):
+                 max_quote_age_ms: int = 3000,
+                 allow_conditional_daily_loss: bool = False):
+        if type(allow_conditional_daily_loss) is not bool:
+            raise DataValidationError("D568 explicit boolean PAPER budget policy required")
+        self._conditional_daily_loss = allow_conditional_daily_loss
         if type(max_quote_age_ms) is not int or not 100 <= max_quote_age_ms <= 3000:
             raise DataValidationError("D452 market risk source freshness invalid")
         self._home = _private_directory(private_paper_directory)
@@ -135,6 +164,7 @@ class DurablePaperRiskSource:
 
     def _read_local(self, quote: BybitTickerQuote) -> DurablePaperRiskSnapshot:
         now = quote.received_at_ms
+        cashflow = Decimal(0) if self._conditional_daily_loss else None
         with _read_database(
             self._order_path, _ORDER_TABLES, "paper_order_meta", _ORDER_VERSION,
         ) as order_conn:
@@ -156,7 +186,19 @@ class DurablePaperRiskSource:
                         pos_conn, item["position_id"],
                     )
                     _crosscheck_opening(order_conn, record)
-                    positions.append(_balance(record))
+                    balance = _balance(record)
+                    positions.append(balance)
+                    if cashflow is not None:
+                        try:
+                            with localcontext(_EXACT_CONTEXT):
+                                cashflow += _conditional_daily_cashflow_from_checked_record(
+                                    home=self._home, record=record, view=balance, now_ms=now,
+                                )
+                        except (DataGapError, DataValidationError, OSError, ValueError,
+                                ArithmeticError, TypeError, KeyError):
+                            # No fallback to a fabricated zero. Keep inventory and
+                            # held-exit monitoring independent of admission.
+                            cashflow = None
                 orphan = pos_conn.execute(
                     "SELECT 1 FROM paper_position_order_ids i "
                     "LEFT JOIN paper_positions p ON i.position_id=p.position_id "
@@ -212,11 +254,19 @@ class DurablePaperRiskSource:
                     portfolio += notional
                     if p.symbol == quote.symbol:
                         symbol_total += notional
-            # Opening fills incur unspecified fees; existing exit FILLs have
-            # no event price in AUTO4. Thus only a completely virgin journal
-            # proves zero realized losses. This prevents an incorrect fake
-            # zero-PnL allowance after any executed hypothetical position.
+            # The legacy flag still means a virgin ledger only. D568's
+            # separate daily PAPER budget requires complete priced evidence.
             known_zero = not filled_opens and not filled_exit_count
+            loss = None
+            if cashflow is not None:
+                with localcontext(_EXACT_CONTEXT):
+                    loss = max(Decimal(0), -cashflow)
+                    # Risk observations permit at most 18 fractional places.
+                    # Round loss upward, never understate a positive debit.
+                    if loss.as_tuple().exponent < -18:
+                        loss = loss.quantize(Decimal("0.000000000000000001"),
+                                             rounding=ROUND_CEILING)
+                    loss = loss.normalize()
             return DurablePaperRiskSnapshot(
                 symbol_exposure_quote=symbol_total,
                 portfolio_exposure_quote=portfolio,
@@ -227,6 +277,8 @@ class DurablePaperRiskSource:
                 filled_exit_count=filled_exit_count,
                 mark_coverage_complete=marks_good,
                 realized_loss_known_zero=known_zero,
+                conditional_daily_loss_enabled=self._conditional_daily_loss,
+                conditional_daily_loss_quote=loss,
             )
 
     def inspect(self, quote: BybitTickerQuote) -> DurablePaperRiskSnapshot:
@@ -242,16 +294,22 @@ class DurablePaperRiskSource:
     def __call__(self, quote: BybitTickerQuote) -> PaperRiskObservation:
         state = self.inspect(quote)
         if not state.mark_coverage_complete:
-            raise DataGapError("D452 incomplete fresh public marks for held positions")
-        if not state.realized_loss_known_zero:
-            raise DataGapError("D452 realized PAPER net PnL/costs unavailable: block new opens")
+            raise PaperRiskUnavailable("paper_risk_mark_coverage_missing")
+        if state.realized_loss_known_zero:
+            loss = Decimal(0)
+        elif not self._conditional_daily_loss:
+            raise PaperRiskUnavailable("paper_risk_legacy_loss_guard")
+        elif state.conditional_daily_loss_quote is None:
+            raise PaperRiskUnavailable("paper_risk_conditional_loss_unavailable")
+        else:
+            loss = state.conditional_daily_loss_quote
         return PaperRiskObservation(
             venue=PaperVenue.BYBIT_V5, symbol=quote.symbol,
             quote_currency="USDT", observed_at_ms=quote.received_at_ms,
             mark_price_quote=quote.mark_price,
             symbol_exposure_quote=state.symbol_exposure_quote,
             portfolio_exposure_quote=state.portfolio_exposure_quote,
-            realized_loss_today_quote=Decimal(0),
+            realized_loss_today_quote=loss,
             pending_open_orders=state.pending_open_orders,
             unresolved_open_exists=state.unreconciled_open_exists,
             kill_switch_active=state.kill_switch_active,
@@ -293,6 +351,9 @@ def build_dynamic_public_paper_cycle(
     risk = DurablePaperRiskSource(
         private_paper_directory=private_paper_directory,
         max_quote_age_ms=min(3000, max(100, config.limits.max_market_age_ms)),
+        # This builder is exclusively the explicitly enabled public PAPER
+        # pipeline. No real-account, testnet or live risk authority.
+        allow_conditional_daily_loss=True,
     )
     cycle._risk = risk  # Bind only after owner safety checks; no new authority.
     return cycle, risk

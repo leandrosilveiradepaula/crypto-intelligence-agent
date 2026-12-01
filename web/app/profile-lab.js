@@ -574,6 +574,9 @@ async function loadDecisionFunnel() {
     decisionMetric(steps, "Hipóteses técnicas (coortes pesquisadas)", evaluated>0?number(e.cohort_technical_hypotheses):"Não avaliado");
     decisionMetric(steps, "Rejeições por força relativa BTC", evaluated>0?number(e.cohort_btc_relative_rejections):"Não avaliado");
     decisionMetric(steps, "Candidatos relativos ao BTC", evaluated>0?number(c.paper_relative_btc_hypotheses):"Não avaliado");
+    decisionMetric(steps, "Contratos prontos", number(e.paper_contract_ready));
+    decisionMetric(steps, "Risco PAPER calculado", number(e.paper_risk_observation_ready));
+    decisionMetric(steps, "Entradas submetidas à avaliação", number(e.paper_entry_screen_attempted));
     decisionMetric(steps, "Posições PAPER criadas", number(e.paper_position_created));
     const names = {
       cohort_rest_ws_join_rejected_seen:"Junção causal REST + WS rejeitada (ocorreu no ciclo)",
@@ -591,6 +594,22 @@ async function loadDecisionFunnel() {
       cohort_stale_seen:"Janela de decisão expirada (ocorreu no ciclo)",
       configured_margin_does_not_fit_contract_lot:"Margem insuficiente para lote",
       public_contract_refresh_pending:"Aguardando contrato público atualizado",
+      paper_contract_unavailable:"Contrato público inválido ou indisponível",
+      paper_risk_unavailable:"Controle de risco PAPER indisponível",
+      paper_risk_mark_coverage_missing:"Faltam preços recentes das posições abertas",
+      paper_risk_legacy_loss_guard:"Versão anterior exige diário sem preenchimentos",
+      paper_risk_conditional_loss_unavailable:"Custos ou preços de preenchimentos PAPER não reconciliados",
+      paper_risk_daily_loss_limit_seen:"Limite diário de perdas PAPER atingido (antes de funding)",
+      paper_entry_margin_denied:"Entrada vetada pelo limite de margem/contrato",
+      paper_entry_health_denied:"Entrada vetada pela saúde das posições",
+      paper_entry_risk_denied:"Entrada vetada pelo controle de risco",
+      hypothetical_target_cost_veto:"Primeiro alvo não cobre custos assumidos",
+      hypothetical_stop_margin_veto:"Stop incompatível com margem simulada",
+      observed_ticker_or_signal_stale:"Sinal ou cotação vencidos",
+      paper_entry_spread_veto:"Spread acima do limite",
+      paper_entry_top_book_liquidity_veto:"Liquidez do topo do livro insuficiente",
+      paper_entry_target_after_costs_veto:"Alvo vetado no preenchimento simulado",
+      paper_entry_stop_margin_veto:"Stop vetado no preenchimento simulado",
       paper_entry_replay_or_validation_blocked:"Entrada bloqueada pela validação",
       paper_open_expired_cancelled:"Intenção PAPER expirada",
       paper_open_pending_armed:"Intenções PAPER armadas",

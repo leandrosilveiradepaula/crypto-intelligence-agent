@@ -12,7 +12,12 @@ from crypto_intelligence_agent.j2_observed_paper_entry_d447 import reserve_obser
 from crypto_intelligence_agent.j4_automatic_entry_materializer_d448 import (
     arm_observed_paper_entry, materialize_observed_paper_entry,
 )
-from crypto_intelligence_agent.j4_durable_paper_risk_d452 import DurablePaperRiskSource
+from crypto_intelligence_agent.j4_durable_paper_risk_d452 import (
+    DurablePaperRiskSource, PaperRiskUnavailable,
+)
+from crypto_intelligence_agent.j4_private_paper_ws_operator_d425 import load_private_paper_routes
+from crypto_intelligence_agent.j4_paper_conditional_pnl_d454 import conditional_paper_pnl_from_existing_fills
+from crypto_intelligence_agent.paper_risk_gate import evaluate_paper_risk, PaperRiskReason
 from crypto_intelligence_agent.market_data import DataGapError, DataValidationError
 from crypto_intelligence_agent.paper_order_store import SQLitePaperOrderJournal
 from crypto_intelligence_agent.paper_position_reservations import SQLitePaperPositionJournal
@@ -113,6 +118,78 @@ class DurablePaperRiskTests(unittest.TestCase):
         self.assertEqual(
             restarted.inspect(q).portfolio_exposure_quote, Decimal("250.0"),
         )
+
+    def conditional_source(self):
+        return DurablePaperRiskSource(
+            private_paper_directory=self.home, allow_conditional_daily_loss=True,
+        )
+
+    def test_d568_priced_open_debits_cost_and_respects_daily_loss_cap(self):
+        intent_id = self.open_pending()
+        q = self.simulate_fill(intent_id)
+        source = self.conditional_source()
+        source.observe_public_quote(q)
+        fill = self.orders.load(intent_id).events[0]
+        expected = (fill.filled_units * fill.hypothetical_reference_price_quote *
+                    (POLICY.entry_fee_bps + POLICY.entry_adverse_slippage_bps) / Decimal(10000))
+        state = source.inspect(q)
+        self.assertFalse(state.realized_loss_known_zero)
+        self.assertEqual(state.conditional_daily_loss_quote, expected)
+        self.assertFalse(state.sanitized_report()["funding_settlement_verified"])
+        risk = source(q)
+        self.assertEqual(risk.realized_loss_today_quote, expected)
+        limits = replace(self.args["limits"], max_realized_loss_today_quote=expected)
+        decision = evaluate_paper_risk(
+            self.orders.load(intent_id).intent, limits, risk, decision_at_ms=q.received_at_ms,
+        )
+        self.assertEqual(decision.reason, PaperRiskReason.LOSS_LIMIT)
+        self.assertFalse(decision.allowed_for_paper_only)
+        restarted = self.conditional_source()
+        restarted.observe_public_quote(q)
+        self.assertEqual(restarted(q), risk)
+
+    def test_d568_closed_loss_matches_priced_fills_then_rolls_utc_day(self):
+        intent_id = self.open_pending()
+        q = self.simulate_fill(intent_id)
+        router = load_private_paper_routes(self.home, enable_hypothetical_exit_fills=True)
+        pid = router.monitored_position_ids[0]
+        hit = replace(q, exchange_at_ms=q.exchange_at_ms+1200,
+                      received_at_ms=q.received_at_ms+1200,
+                      cross_sequence=q.cross_sequence+1,
+                      mark_price=Decimal("99.3"), last_price=Decimal("99.3"),
+                      bid_price=Decimal("99.2"), ask_price=Decimal("99.4"))
+        router.process(hit)
+        later = replace(hit, exchange_at_ms=hit.exchange_at_ms+500,
+                        received_at_ms=hit.received_at_ms+500,
+                        cross_sequence=hit.cross_sequence+1)
+        router.process(later)
+        self.assertEqual(self.positions.load(pid).confirmed_remaining_units, 0)
+        priced = conditional_paper_pnl_from_existing_fills(
+            private_paper_directory=self.home, position_id=pid,
+        )
+        self.assertLess(priced.conditional_realized_before_funding_quote, 0)
+        source = self.conditional_source()
+        source.observe_public_quote(later)
+        self.assertEqual(source(later).realized_loss_today_quote,
+                         -priced.conditional_realized_before_funding_quote)
+        midnight = (later.received_at_ms // 86_400_000 + 1) * 86_400_000
+        next_day = replace(later, received_at_ms=midnight+200,
+                           exchange_at_ms=midnight+100, cross_sequence=later.cross_sequence+1)
+        source.observe_public_quote(next_day)
+        self.assertFalse(source.inspect(next_day).realized_loss_known_zero)
+        self.assertEqual(source(next_day).realized_loss_today_quote, 0)
+
+    def test_d568_missing_original_plan_does_not_invent_zero(self):
+        from crypto_intelligence_agent.j4_automatic_entry_materializer_d448 import _plan_filename
+        intent_id = self.open_pending()
+        q = self.simulate_fill(intent_id)
+        (self.home / _plan_filename(intent_id)).unlink()
+        source = self.conditional_source()
+        source.observe_public_quote(q)
+        self.assertIsNone(source.inspect(q).conditional_daily_loss_quote)
+        with self.assertRaises(PaperRiskUnavailable) as exc:
+            source(q)
+        self.assertEqual(exc.exception.reason, "paper_risk_conditional_loss_unavailable")
 
     def test_kill_switch_is_existing_journal_state_not_input_zero(self):
         self.source.observe_public_quote(self.q)
