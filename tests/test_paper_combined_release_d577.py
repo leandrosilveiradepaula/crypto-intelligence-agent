@@ -100,6 +100,10 @@ class PaperReleaseD577Tests(unittest.TestCase):
         f["/api/combination-research"].update({"status":"completed","job_id":"wrong"})
         with self.assertRaises(AssertionError):
             self.snapshot(f,"before")
+        f["/api/combination-research"]["archive_status"]="saved"
+        with self.assertRaises(AssertionError):
+            self.snapshot(f,"before")  # malformed job ID, even if marked saved
+        del f["/api/combination-research"]["archive_status"]
         f["/api/combination-research"]["status"]="running"
         with self.assertRaises(AssertionError):
             self.snapshot(f,"before")

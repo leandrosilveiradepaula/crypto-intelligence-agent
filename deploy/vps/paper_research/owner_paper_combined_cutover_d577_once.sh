@@ -316,7 +316,7 @@ assert j["orders_sent"] is False and j["profile_modified"] is False
 # A completed D572 job is replaceable only after verifying the exact
 # persisted result and original matrix. Failed/running/unsaved jobs block.
 if j["status"]!="idle":
-    assert sys.argv[1]!="after" and j["status"]=="completed" and j["archive_status"]=="saved"
+    assert sys.argv[1]!="after" and j["status"]=="completed" and j.get("archive_status")=="saved"
     assert re.fullmatch(r"[0-9a-f]{32}",j["job_id"])
     _,saved_current=load("/api/combination-research/history/"+j["job_id"])
     assert saved_current["schema_version"]=="d572-lab-result-v1" and saved_current["status"]=="available"
