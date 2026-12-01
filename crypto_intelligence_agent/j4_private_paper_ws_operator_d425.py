@@ -110,6 +110,7 @@ def load_private_paper_routes(
     directory: Path, *,
     enable_hypothetical_exit_fills: bool = False,
     exit_fill_policy: PaperObservedFillAssumptions | None = None,
+    max_events: int = 100_000,
 ) -> PaperIntrahourQuoteRouter:
     """Map EXISTING AUTO4 positions to exact stop/target/runner policies.
 
@@ -210,6 +211,7 @@ def load_private_paper_routes(
             ))
         return PaperIntrahourQuoteRouter(
             position_path=journal, routes=tuple(routes),
+            max_events=max_events,
             enable_synthetic_ledger_fills=enable_hypothetical_exit_fills,
             fill_assumptions=(
                 exit_fill_policy or PaperObservedFillAssumptions()

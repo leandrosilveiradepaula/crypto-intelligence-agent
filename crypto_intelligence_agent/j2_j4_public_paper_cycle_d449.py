@@ -8,6 +8,7 @@ The caller must connect D449 to the existing validated D386/WS supervisors.
 """
 from __future__ import annotations
 
+from contextlib import ExitStack
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_DOWN, localcontext
 from hashlib import sha256
@@ -42,7 +43,7 @@ from .j2_rest_ws_causal_warmup_d462 import (
     read_causal_rest_warmup_ws_cohort,
 )
 from .paper_causal_fill_d394 import _checked_market
-from .paper_intrahour_quote_router_d391 import PaperIntrahourQuoteRouter
+from .paper_intrahour_quote_router_d391 import PaperIntrahourQuoteRouter, MAX_EVENTS, MAX_LEASE_EVENTS
 from .paper_margin_preflight import (
     PaperLinearContractFixture, PaperMarginPreflightRequest,
 )
@@ -206,6 +207,8 @@ class PublicPaperCycle:
         self._attempted: set[str] = set()
         self._pending: dict[str, str] = {}
         self._router: PaperIntrahourQuoteRouter | None = None
+        self._router_event_budget = MAX_EVENTS
+        self._local_paper_positions = False  # only the durable dynamic builder opts in
         self._counts: dict[str, int] = {}
         # Reuse existing durable order/position files. A bare coordinator
         # never initializes an account, credentials, or N50 ranking service.
@@ -242,13 +245,27 @@ class PublicPaperCycle:
     def _count(self, name: str) -> None:
         self._counts[name] = self._counts.get(name, 0) + 1
 
+    def configure_held_lease_budget(self, max_events: int) -> None:
+        """D450 sets the actual bounded ticker frame budget before callbacks."""
+        if type(max_events) is not int or not 1 <= max_events <= MAX_LEASE_EVENTS:
+            raise DataValidationError("D570 invalid held lease budget")
+        with self._lock:
+            if self._router is not None:
+                self._router.configure_lease_budget(max_events)
+            self._router_event_budget = max_events
+
     def _reload_held(self) -> None:
         manifest = self._home / _MANIFEST
-        self._router = (
+        previous = self._router
+        router = (
             load_private_paper_routes(
                 self._home, enable_hypothetical_exit_fills=True,
+                max_events=self._router_event_budget,
             ) if manifest.exists() or manifest.is_symlink() else None
         )
+        if previous is not None and router is not None:
+            router.inherit_market_session(previous)
+        self._router = router
 
     def recover_observed_openings(self) -> None:
         """After restart, continue ONLY previously armed PAPER strategies.
@@ -447,6 +464,8 @@ class PublicPaperCycle:
                     as_of_ms=quote.received_at_ms,
                     enable_hypothetical_open_fill=True,
                     paper_demo_ignore_book_depth=self._config.paper_demo_ignore_book_depth,
+                    concurrent_risk_source=self._risk if self._local_paper_positions else None,
+                    concurrent_risk_limits=self._config.limits if self._local_paper_positions else None,
                 )
                 if outcome["status"] == "paper_position_routed_for_continuous_held_monitor":
                     del self._pending[quote.symbol]
@@ -467,6 +486,11 @@ class PublicPaperCycle:
             if not candidates or quote.symbol in self._attempted:
                 return "no_new_paper_candidate"
             candidate = candidates[0]
+            if self._local_paper_positions and self._pending:
+                # One in-flight entry, not one held position. Defer without
+                # consuming the other candidate's attempt for this cohort.
+                self._counts.setdefault("paper_other_open_pending_seen", 1)
+                return "paper_other_open_pending"
             self._attempted.add(quote.symbol)
             try:
                 contract = self._contract(quote)
@@ -481,52 +505,58 @@ class PublicPaperCycle:
                 self._count("paper_contract_unavailable")
                 return "public_contract_or_paper_risk_unavailable"
             self._count("paper_contract_ready")
-            try:
-                risk = self._risk(quote)
-            except (DataGapError, DataValidationError) as exc:
-                from .j4_durable_paper_risk_d452 import PaperRiskUnavailable
-                self._count("paper_risk_unavailable")
-                if isinstance(exc, PaperRiskUnavailable):
-                    self._count(exc.reason)
-                return "public_contract_or_paper_risk_unavailable"
-            if (type(contract) is not PaperLinearContractFixture
-                    or type(risk) is not PaperRiskObservation
-                    or contract.symbol != quote.symbol
-                    or risk.symbol != quote.symbol
-                    or contract.venue is not PaperVenue.BYBIT_V5):
-                raise DataValidationError("D449 forged public contract or PAPER risk")
-            self._count("paper_risk_observation_ready")
-            if risk.realized_loss_today_quote >= self._config.limits.max_realized_loss_today_quote:
-                self._count("paper_risk_daily_loss_limit_seen")
-            size = _effective_size(quote.mark_price, contract, self._config)
-            if size is None:
-                self._count("configured_margin_does_not_fit_contract_lot")
-                return "configured_margin_does_not_fit_contract_lot"
-            qty, effective_margin = size
-            receipt = PaperMarginPreflightRequest(
-                self._config.leverage, effective_margin, contract,
-                self._config.max_contract_age_ms,
-            )
-            expected_intent = _stable_intent(
-                quote.symbol, candidate.series.candles[-1].close_time_ms,
-            )
-            self._count("paper_entry_screen_attempted")
-            try:
-                result = reserve_observed_paper_entry(
-                    candidate.series, config=self._config.research,
-                    quote=quote, observation=risk, limits=self._config.limits,
-                    margin=receipt, policy=self._config.entry,
-                    requested_units=qty, journal=self._orders,
-                    position_journal_path=self._home / _JOURNAL,
-                    now_ms=quote.received_at_ms,
-                    allow_hypothetical_paper_open=True,
-                    allow_causal_rest_ws_warmup=self._rest_warmup is not None,
+            # Serialize risk readback + reservation with other owner PAPER actions.
+            # AUTO2 still checks its own lock; no cross-file atomicity claim.
+            with ExitStack() as owner_guard:
+                if self._local_paper_positions:
+                    owner_guard.callback(os.close, exclusive_paper_operator_lock(self._home))
+                try:
+                    risk = self._risk(quote)
+                except (DataGapError, DataValidationError) as exc:
+                    from .j4_durable_paper_risk_d452 import PaperRiskUnavailable
+                    self._count("paper_risk_unavailable")
+                    if isinstance(exc, PaperRiskUnavailable):
+                        self._count(exc.reason)
+                    return "public_contract_or_paper_risk_unavailable"
+                if (type(contract) is not PaperLinearContractFixture
+                        or type(risk) is not PaperRiskObservation
+                        or contract.symbol != quote.symbol
+                        or risk.symbol != quote.symbol
+                        or contract.venue is not PaperVenue.BYBIT_V5):
+                    raise DataValidationError("D449 forged public contract or PAPER risk")
+                self._count("paper_risk_observation_ready")
+                if risk.realized_loss_today_quote >= self._config.limits.max_realized_loss_today_quote:
+                    self._count("paper_risk_daily_loss_limit_seen")
+                size = _effective_size(quote.mark_price, contract, self._config)
+                if size is None:
+                    self._count("configured_margin_does_not_fit_contract_lot")
+                    return "configured_margin_does_not_fit_contract_lot"
+                qty, effective_margin = size
+                receipt = PaperMarginPreflightRequest(
+                    self._config.leverage, effective_margin, contract,
+                    self._config.max_contract_age_ms,
                 )
-            except DataValidationError:
-                # A crash between AUTO2 and sidecar might leave a PENDING.
-                # Never re-arm an unknown policy; report as unresolved.
-                self._count("paper_entry_replay_or_validation_blocked")
-                return "paper_entry_replay_or_validation_blocked"
+                expected_intent = _stable_intent(
+                    quote.symbol, candidate.series.candles[-1].close_time_ms,
+                )
+                self._count("paper_entry_screen_attempted")
+                try:
+                    result = reserve_observed_paper_entry(
+                        candidate.series, config=self._config.research,
+                        quote=quote, observation=risk, limits=self._config.limits,
+                        margin=receipt, policy=self._config.entry,
+                        requested_units=qty, journal=self._orders,
+                        position_journal_path=self._home / _JOURNAL,
+                        now_ms=quote.received_at_ms,
+                        allow_hypothetical_paper_open=True,
+                        allow_causal_rest_ws_warmup=self._rest_warmup is not None,
+                        allow_routed_paper_positions=self._local_paper_positions,
+                    )
+                except DataValidationError:
+                    # A crash between AUTO2 and sidecar might leave a PENDING.
+                    # Never re-arm an unknown policy; report as unresolved.
+                    self._count("paper_entry_replay_or_validation_blocked")
+                    return "paper_entry_replay_or_validation_blocked"
             if result.status != "paper_open_intent_reserved_only":
                 self._count(result.status)
                 for prefix, category in (

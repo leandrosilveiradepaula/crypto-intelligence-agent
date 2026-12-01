@@ -22,7 +22,7 @@ from .j4_private_paper_ws_operator_d425 import (
 from .market_data import DataGapError, DataValidationError
 from .j4_paper_conditional_pnl_d454 import _conditional_daily_cashflow_from_checked_record
 from .paper_causal_fill_d394 import _checked_market
-from .paper_open_health import _checked_order_entries
+from .paper_open_health import _checked_order_entries, _checked_single_pending_open
 from .paper_operator_kill_switch import _read_locked
 from .paper_order_store import (
     _TABLES as _ORDER_TABLES, _VERSION as _ORDER_VERSION,
@@ -35,7 +35,7 @@ from .paper_position_reservations import (
 from .paper_risk_gate import PaperRiskObservation
 from .synthetic_manual_exit_replay import _EXACT_CONTEXT
 from .synthetic_order_lifecycle import (
-    PaperOrderEffect, PaperOrderStatus, PaperVenue,
+    PaperOrderEffect, PaperOrderIntent, PaperOrderStatus, PaperVenue,
 )
 
 _ORDER_FILE = "paper-orders.sqlite"
@@ -162,7 +162,8 @@ class DurablePaperRiskSource:
         with self._lock:
             self._quotes.clear()
 
-    def _read_local(self, quote: BybitTickerQuote) -> DurablePaperRiskSnapshot:
+    def _read_local(self, quote: BybitTickerQuote, *,
+                    fill_intent: PaperOrderIntent | None = None) -> DurablePaperRiskSnapshot:
         now = quote.received_at_ms
         cashflow = Decimal(0) if self._conditional_daily_loss else None
         with _read_database(
@@ -217,16 +218,25 @@ class DurablePaperRiskSource:
             ]
             if any(e.intent.intent_id not in tracked for e in filled_opens):
                 raise DataGapError("D452 opening fill not yet materialized in AUTO4")
+            # Normal admission keeps ALL unresolved orders blocking. Only
+            # the prospective fill of the exact already reserved pristine
+            # OPEN may exclude that one checked entry, not another intent.
+            excluded = None
+            if fill_intent is not None:
+                if (not self._conditional_daily_loss or fill_intent.symbol != quote.symbol
+                        or fill_intent.venue is not PaperVenue.BYBIT_V5):
+                    raise DataValidationError("D570 fill risk must match local PAPER quote")
+                excluded = _checked_single_pending_open(orders, fill_intent)
             pending = sum(
                 1 for e in orders
-                if e.intent.effect is PaperOrderEffect.OPEN
+                if e is not excluded and e.intent.effect is PaperOrderEffect.OPEN
                 and e.snapshot.status in (
                     PaperOrderStatus.PENDING, PaperOrderStatus.ACKNOWLEDGED,
                     PaperOrderStatus.PARTIALLY_FILLED,
                 )
             )
             unresolved = any(
-                e.intent.effect is PaperOrderEffect.OPEN
+                e is not excluded and e.intent.effect is PaperOrderEffect.OPEN
                 and (e.snapshot.requires_reconciliation
                      or e.snapshot.status is PaperOrderStatus.UNKNOWN)
                 for e in orders
@@ -292,7 +302,22 @@ class DurablePaperRiskSource:
             return self._read_local(quote)
 
     def __call__(self, quote: BybitTickerQuote) -> PaperRiskObservation:
-        state = self.inspect(quote)
+        return self._observation(quote, self.inspect(quote))
+
+    def for_pending_fill(self, quote: BybitTickerQuote,
+                         intent: PaperOrderIntent) -> PaperRiskObservation:
+        """Fill-time risk excluding only the exact verified pending reservation."""
+        _checked_market(quote)
+        if type(intent) is not PaperOrderIntent:
+            raise DataValidationError("D570 typed pending intent required")
+        with self._lock:
+            if self._quotes.get(quote.symbol) != quote:
+                raise DataGapError("D570 no current post-ACK quote for pending fill")
+            state = self._read_local(quote, fill_intent=intent)
+            return self._observation(quote, state)
+
+    def _observation(self, quote: BybitTickerQuote,
+                     state: DurablePaperRiskSnapshot) -> PaperRiskObservation:
         if not state.mark_coverage_complete:
             raise PaperRiskUnavailable("paper_risk_mark_coverage_missing")
         if state.realized_loss_known_zero:
@@ -356,4 +381,5 @@ def build_dynamic_public_paper_cycle(
         allow_conditional_daily_loss=True,
     )
     cycle._risk = risk  # Bind only after owner safety checks; no new authority.
+    cycle._local_paper_positions = True  # D570, strictly this durable PAPER builder.
     return cycle, risk

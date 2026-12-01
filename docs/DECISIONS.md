@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## D570 — admissão de várias posições exclusivamente PAPER (01/12/2026 UTC)
+
+AUTO8 continua estrito fora do builder PAPER dinâmico. Validar todos os planos/rotas locais e recibos, exposição agregada e marcas recentes; UNKNOWN, rota divergente, saída pendente, símbolo ativo continuam vetando. Serializar somente a intenção de entrada (não posições), reavaliar caps no fill por preço conservador e preservar watermarks e orçamento de callbacks ao adicionar rotas. Não mudar perfil, sizing, 50x, funding desconhecido ou autoridade real. D569 release PASS; D570 candidato. #796, docs/J4_MULTIPLE_PAPER_POSITIONS_D570.md.
+
 ## D568 — orçamento diário condicional exclusivamente PAPER (01/12/2026 UTC)
 
 D452 virgem era trava após qualquer fill, ainda que D454 já precificasse o histórico. Para o builder dinâmico exclusivamente PAPER, contabilizar preço de referência e custos assumidos por dia UTC, max(0,-fluxo diário), custos de abertura debitados no fill sem dupla alocação, perdas arredondadas para cima se necessário. Funding não medido; nunca usar como PnL real. Posição/planos/pricing incompletos bloqueiam novas aberturas; preservar saúde, kill switch, limites, perfil, 50x, proteção e controles de ordens. Construtor legado estrito por padrão. Diagnóstico e UTF-8 agrupados. Aceite e implantação separados. #796, docs/J4_PAPER_DAILY_LOSS_D568.md.

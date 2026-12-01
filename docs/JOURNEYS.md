@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## D570 — J4/J6: múltiplas posições e monitor contínuo
+
+D569 instalado e D568 selecionado para próxima lease natural. D570 candidato resolve AUTO8 serial de posições e limite silencioso de 100 mil ticks para fluxo PAPER. Reusar AUTO2/AUTO4, rotas/planos D448, caps e clocks; demonstrar dois ativos, parcial e falhas; validar CI e publicar PAPER separadamente. #796.
+
 ## D568 — J4/J6: superar a trava de diário virgem sem inventar PnL
 
 D567 instalado sem reiniciar motor; nova versão aguarda primeiro rollover confirmado. Laboratório real 24 cenários concluído. D568 candidato integra custos/fluxo diário condicional D454, motivos de risco e UTF-8, preservando perfil e limites. Validar, revisar, disponibilizar PAPER e demonstrar novo ciclo real após fechamento precificado; não prometer fills, funding ou ordens reais. #796.

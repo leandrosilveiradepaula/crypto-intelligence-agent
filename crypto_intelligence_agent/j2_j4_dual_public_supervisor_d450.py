@@ -141,6 +141,7 @@ def run_finite_n50_paper_streams(
 
     if not 1 <= len(expected) <= 50:
         raise DataValidationError("D450 expected 1..50 Bybit linear research contracts")
+    cycle.configure_held_lease_budget(budget.ticker.max_frames)
     held_extra = tuple(sorted(cycle.monitored_symbols - expected))
     if len(held_extra) > 50:
         raise DataValidationError("D450 bounded outside-cohort held PAPER contracts")

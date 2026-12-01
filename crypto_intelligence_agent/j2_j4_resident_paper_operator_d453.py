@@ -152,7 +152,7 @@ def run_held_paper_without_n50(
     if not (home / _MANIFEST).exists():
         return {**denied, "status": "no_held_paper_positions"}
     router = load_private_paper_routes(
-        home, enable_hypothetical_exit_fills=True,
+        home, enable_hypothetical_exit_fills=True, max_events=budget.max_frames,
     )
     held = tuple(sorted(router.monitored_symbols))
     if not held:

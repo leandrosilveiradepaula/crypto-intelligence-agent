@@ -26,8 +26,12 @@ from .paper_position_reservations import (
     SQLitePaperPositionJournal, _TABLES as _POSITION_TABLES,
     _VERSION as _POSITION_VERSION, _balance,
 )
-from .synthetic_order_lifecycle import PaperOrderEffect, PaperOrderStatus
+from .synthetic_order_lifecycle import PaperOrderEffect, PaperOrderIntent, PaperOrderStatus
 from .synthetic_manual_exit_replay import _utc_ms
+
+
+class PaperOpenHealthDenied(DataValidationError):
+    """A checked local PAPER health decision denied a prospective fill."""
 
 
 class PaperProtectionState(str, Enum):
@@ -298,9 +302,28 @@ def _audit_with_orders(
     return PaperOpenHealth(tuple(fills), False, reason)
 
 
+def _checked_single_pending_open(entries, intent: PaperOrderIntent):
+    """Exact existing unfilled OPEN; no other unreconciled order allowed.
+
+    Reused by the read-only fill risk and locked AUTO2 health checks. Never
+    use this to exclude an arbitrary intent, partial fill or UNKNOWN.
+    """
+    if (type(intent) is not PaperOrderIntent
+            or intent.effect is not PaperOrderEffect.OPEN):
+        raise DataValidationError("D570 typed existing OPEN required")
+    unresolved = tuple(e for e in entries if e.snapshot.requires_reconciliation)
+    if (len(unresolved) != 1 or unresolved[0].intent != intent
+            or unresolved[0].snapshot.status is not PaperOrderStatus.PENDING
+            or unresolved[0].events or unresolved[0].snapshot.filled_total_units != 0):
+        raise DataValidationError("D570 existing pending OPEN not exclusively reconciled")
+    return unresolved[0]
+
+
 def _audit_paper_open_health_locked(
     order_connection, order_journal_path: str | Path,
     position_journal_path: str | Path, *, decision_at_ms: int,
+    local_paper_intent: PaperOrderIntent | None = None,
+    local_paper_fill: bool = False,
 ) -> PaperOpenHealth:
     """Used only during the order journal BEGIN IMMEDIATE transaction.
 
@@ -312,10 +335,21 @@ def _audit_paper_open_health_locked(
     if _checked_path(order_journal_path) == _checked_path(position_journal_path):
         raise DataValidationError("PAPER order and position health sources must be independent")
     _verify_locked_order_schema(order_connection)
-    return _audit_with_orders(
-        _checked_order_entries(order_connection), position_journal_path,
-        decision_at_ms=decision_at_ms,
-        margin_receipts=_order_margin_receipts(order_connection),
+    entries = _checked_order_entries(order_connection)
+    receipts = _order_margin_receipts(order_connection)
+    health = _audit_with_orders(
+        entries, position_journal_path, decision_at_ms=decision_at_ms,
+        margin_receipts=receipts,
+    )
+    if type(local_paper_fill) is not bool or (local_paper_fill and local_paper_intent is None):
+        raise DataValidationError("D570 explicit local admission mode required")
+    if local_paper_intent is None:
+        return health
+    from .j4_local_paper_admission_d570 import checked_routed_paper_health
+    return checked_routed_paper_health(
+        health=health, entries=entries, receipts=receipts,
+        order_path=Path(order_journal_path), position_path=Path(position_journal_path),
+        intent=local_paper_intent, for_fill=local_paper_fill,
     )
 
 

@@ -97,9 +97,9 @@ def scope_and_symbols():
     ), tuple(base + "USDT" for base in bases)
 
 
-def frame(symbol: str, hour: int):
+def frame(symbol: str, hour: int, *, breakout_symbols=("ETHUSDT",)):
     opened = FIRST + hour * HOUR_MS
-    breakout = symbol == "ETHUSDT" and hour == 24
+    breakout = symbol in breakout_symbols and hour == 24
     return (json.dumps({
         "topic": "kline.60." + symbol, "type": "snapshot",
         "ts": opened + HOUR_MS + 1000,
@@ -247,6 +247,53 @@ class Provisional50PaperCycleTests(unittest.TestCase):
         )
         self.assertEqual(fresh.sanitized_report()["held_paper_contract_count"], 1)
         self.assertEqual(len(ledger.load(position_id).exit_orders), 1)
+
+    def test_d570_two_real_local_positions_serial_admission_and_retained_quote_clock(self):
+        from crypto_intelligence_agent.j4_durable_paper_risk_d452 import DurablePaperRiskSource
+        second = next(s for s in self.symbols if s not in ("BTCUSDT","ETHUSDT"))
+        second_history = self.j2 / "two-candidates.sqlite"
+        j = SQLiteOfflineClosedStreamJournal.create(second_history)
+        ack = (json.dumps({"success":True,"ret_msg":"","conn_id":"fixture","op":"subscribe"}), FIRST+1)
+        result = ingest_offline_ws_batch(frames=(ack,)+tuple(
+            frame(s,h,breakout_symbols=("ETHUSDT",second))
+            for h in range(25) for s in self.symbols),scope=self.scope,journal=j)
+        self.assertEqual(result.appended, SIZE*25)
+        self.cycle = PublicPaperCycle(
+            scope=self.scope,closed_journal_path=second_history,
+            private_paper_directory=self.private,config=SETTINGS,
+            contract_for_quote=contract,risk_for_quote=paper_risk,
+        )
+        risk = DurablePaperRiskSource(private_paper_directory=self.private,
+                                      allow_conditional_daily_loss=True)
+        self.cycle._risk = risk
+        self.cycle._local_paper_positions = True
+        self.cycle.configure_held_lease_budget(500000)
+        self.all_closes()
+        def send(q):
+            risk.observe_public_quote(q)
+            return self.cycle.on_public_quote(q)
+        self.assertEqual(send(ticker()),"paper_open_pending_armed")
+        self.assertEqual(send(ticker(second,at=RECEIPT+50,seq=11)),"paper_other_open_pending")
+        self.assertEqual(send(ticker(at=RECEIPT+500,seq=12)),
+                         "paper_position_routed_for_continuous_held_monitor")
+        retained=ticker(at=RECEIPT+600,seq=13)
+        send(retained)
+        old=self.cycle._router
+        self.assertEqual(send(ticker(second,at=RECEIPT+700,seq=14)),"paper_open_pending_armed")
+        self.assertEqual(send(ticker(second,at=RECEIPT+1200,seq=15)),
+                         "paper_position_routed_for_continuous_held_monitor")
+        self.assertEqual(self.cycle._router.monitored_symbols,frozenset({"ETHUSDT",second}))
+        self.assertEqual(self.cycle._router._last["ETHUSDT"],retained)
+        self.assertEqual(self.cycle._router._seen,old._seen)
+        self.assertEqual(self.cycle._router._max_events,500000)
+        self.assertEqual(risk.inspect(ticker(second,at=RECEIPT+1200,seq=15)).portfolio_exposure_quote,
+                         Decimal("420"))
+        ledger=SQLitePaperPositionJournal(self.private/"paper-positions.sqlite")
+        first_id=next(pid for pid in self.cycle._router.monitored_position_ids
+                      if ledger.load(pid).symbol=="ETHUSDT")
+        send(ticker(at=RECEIPT+1600,mark="107.3",seq=16))
+        self.assertEqual(ledger.load(first_id).reserved_unfilled_units,Decimal("0.6"))
+        self.assertFalse(self.cycle.sanitized_report()["orders_sent"])
 
     def test_d499_held_noncausal_quote_abstains_without_stopping_50_symbol_research(self):
         self.all_closes()

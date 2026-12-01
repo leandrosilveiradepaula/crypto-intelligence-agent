@@ -168,10 +168,12 @@ def reserve_observed_paper_entry(
     now_ms: int,
     allow_hypothetical_paper_open: bool = False,
     allow_causal_rest_ws_warmup: bool = False,
+    allow_routed_paper_positions: bool = False,
 ) -> ObservedPaperEntryResult:
     """Causal entry PAPER; never reclassifies public candles as synthetic."""
     if (type(allow_hypothetical_paper_open) is not bool
-            or type(allow_causal_rest_ws_warmup) is not bool):
+            or type(allow_causal_rest_ws_warmup) is not bool
+            or type(allow_routed_paper_positions) is not bool):
         raise DataValidationError("D447 PAPER research opt-ins must be boolean")
     if type(allow_hypothetical_paper_open) is not bool:
         raise DataValidationError("D447 opt-in must be boolean")
@@ -267,6 +269,7 @@ def reserve_observed_paper_entry(
     health, receipt = journal.reserve_open_if_paper_risk_with_health(
         intent, limits, observation, decision_at_ms=now,
         position_journal_path=position_journal_path, margin_assessment=assessment,
+        allow_routed_paper_positions=allow_routed_paper_positions,
     )
     if not health.new_open_allowed:
         return ObservedPaperEntryResult(

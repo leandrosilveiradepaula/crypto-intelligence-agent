@@ -75,6 +75,16 @@ SAFE_PAPER_EVENT_COUNTS = frozenset((
     "paper_health_denied_paper_open_unprotected",
     "paper_health_denied_paper_open_unverified_protection",
     "paper_health_denied_paper_open_health_unknown",
+    "paper_other_open_pending_seen",
+    "paper_health_denied_paper_local_open_pending_conflict",
+    "paper_health_denied_paper_local_route_capacity",
+    "paper_health_denied_paper_local_route_unavailable",
+    "paper_health_denied_paper_local_symbol_already_held",
+    "paper_entry_fill_pending_conflict",
+    "paper_entry_fill_risk_denied",
+    "paper_entry_fill_route_capacity",
+    "paper_entry_fill_risk_unavailable",
+    "paper_entry_fill_health_denied",
 ))
 _COUNT_FIELDS = frozenset((
     "kline_subscription_acks", "ticker_subscription_acks",
