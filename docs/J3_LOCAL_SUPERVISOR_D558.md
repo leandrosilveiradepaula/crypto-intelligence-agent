@@ -105,3 +105,16 @@ D461 já reusa snapshot exatamente igual; reaproveitamento inter-horas
 exige preservar proveniência/tempo de cada vela e contrato de dados,
 não foi alterado aqui. CI/revisão e release isolado do supervisor
 pendentes; não substituir checkout em uso nem iniciar campanha paralela.
+
+### Release isolado D564
+
+`upgrade_local_supervisor_d564_once.sh --confirm-supervisor-code-only SHA TREE HOST`
+reusa o timer D558, instala checkout root-controlado separado e apenas
+override de WorkingDirectory/ExecStart do supervisor. Mantém o checkout
+D558 original dos guards J1/REST e seus hashes, state D558 e D560 intactos.
+Testes focados offline como owner, SHA/tree integrados após CI, janela
+UTC :05–:08 ou :42–:49, sem coleta/pesquisa/rotação concorrente, timer
+pausado somente durante a troca e restaurado antes do aceite. Sem start
+manual de serviço, nova autorização de rede ou migração. Falha restaura
+o override e timer e retém o checkout novo para revisão. Não instalar
+enquanto houver lote ativo, não alterar deadline existente na migração.

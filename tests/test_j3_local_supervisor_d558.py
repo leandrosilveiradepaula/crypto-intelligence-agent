@@ -238,6 +238,13 @@ class LocalUnitTests(unittest.TestCase):
     def test_install_syntax(self):
         path=ROOT/"deploy/vps/research/install_local_supervisor_d558_once.sh"
         subprocess.run([shutil.which("bash"),"-n",str(path)],check=True)
+        upgrade=path.parent/"upgrade_local_supervisor_d564_once.sh"
+        subprocess.run([shutil.which("bash"),"-n",str(upgrade)],check=True)
+        text=upgrade.read_text()
+        self.assertIn("D564_STATE_AND_J1_GUARDS_PRESERVED=YES",text)
+        self.assertIn('test "$BEFORE" = "$(state_digest "$NEW")"',text)
+        self.assertNotIn("systemctl restart",text)
+        self.assertNotIn('systemctl start "$SERVICE"',text)
 
 
 if __name__=="__main__":

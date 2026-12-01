@@ -102,7 +102,8 @@ def rotation_not_due_after_guard_skip():
             or " ; start_time=" not in raw or not raw.endswith(" }")):
         return False
     exit_us=command("show","-P","ExecMainExitTimestampMonotonic",J1_WS+".service")
-    if not exit_us.isascii() or not exit_us.isdecimal() or len(exit_us)>20:
+    if (not exit_us.isascii() or not exit_us.isdecimal()
+            or len(exit_us)>20 or int(exit_us)==0):
         return False
     elapsed_us=time.monotonic_ns()//1000-int(exit_us)
     if not 0<=elapsed_us<=70*60*1_000_000:
