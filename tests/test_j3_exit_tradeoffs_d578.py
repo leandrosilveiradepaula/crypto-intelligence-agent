@@ -63,6 +63,20 @@ class ExitTradeoffsTests(unittest.TestCase):
         self.assertEqual(h["realized_pre_funding"]["mixed_or_equal"], 8)
         self.assertEqual(h["joint_net_and_stress_improvement"]["150"]["left"], 1)
 
+    def test_residual_is_not_realized_and_negative_realized_is_visible(self):
+        p = deepcopy(self.complete)
+        row = p["rows"][0]
+        for o in ("adverse_first", "favorable_first"):
+            row["orders"][o]["pre_funding_realized_after_cost_quote"] = "-1"
+            row["orders"][o]["pre_funding_open_after_assumed_exit_cost_quote"] = "13"
+        out = summarize_exit_tradeoffs(p)
+        self.assertEqual(len(out["exit_profiles"]), 6)
+        profile = next(x for x in out["exit_profiles"] if x["exit_variant"] == row["exit_variant"])
+        self.assertEqual(profile["all_horizons"]["conditional_net_signs"]["positive"], 40)
+        self.assertEqual(profile["all_horizons"]["positive_conditional_net_and_negative_realized_both_orders"], 1)
+        self.assertEqual(profile["all_horizons"]["positive_net_negative_realized_and_positive_mark_both_orders"], 1)
+        self.assertEqual(sum(x["all_horizons"]["scenario_count"] for x in out["exit_profiles"]), 240)
+
     def test_reject_duplicate_missing_or_wrong_contract(self):
         for mutate in (
             lambda p: p["paired_exit_comparisons"].__setitem__(1, p["paired_exit_comparisons"][0]),

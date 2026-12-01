@@ -97,13 +97,49 @@ def aggregate(cells):
             for limit in STRESS
         },
         # Joint counts, not an arbitrary score or rank. Strict net improvement
-        # and risk improvement in both reference orders; missing stays missing.
+        # and risk improvement with agreement across reference orders; missing stays missing.
         "joint_net_and_stress_improvement": {
             limit: {side: sum(c["conditional_net"] == side
                               and c["stress_possible_breaches"][limit] == side
                               for c in cells) for side in ("left", "right")}
             for limit in STRESS
         },
+    }
+
+
+def scenario_profile(rows):
+    """Describe residual dependence without treating a mark as a fill."""
+    signs = Counter()
+    realized_negative = positive_with_negative_realized = marked_positive = missing = 0
+    for row in rows:
+        n = count(row["complete_trade_paths"])
+        bounds = row["conditional_net_range_quote"]
+        if bounds is None:
+            sign = "unavailable"
+        else:
+            require(n > 0)
+            lo, hi = map(amount, bounds)
+            require(lo <= hi)
+            sign = "positive" if lo > 0 else "negative" if hi < 0 else "mixed_or_zero"
+        signs[sign] += 1
+        if not n:
+            missing += 1
+            continue
+        negative = all(amount(row["orders"][o]["pre_funding_realized_after_cost_quote"]) < 0
+                       for o in ORDERS)
+        open_positive = all(amount(row["orders"][o]["pre_funding_open_after_assumed_exit_cost_quote"]) > 0
+                            for o in ORDERS)
+        realized_negative += negative
+        positive_with_negative_realized += sign == "positive" and negative
+        marked_positive += sign == "positive" and negative and open_positive
+    return {
+        "scenario_count": len(rows),
+        "conditional_net_signs": {k: signs[k] for k in (
+            "positive", "negative", "mixed_or_zero", "unavailable")},
+        "realized_pre_funding_negative_both_orders": realized_negative,
+        "positive_conditional_net_and_negative_realized_both_orders": positive_with_negative_realized,
+        "positive_net_negative_realized_and_positive_mark_both_orders": marked_positive,
+        "no_complete_trade_paths": missing,
     }
 
 
@@ -159,12 +195,20 @@ def _summarize(p):
                           "by_horizon": by_horizon, "all_horizons": aggregate(all_cells),
                           "by_strategy": [{"strategy": s, **aggregate(
                               [pairs[s, h, left, right] for h in horizons])} for s in names]})
+    profiles = []
+    for variant in variants:
+        profiles.append({
+            "exit_variant": variant,
+            "all_horizons": scenario_profile([rows[s, h, variant] for s in names for h in horizons]),
+            "by_horizon": [{"horizon_hours": h, **scenario_profile(
+                [rows[s, h, variant] for s in names])} for h in horizons],
+        })
     return {"schema_version": "d578-exit-tradeoffs-v1",
             "source_report_sha256": p["source_report_sha256"],
             "resolution": p["resolution"], "partition": "development",
             "requested_days": p["requested_days"], "leverage": p["leverage"],
             "stop_bps": p["stop_bps"], "scenario_count": 240,
-            "comparison_cells": 600, "contrasts": contrasts,
+            "comparison_cells": 600, "contrasts": contrasts, "exit_profiles": profiles,
             "method": "same_report_cells_not_independent_trades",
             "stress_requires_complete_evidence_both_orders": True,
             "realized_pre_funding_not_net_profit": True,
