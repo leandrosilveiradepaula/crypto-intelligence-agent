@@ -75,9 +75,18 @@ motor_same() {
   test "$(readlink -f "/proc/$MOTOR_PID/cwd")" = "$OLD_MOTOR"
 }
 new_drop() {
-  test ! -e "$1" && test ! -L "$1" || return 1
-  (set -o noclobber; printf '[Service]\nWorkingDirectory=%s\n' "$NEW" > "$1") &&
-    chmod 0644 "$1"
+  local target="$1" kind="$2" temp
+  case "$kind" in panel|motor) ;; *) return 1 ;; esac
+  test ! -e "$target" && test ! -L "$target" || return 1
+  # Publish complete bytes atomically without replacing an existing override.
+  temp="$(mktemp "$(dirname -- "$target")/.d567-drop-XXXXXXXX")" || return 1
+  if ! printf '[Service]\nWorkingDirectory=%s\n' "$NEW" > "$temp" ||
+     ! chmod 0644 "$temp" || ! ln -T -- "$temp" "$target"; then
+    rm -f -- "$temp"
+    return 1
+  fi
+  if [ "$kind" = panel ]; then PANEL_ARMED=1; else MOTOR_ARMED=1; fi
+  rm -f -- "$temp"
 }
 own_drop() {
   test -f "$1" && test ! -L "$1" &&
@@ -327,8 +336,7 @@ MOTOR_START="$(systemctl show -P ExecMainStartTimestampMonotonic "$MOTOR")"
 motor_same || die motor_transition
 PANEL_STOPPED=1
 systemctl stop "$PANEL"
-new_drop "$PDROP" || die panel_drop
-PANEL_ARMED=1
+new_drop "$PDROP" panel || die panel_drop
 systemctl daemon-reload
 test "$(systemctl show -P WorkingDirectory "$PANEL")" = "$NEW" &&
 test "$(exec_identity "$PANEL")" = "$PANEL_EXEC" &&
@@ -348,8 +356,7 @@ test "$(other_config)" = "$OTHER_CONFIG" && timers_ready || die other_units_chan
 test "$(panel_snapshot after)" = "$BEFORE" || die final_paper_changed
 echo D567_PANEL_READBACK=PASS
 # Only the next natural motor lease uses the new directory.
-new_drop "$MDROP" || die motor_drop
-MOTOR_ARMED=1
+new_drop "$MDROP" motor || die motor_drop
 systemctl daemon-reload
 test "$(systemctl show -P WorkingDirectory "$MOTOR")" = "$NEW" &&
 test "$(exec_identity "$MOTOR")" = "$MOTOR_EXEC" &&
