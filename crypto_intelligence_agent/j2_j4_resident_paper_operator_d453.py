@@ -10,6 +10,8 @@ The caller must invoke it in a dedicated unprivileged owner process.
 """
 from __future__ import annotations
 
+from .j2_j4_paper_shutdown_d575 import PaperStopRequested, check_paper_stop, paper_stop_requested
+
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Event, Thread
@@ -117,6 +119,7 @@ def run_held_paper_without_n50(
     enable_hypothetical_paper_cycle: bool = False,
     session_factory: Callable | None = None,
     clock_args: dict | None = None,
+    stop_requested: Callable[[], bool] | None = None,
 ) -> dict:
     """Keep existing PAPER stops/partials listening if N50 REST is unavailable.
 
@@ -145,6 +148,9 @@ def run_held_paper_without_n50(
             or budget.max_seconds > 180
             or not isinstance(private_paper_directory, Path)):
         raise DataValidationError("D453 bounded held-only budget and owner path required")
+    if paper_stop_requested(stop_requested):
+        return {**denied, "status": "held_paper_lease_stopped",
+                "session_continues_after_return": False}
     home = _private_directory(private_paper_directory)
     _owner_process(home)
     if (home / _MANIFEST).is_symlink():
@@ -184,6 +190,8 @@ def run_held_paper_without_n50(
     callbacks_accepted = [0]
     noncausal_abstentions = [0]
     def on_quote(quote):
+        if paper_stop_requested(stop_requested):
+            return
         fd = exclusive_paper_operator_lock(home)
         try:
             try:
@@ -201,12 +209,16 @@ def run_held_paper_without_n50(
         session_factory=session_factory, book=book, budget=budget,
         on_quote=on_quote,
         on_session_reset=router.begin_new_market_session,
+        stop_requested=stop_requested,
         **clock_args,
     )
     return {
         "schema_version": "d453-held-only-public-paper-fallback-v1",
         "status": (
-            "held_paper_lease_completed"
+            "held_paper_lease_stopped"
+            if (report.failure_category == "paired_public_stream_stopped"
+                and paper_stop_requested(stop_requested))
+            else "held_paper_lease_completed"
             if report.status == "lease_completed"
             and callbacks_accepted[0] > 0
             else "held_paper_lease_degraded"
@@ -315,6 +327,7 @@ def run_resident_paper_observer(
             confirm_public_data_rights=True, enable_hypothetical_paper_cycle=True,
             rest_warmup_filename=rest_warmup_filename,
             auto_capture_rest_warmup=auto_capture_rest_warmup,
+            stop_requested=should_stop,
         )
         held_fallback_lease = lambda: run_held_paper_without_n50(
             private_paper_directory=home,
@@ -330,10 +343,12 @@ def run_resident_paper_observer(
             allow_public_network=True, allow_public_websocket=True,
             confirm_personal_readonly_research=True, confirm_region_eligible=True,
             confirm_public_data_rights=True, enable_hypothetical_paper_cycle=True,
+            stop_requested=should_stop,
         )
     fd = _resident_lock(home)
     attempts = completed = fallbacks = 0
     final = "stopped"
+    final_failure = None
     def persist(state: str, *, last_cycle: int, last_failure: str | None = None):
         now = clock_ms()
         if type(now) is not int or now <= 1_600_000_000_000:
@@ -377,6 +392,7 @@ def run_resident_paper_observer(
         observed_status = (raw_status if raw_status in (
             "finite_public_paper_research_closed",
             "finite_public_paper_research_degraded",
+            "finite_public_paper_research_stopped",
         ) else "not_reported")
         def allowed_status(key: str, known: frozenset[str]) -> str:
             value = stream.get(key)
@@ -544,18 +560,37 @@ def run_resident_paper_observer(
                     "observing_public_lease", primary_lease,
                 )
                 persist_lease_diagnostics(observed, returned=True)
+                if (type(observed) is dict
+                        and observed.get("status") == "finite_public_paper_research_stopped"
+                        and observed.get("orders_sent") is False
+                        and paper_stop_requested(should_stop)):
+                    break
                 if (type(observed) is not dict
                         or observed.get("status") != "finite_public_paper_research_closed"
                         or observed.get("orders_sent") is not False):
                     primary_error = "degraded_primary"
                 else:
                     completed += 1
+            except PaperStopRequested:
+                # Startup REST may stop between existing bounded GETs.
+                # This is not a completed cohort or a network failure.
+                if paper_stop_requested(should_stop):
+                    persist_lease_diagnostics({
+                        "status": "finite_public_paper_research_stopped",
+                        "orders_sent": False,
+                    }, returned=True)
+                    break
+                persist_lease_diagnostics(None, returned=False)
+                primary_error = "primary_abstained"
             except Exception:
                 # A primary programming/transport failure must NEVER abandon
                 # an existing PAPER position without trying its independent
                 # public ticker route. Do not print exception content.
                 persist_lease_diagnostics(None, returned=False)
                 primary_error = "primary_abstained"
+            if paper_stop_requested(should_stop):
+                final_failure = primary_error
+                break
             if primary_error is not None:
                 fallbacks += 1
                 persist("held_only_fallback", last_cycle=attempts,
@@ -572,6 +607,9 @@ def run_resident_paper_observer(
                     # socket is a terminal loss of PAPER quote observation.
                     # Persist failure explicitly instead of a stale "active".
                     fallback = None
+                if paper_stop_requested(should_stop):
+                    final_failure = primary_error
+                    break
                 if (type(fallback) is not dict
                         or fallback.get("orders_sent") is not False
                         or fallback.get("status") not in (
@@ -579,6 +617,7 @@ def run_resident_paper_observer(
                             "no_held_paper_positions",
                         )):
                     final = "degraded_no_held_coverage"
+                    final_failure = primary_error
                     persist(final, last_cycle=attempts,
                             last_failure=primary_error)
                     break
@@ -590,7 +629,7 @@ def run_resident_paper_observer(
                 sleep(policy.restart_pause_seconds)
         else:
             final = "bounded_run_completed"
-        persist(final, last_cycle=attempts)
+        persist(final, last_cycle=attempts, last_failure=final_failure)
         return {
             "schema_version": "d453-resident-paper-observer-v1",
             "status": final,

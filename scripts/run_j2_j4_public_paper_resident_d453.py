@@ -282,7 +282,8 @@ def main(argv: list[str] | None = None) -> int:
         auto_capture_rest_warmup=args.auto_capture_rest_warmup,
     )
     print(json.dumps(report, sort_keys=True, separators=(",", ":")))
-    return 0 if report["status"] == "bounded_run_completed" else 1
+    return 0 if (report["status"] == "bounded_run_completed"
+                 or (stopping["requested"] and report["status"] == "stopped")) else 1
 
 
 if __name__ == "__main__":

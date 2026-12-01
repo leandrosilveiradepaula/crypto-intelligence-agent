@@ -10,6 +10,8 @@ snapshot can be reread/audited without another HTTP request after restart.
 """
 from __future__ import annotations
 
+from .j2_j4_paper_shutdown_d575 import PaperStopRequested, check_paper_stop, paper_stop_requested
+
 from dataclasses import dataclass
 from decimal import Decimal, localcontext, Context
 from hashlib import sha256
@@ -179,7 +181,7 @@ def fetch_closed_rest_rows(
     *, client: BoundedBybitPublicClient, symbol: str,
     start_ms: int, end_ms: int, contract_observed_at_ms: int,
     wall_ms, max_contract_age_ms: int, not_before_ms: int,
-    not_after_ms: int,
+    not_after_ms: int, stop_requested=None,
 ) -> list[list[str]]:
     """Fetch a bounded exact closed-hour range, newest first.
 
@@ -197,8 +199,10 @@ def fetch_closed_rest_rows(
         raise DataValidationError("D516 invalid bounded closed REST range")
     ascending = []
     for first in range(start_ms, end_ms, 72 * HOUR_MS):
+        check_paper_stop(stop_requested)
         until = min(end_ms, first + 72 * HOUR_MS)
         _, payload = client.get(kline_url(symbol, first, until))
+        check_paper_stop(stop_requested)
         received = wall_ms()
         if (type(received) is not int
                 or not not_before_ms <= received < not_after_ms):
@@ -227,7 +231,7 @@ def capture_rest_n50_24h(
     confirm_region_eligible: bool = False,
     confirm_public_data_rights: bool = False,
     client: BoundedBybitPublicClient | None = None,
-    wall_ms=None, history_hours: int = 24,
+    wall_ms=None, history_hours: int = 24, stop_requested=None,
 ) -> RestN50History:
     """Capture 50 complete rows in one UTC window with atomic all-or-none write.
 
@@ -263,6 +267,7 @@ def capture_rest_n50_24h(
             raise DataValidationError("D461 public REST requires nonroot real owner")
         wall_ms = lambda: time.time_ns() // 1_000_000
         client = BoundedBybitPublicClient()
+    check_paper_stop(stop_requested)
     started = wall_ms()
     if type(started) is not int or started < snapshot.ticker_received_ms:
         raise DataValidationError("D461 REST history cannot predate N50 snapshot")
@@ -292,7 +297,9 @@ def capture_rest_n50_24h(
             contract_observed_at_ms=snapshot.scope.observed_at_ms,
             wall_ms=wall_ms, max_contract_age_ms=86_400_000,
             not_before_ms=started, not_after_ms=end_ms+HOUR_MS,
+            **({"stop_requested": stop_requested} if stop_requested is not None else {}),
         )
+    check_paper_stop(stop_requested)
     last = wall_ms()
     if type(last) is not int or last >= end_ms + HOUR_MS:
         raise DataGapError("D461 cohort REST capture crossed UTC window")
@@ -314,6 +321,7 @@ def capture_rest_n50_24h(
     # sidecars. Never raise its size cap or reuse it for 50x24 historical
     # data. Stage 0600 bytes and use an exclusive hardlink for a once-only
     # atomic publication; never replace an earlier captured observation.
+    check_paper_stop(stop_requested)
     fd, staged_name = tempfile.mkstemp(prefix=".d461-staged-", dir=home)
     try:
         with os.fdopen(fd, "wb") as out:

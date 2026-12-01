@@ -8,6 +8,8 @@ daemon, release, or new financial ledger is introduced.
 """
 from __future__ import annotations
 
+from .j2_j4_paper_shutdown_d575 import PaperStopRequested, check_paper_stop, paper_stop_requested
+
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import os
@@ -27,7 +29,7 @@ from .bybit_ws_supervisor import WSRunBudget, supervise_ws_research
 from .j2_j4_public_paper_cycle_d449 import PublicPaperCycle
 from .j4_durable_paper_risk_d452 import DurablePaperRiskSource
 from .j4_public_paper_contract_refresh_d463 import AsyncPublicPaperContractTerms
-from .market_data import DataValidationError
+from .market_data import DataGapError, DataValidationError
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,7 @@ def run_finite_n50_paper_streams(
     ticker_clock_args: dict | None = None,
     risk_source: DurablePaperRiskSource | None = None,
     public_contract_source: AsyncPublicPaperContractTerms | None = None,
+    stop_requested: Callable[[], bool] | None = None,
 ) -> dict:
     """Finite public-data + PAPER event loop, with testable socket injection.
 
@@ -141,6 +144,9 @@ def run_finite_n50_paper_streams(
 
     if not 1 <= len(expected) <= 50:
         raise DataValidationError("D450 expected 1..50 Bybit linear research contracts")
+    if paper_stop_requested(stop_requested):
+        return {**_denied("finite_public_paper_research_stopped"),
+                "session_continues_after_return": False}
     cycle.configure_held_lease_budget(budget.ticker.max_frames)
     held_extra = tuple(sorted(cycle.monitored_symbols - expected))
     if len(held_extra) > 50:
@@ -152,8 +158,25 @@ def run_finite_n50_paper_streams(
     )
     accepted = [0]
     paper_clock_abstentions = [0]
+    stop_refresh = Event()
+    stop_paired_stream = Event()
+    operator_stop = Event()
+
+    def operator_stopping() -> bool:
+        if operator_stop.is_set() or paper_stop_requested(stop_requested):
+            operator_stop.set()
+            stop_refresh.set()
+            return True
+        return False
+
+    def stop_stream() -> bool:
+        return operator_stopping() or stop_paired_stream.is_set()
 
     def handle_quote(quote) -> None:
+        # A frame can arrive just after the stop poll. Do not begin another
+        # financial callback; a callback already in progress finishes normally.
+        if operator_stopping():
+            return
         if risk_source is not None:
             # D479: D385 admits bounded transport skew and lag; D452 may
             # admit ONLY a fresh non-future mark into PAPER risk. Abstain
@@ -168,6 +191,8 @@ def run_finite_n50_paper_streams(
                 raise DataValidationError(
                     "D450 PAPER risk callback failed"
                 ) from exc
+        if operator_stopping():
+            return
         try:
             cycle.on_public_quote(quote)
         except Exception as exc:
@@ -212,9 +237,6 @@ def run_finite_n50_paper_streams(
     # Dual supervisors each own a separate socket. D449 callback lock and
     # AUTO2/AUTO4 transactions serialize their financial work; never create
     # a signal from the kline callback itself.
-    stop_refresh = Event()
-    stop_paired_stream = Event()
-
     def stop_peer_on_failure(future, successful_state: str) -> None:
         # An early failure must not strand the other feed for an entire lease.
         try:
@@ -236,7 +258,7 @@ def run_finite_n50_paper_streams(
             session_factory=kline_session_factory,
             scope=scope, journal=journal, budget=budget.kline,
             on_confirmed_frame=confirmed,
-            stop_requested=stop_paired_stream.is_set,
+            stop_requested=stop_stream,
             # Bounded gap marker in the existing SQLite journal, not a
             # synthetic candle; J2 still requires causal complete history.
             allow_declared_gaps=True,
@@ -256,7 +278,7 @@ def run_finite_n50_paper_streams(
             book=book, budget=budget.ticker,
             on_quote=handle_quote,
             on_session_reset=reset_session,
-            stop_requested=stop_paired_stream.is_set,
+            stop_requested=stop_stream,
             **ticker_clock_args,
         )
         kline_future.add_done_callback(
@@ -278,11 +300,21 @@ def run_finite_n50_paper_streams(
         kline_result.status == "ws_budget_ended_research_only"
         and ticker_result.status == "lease_completed"
     )
+    # Do not label a simultaneous transport/data error as a successful
+    # shutdown; both sides must have completed or acknowledged the stop.
+    stopped = operator_stop.is_set() and (
+        kline_result.status == "ws_budget_ended_research_only"
+        or kline_result.failure_category == "paired_public_stream_stopped"
+    ) and (
+        ticker_result.status == "lease_completed"
+        or ticker_result.failure_category == "paired_public_stream_stopped"
+    )
     return {
         "schema_version": "j2-j4-two-public-streams-paper-d450-v1",
         "status": (
-            "finite_public_paper_research_closed"
-            if complete else "finite_public_paper_research_degraded"
+            "finite_public_paper_research_stopped" if stopped else
+            "finite_public_paper_research_closed" if complete else
+            "finite_public_paper_research_degraded"
         ),
         "data_mode": (
             "injected_offline_protocol_replay"
@@ -341,6 +373,7 @@ def run_dynamic_public_paper_lease_once(
     ticker_clock_args: dict | None = None,
     rest_warmup_filename: str | None = None,
     auto_capture_rest_warmup: bool = False,
+    stop_requested: Callable[[], bool] | None = None,
 ) -> dict:
     """Complete D451 -> pinned J2 epoch -> D452 -> D449/D450 finite lease.
 
@@ -369,13 +402,16 @@ def run_dynamic_public_paper_lease_once(
             or type(auto_capture_rest_warmup) is not bool
             or (auto_capture_rest_warmup and rest_warmup_filename is not None)):
         raise DataValidationError("D450 typed durable N50 PAPER run inputs required")
+    check_paper_stop(stop_requested)
     snapshot = capture_dynamic_public_n50(
         allow_public_network=True,
         confirm_personal_readonly_research=True,
         confirm_region_eligible=True,
         confirm_public_data_rights=True,
         client=public_rest_client, wall_ms=public_rest_clock,
+        **({"stop_requested": stop_requested} if stop_requested is not None else {}),
     )
+    check_paper_stop(stop_requested)
     pinned = pin_dynamic_public_n50_epoch(
         snapshot=snapshot, private_j2_directory=private_j2_directory,
     )
@@ -405,6 +441,7 @@ def run_dynamic_public_paper_lease_once(
             confirm_region_eligible=True,
             confirm_public_data_rights=True,
             client=public_rest_client, wall_ms=public_rest_clock,
+            **({"stop_requested": stop_requested} if stop_requested is not None else {}),
         )
     elif rest_warmup_filename is not None:
         from .j2_rest_n50_history_d461 import (
@@ -423,6 +460,7 @@ def run_dynamic_public_paper_lease_once(
     # Its contract fixture cannot be relabelled as recent. D463 refreshes
     # contract terms in a separate bounded GET worker only when candidate
     # PAPER symbols emerge, and requires a NEW quote after that GET.
+    check_paper_stop(stop_requested)
     contract_source = (
         AsyncPublicPaperContractTerms(
             snapshot=pinned.selected,
@@ -452,6 +490,7 @@ def run_dynamic_public_paper_lease_once(
         ticker_clock_args=ticker_clock_args,
         risk_source=risk,
         public_contract_source=contract_source,
+        **({"stop_requested": stop_requested} if stop_requested is not None else {}),
     )
     return {
         "schema_version": "d450-dynamic-public-n50-paper-lease-v1",

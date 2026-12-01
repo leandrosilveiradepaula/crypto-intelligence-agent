@@ -159,6 +159,22 @@ class DynamicN50Tests(TestCase):
             capture_dynamic_public_n50(**{**opts,"confirm_region_eligible":False})
         self.assertEqual(len(received), 3)
 
+    def test_d575_stop_catalog_between_pages(self):
+        from crypto_intelligence_agent.j2_j4_paper_shutdown_d575 import PaperStopRequested
+        pages, _ = scenario()
+        calls = []
+        def transport(url, limit):
+            calls.append(url)
+            return json.dumps(pages[0]).encode("ascii")
+        client = BoundedBybitPublicClient(transport=transport)
+        with self.assertRaises(PaperStopRequested):
+            capture_dynamic_public_n50(
+                client=client, wall_ms=lambda: NOW, allow_public_network=True,
+                confirm_personal_readonly_research=True, confirm_region_eligible=True,
+                confirm_public_data_rights=True, stop_requested=lambda: bool(calls))
+        self.assertEqual(calls, [instruments_url()])
+        self.assertEqual(client.requests_attempted, 1)
+
     def test_missing_btc_and_too_few_eligible_cannot_bootstrap(self):
         pages, tick = scenario()
         p = deepcopy(pages)

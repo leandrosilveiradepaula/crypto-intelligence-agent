@@ -8,6 +8,8 @@ No account endpoint, sender, J1 cache, order, trading approval or paid API.
 """
 from __future__ import annotations
 
+from .j2_j4_paper_shutdown_d575 import PaperStopRequested, check_paper_stop, paper_stop_requested
+
 from dataclasses import dataclass, replace
 from pathlib import Path
 from decimal import Decimal, ROUND_DOWN
@@ -292,13 +294,14 @@ def capture_dynamic_public_n50(
     confirm_region_eligible: bool = False,
     confirm_public_data_rights: bool = False,
     client: BoundedBybitPublicClient | None = None,
-    wall_ms=None,
+    wall_ms=None, stop_requested=None,
 ) -> DynamicPublicN50:
     """A single bounded live-or-injected REST capture; no ambient network."""
     flags = (allow_public_network, confirm_personal_readonly_research,
              confirm_region_eligible, confirm_public_data_rights)
     if any(type(x) is not bool for x in flags) or not all(flags):
         raise DataValidationError("D451 four explicit public research authorizations required")
+    check_paper_stop(stop_requested)
     injected = client is not None
     if injected and (type(client) is not BoundedBybitPublicClient
                      or client.transport is None or not callable(wall_ms)):
@@ -314,7 +317,9 @@ def capture_dynamic_public_n50(
     cursors = []
     requested = None
     for _ in range(MAX_PAGES):
+        check_paper_stop(stop_requested)
         _, payload = client.get(instruments_url(cursor=requested))
+        check_paper_stop(stop_requested)
         when = wall_ms()
         pages.append(payload)
         timestamps.append(when)
@@ -330,7 +335,9 @@ def capture_dynamic_public_n50(
         requested = following
     else:
         raise DataValidationError("D451 public catalog exceeded page cap")
+    check_paper_stop(stop_requested)
     _, ticker = client.get(tickers_url())
+    check_paper_stop(stop_requested)
     when = wall_ms()
     return select_dynamic_public_n50(
         instrument_pages=tuple(pages), page_received_at_ms=tuple(timestamps),
