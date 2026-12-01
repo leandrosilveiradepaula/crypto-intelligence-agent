@@ -29,6 +29,8 @@ SAFE_PAPER_EVENT_COUNTS = frozenset((
     "paper_open_expired_cancelled",
     "public_contract_refresh_pending",
     "configured_margin_does_not_fit_contract_lot",
+    "paper_exit_lot_incompatible",
+    "paper_expired_unarmed_open_cancelled",
     "paper_entry_replay_or_validation_blocked",
     "held_exit_quote_processed",
     "held_quote_noncausal_abstained",
