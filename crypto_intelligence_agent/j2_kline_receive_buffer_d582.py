@@ -85,9 +85,9 @@ class BufferedKlineSession:
                 at = self._wall()
                 self._allowance.consume()
                 with self._condition:
+                    self._received += 1
                     if self._closed:
                         return
-                    self._received += 1
                     if (type(raw) not in (str, bytes) or not 1 <= len(raw) <= MAX_FRAME_BYTES
                             or type(at) is not int or at <= 0):
                         self._fail_locked("D582 invalid buffered frame")
@@ -157,6 +157,10 @@ class BufferedKlineSession:
                 thread.join(3)
                 if thread.is_alive():
                     raise DataValidationError("D582 receive reader did not stop")
+
+    def unconsumed_or_failed(self):
+        with self._condition:
+            return bool(self._queue) or self._failure is not None
 
     def sanitized_report(self):
         with self._condition:

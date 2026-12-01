@@ -60,10 +60,17 @@ class BufferTests(unittest.TestCase):
         self.assertEqual(s.sanitized_report()["received_frames"], 3)
 
     def test_overflow_is_explicit_not_silent_drop(self):
-        src = Burst(["x"] * (CAPACITY + 3))
+        release = threading.Event()
+        class GatedBurst(Burst):
+            def recv(self, timeout):
+                if len(self.frames) != CAPACITY + 3 and not release.wait(timeout):
+                    raise TimeoutError()
+                return super().recv(timeout)
+        src = GatedBurst(["x"] * (CAPACITY + 3))
         s = BufferedKlineSession(src, KlineFrameAllowance(CAPACITY + 3))
         self.addCleanup(s.close)
         s.recv_timed(1)
+        release.set()
         until = time.monotonic() + 2
         while s.sanitized_report()["received_frames"] < CAPACITY+2 and time.monotonic() < until:
             time.sleep(0.005)
@@ -84,6 +91,26 @@ class BufferTests(unittest.TestCase):
                    return_value=time.monotonic_ns()+(MAX_QUEUE_AGE_MS+1000)*1_000_000):
             with self.assertRaisesRegex(DataValidationError, "buffer expired"):
                 s.recv_timed(1)
+
+    def test_transport_failure_is_explicit_and_reader_stops(self):
+        trigger = threading.Event()
+        class Broken(Burst):
+            def recv(self, timeout):
+                if self.frames:
+                    return super().recv(timeout)
+                if trigger.wait(timeout):
+                    raise OSError("PRIVATE_TRANSPORT_TEXT")
+                raise TimeoutError()
+        src = Broken(["x"])
+        s = BufferedKlineSession(src, KlineFrameAllowance(3))
+        self.addCleanup(s.close)
+        self.assertEqual(s.recv_timed(1)[0],"x")
+        trigger.set()
+        with self.assertRaisesRegex(OSError, "^D582 transport closed$"):
+            s.recv_timed(1)
+        self.assertTrue(s.unconsumed_or_failed())
+        s.close()
+        self.assertTrue(s.sanitized_report()["reader_stopped"])
 
     def test_shared_limit_across_sockets(self):
         a = KlineFrameAllowance(3)

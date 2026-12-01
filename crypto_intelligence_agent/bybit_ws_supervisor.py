@@ -424,6 +424,9 @@ def supervise_ws_research(
                         return report("ws_frame_budget_exhausted_abstain",
                                       "frame_budget_exhausted")
                     if remaining <= 0:
+                        if (type(session) is BufferedKlineSession
+                                and session.unconsumed_or_failed()):
+                            return report("ws_budget_ended_abstain", "ws_receive_buffer_unconsumed")
                         return report("ws_budget_ended_research_only" if
                                       len(acknowledged_topics) == sum(map(len, groups))
                                       else "ws_budget_ended_abstain")
@@ -446,13 +449,14 @@ def supervise_ws_research(
                             raw, at_ms = session.recv_timed(timeout)
                         else:
                             raw = session.recv(timeout)
-                            at_ms = wall_ms()
                     except TimeoutError:
                         continue
                     frames += 1
                     payload = _bounded_json(raw)
                     if type(payload) is not dict:
                         raise DataValidationError("WS object envelope required")
+                    if type(session) is not BufferedKlineSession:
+                        at_ms = wall_ms()
                     if type(at_ms) is not int or at_ms <= 0:
                         raise DataValidationError("WS wall clock must be positive UTC ms")
                     if _is_public_pong(payload):
