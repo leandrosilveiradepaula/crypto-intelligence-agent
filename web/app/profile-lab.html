@@ -28,6 +28,12 @@ a{color:var(--green)}:focus-visible{outline:3px solid #ffdfa2;outline-offset:3px
 #status[data-error=true]{background:#44262c;border-color:#c58084;color:#ffd4d6}
 .position-card{background:#102033;border:1px solid #2d4764;border-radius:10px;padding:14px;display:grid;gap:7px;overflow-wrap:anywhere}
 .position-card strong{font-size:.98rem}
+.cost-details{border-top:1px solid var(--line);padding-top:8px}
+.cost-details summary{cursor:pointer;color:var(--green)}
+.cost-details .decision-steps{margin:10px 0}
+#cost-scenario[hidden]{display:none}
+#cost-scenario{margin:12px 0;scroll-margin-top:12px}
+#cost-scenario h3{margin:0}
 .notice{border-left:3px solid #cfaf67;padding:12px 14px;background:#30291d;color:#ffe8ba;font-size:.86rem}
 .results{display:grid;gap:9px}
 .row{background:#102033;border:1px solid #2d4764;border-radius:9px;padding:12px;display:flex;justify-content:space-between;gap:12px;align-items:center}
@@ -169,6 +175,21 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <div id="paper-session-rows" class="results" aria-live="polite"></div>
 <h2 style="margin-top:18px">Posições PAPER geradas por sinais</h2>
 <div id="paper-position-rows" class="results" aria-live="polite"></div>
+<section id="cost-scenario" class="position-card" aria-labelledby="cost-scenario-title" hidden>
+<h3 id="cost-scenario-title">Comparar taxas e slippage — somente pesquisa</h3>
+<p id="cost-scenario-label" class="muted"></p>
+<p class="muted">Valores iniciais de exemplo: Bybit padrão VIP 0 (referência consultada em 01/12/2026), não a tarifa confirmada da sua conta. 2 bps = 0,02%; 5,5 bps = 0,055%. Edite livremente. Maker não garante execução aos mesmos preços; esta conta mantém os fills de referência e muda apenas a hipótese de custo. Não é backtest novo nem altera perfil, diário ou posição.</p>
+<div class="grid">
+<label>Taxa maker (bps)<input id="cost-maker" inputmode="decimal" value="2"></label>
+<label>Taxa taker (bps)<input id="cost-taker" inputmode="decimal" value="5.5"></label>
+<label>Hipótese de taxa de entrada<select id="cost-entry-kind"><option value="taker">Taker</option><option value="maker">Maker</option></select></label>
+<label>Hipótese de taxa de saída<select id="cost-exit-kind"><option value="taker">Taker</option><option value="maker">Maker</option></select></label>
+<label>Slippage adicional entrada (bps)<input id="cost-entry-slip" inputmode="decimal" value="0"></label>
+<label>Slippage adicional saída (bps)<input id="cost-exit-slip" inputmode="decimal" value="0"></label>
+</div>
+<p id="cost-scenario-result" class="notice" role="status" aria-live="polite"></p>
+<button id="cost-scenario-close" type="button" class="secondary">Fechar comparação</button>
+</section>
 <h2 style="margin-top:18px">Histórico de operações anteriores</h2>
 <p>Operações mais antigas são consultadas no diário PAPER, em páginas de até 25. Nenhum histórico é apagado ao liberar espaço no monitor.</p>
 <div id="history-rows" class="results" aria-live="polite"></div>

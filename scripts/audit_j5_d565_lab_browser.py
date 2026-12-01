@@ -30,6 +30,31 @@ def run(out_dir):
                            "paper_relative_btc_hypotheses":0},
                "paper_event_counts":{"cohort_researched":0,
                                      "cohort_rest_ws_join_rejected_seen":1}}
+    # Synthetic values; not a copy of any owner position or live quote.
+    cost = {"schema_version":"d584-frozen-paper-cost-breakdown-v1",
+            "as_of_ms":1796130000000,"quote_currency":"USDT",
+            "source":"immutable_paper_plan_and_reference_fills",
+            "requested_margin_quote":"1","allocated_margin_quote":"0.5",
+            "sizing_notional_quote":"50","entry_reference_price_quote":"100",
+            "initial_entry_notional_quote":"50","closed_entry_notional_quote":"25",
+            "exit_reference_notional_quote":"24.75","remaining_entry_notional_quote":"25",
+            "entry_fee_bps":"6","exit_fee_bps":"6","entry_slippage_bps":"3","exit_slippage_bps":"3",
+            "gross_realized_quote":"0.25","entry_fee_allocated_quote":"0.015","exit_fee_quote":"0.01485",
+            "entry_slippage_allocated_quote":"0.0075","exit_slippage_quote":"0.007425",
+            "total_fee_quote":"0.02985","total_slippage_quote":"0.014925","total_cost_quote":"0.044775",
+            "net_before_funding_quote":"0.205225","remaining_entry_cost_quote":"0.0225",
+            "roi_initial_margin_pct":"20.522500","roi_closed_margin_pct":"41.045000",
+            "closed_quantity_pct":"50","leverage_at_intent":50,
+            "venue_fee_schedule_verified":False,"funding_settlement_verified":False,
+            "unrealized_mark_pnl_available":False,"orders_sent":False}
+    position = {"symbol":"FIXTUREUSDT","side":"SHORT","status":"PARTIAL","closure_reason":"NONE",
+                "opened_at_ms":1796129990000,"as_of_ms":cost["as_of_ms"],
+                "initial_units":"0.5","remaining_units":"0.25","filled_exit_units":"0.25",
+                "requested_margin_quote":"1","leverage_at_intent":50,
+                "stop_mark_price":"100.5","target_prices":["99","98"],
+                "conditional_result_before_funding_quote":cost["net_before_funding_quote"],
+                "exit_orders":[{"kind":"TARGET","status":"FILLED","filled_units":"0.25"}],
+                "cost_breakdown":cost}
     records = []
     with sync_playwright() as p:
         executable = next((x for n in ("chromium","chromium-browser","google-chrome")
@@ -94,6 +119,10 @@ def run(out_dir):
                                       body=(ROOT/"web/app"/name).read_bytes())
                         elif path == "/api/profile":
                             r.fulfill(status=200,json=profile)
+                        elif path == "/api/paper-session":
+                            r.fulfill(status=200,json={"orders_sent":False,"open_position_count":1,
+                                "closed_position_count":0,"position_count":1,"intent_count":0,
+                                "positions":[position],"intents":[]})
                         elif path == "/api/paper-decision-funnel":
                             r.fulfill(status=200,json=receipt)
                         elif path == "/api/combination-research":
@@ -119,6 +148,26 @@ def run(out_dir):
                 page.route("**/*",route)
                 page.goto(ORIGIN+"/",wait_until="load")
                 expect(page.locator("#save")).to_be_enabled()
+                paper = page.locator("#paper-position-rows .cost-details")
+                expect(paper).to_have_count(1)
+                paper.locator("summary").click()
+                expect(paper).to_contain_text("41,05%")
+                expect(paper).to_contain_text("0,205225 USDT")
+                paper.locator(".cost-compare").click()
+                scenario = page.locator("#cost-scenario")
+                expect(scenario).to_be_visible()
+                expect(page.locator("#cost-scenario-result")).to_contain_text("0,207712")
+                page.locator("#cost-entry-kind").select_option("maker")
+                page.locator("#cost-exit-kind").select_option("maker")
+                expect(page.locator("#cost-scenario-result")).to_contain_text("0,225125")
+                page.locator("#cost-maker").fill("-1")
+                expect(page.locator("#cost-scenario-result")).to_contain_text("Cenário inválido")
+                page.locator("#cost-maker").fill("2")
+                assert scenario.evaluate("el=>el.scrollWidth-el.clientWidth")<=1
+                scenario.screenshot(path=str(out_dir/f"cost-scenario-{width}.png"))
+                page.locator("#cost-scenario-close").click()
+                expect(scenario).to_be_hidden()
+                assert not requests
                 expect(page.locator("#decision-reasons")).to_contain_text(
                     "Junção causal REST + WS rejeitada")
                 expect(page.locator("#decision-steps")).to_contain_text("Não avaliado")

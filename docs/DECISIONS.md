@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## D584 — bases de PnL e custos explícitas (01/12/2026)
+
+Reconciliados seis registros reais PAPER, sem assimetria de alavancagem. Preservar D454/D568 e planos originais; D584 projeção aditiva e sensibilidade isolada maker/taker/slippage sobre os mesmos fills. Não confundir taxas oficiais padrão com taxa da conta nem classificar fills como maker sem evidência; funding separado e desconhecido. Não alterar perfil/holdout/ordens. #809, docs/J5_PAPER_COST_TRANSPARENCY_D584.md.
+
 ## D582 — corrigir latência na recepção sem relaxar causalidade (01/12/2026)
 
 Separar recv kline PAPER e validação/SQLite/callback por fila FIFO limitada, preservar timestamp real da leitura (não relógio provider), ACK, writer único, idade, risco e gate D462 3s. J1 e ticker sem mudança. Evidência 30/200 velas >3s; não afirmar causa exclusiva antes de medição. Testar rajada 50, limite/idade/stop, execução privada offline e medir próxima coorte real após publicação. Ver docs/J2_KLINE_RECEIVE_D582.md. Sem novo socket, GET, perfil, ordens ou custo.

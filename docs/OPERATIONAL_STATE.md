@@ -1,5 +1,9 @@
 # Estado operacional — J1 D360 aceita para pesquisa; J2/J3 prospectiva em preparação (15/11/2026 UTC)
 
+## D584 — transparência de custos após D582 integrada (01/12/2026 UTC)
+
+D582/D583 integradas main 14acf06f58b2ba26885d3c0574806ccc7da317ed, staging PASS, ainda não publicadas: D580 efetiva, 9 posições ativas (STRK parcial +0.20176304985 pré-funding), 5 encerradas, 0 PENDING. Job 4cf4ca6dc6194e5bbb8e0837ce369ee8 exit0 seis registros de PnL reconciliados; nenhuma alteração financeira necessária. Taxa simulada 6bps por lado vs exemplo padrão VIP0 taker5.5/maker2; slippage3bps separado, tarifa da conta desconhecida. D584 candidato adiciona custos/ROI e comparação editável somente leitura, mantém D583 pin e D560 contrato. Trade 4464800/5245798, mark 0/5587323 na última leitura; manter timers. CI/revisão/readback D584 pendentes; #796/#809. Sem ordens reais/custo.
+
 ## D581 publicada / D582 correção de gargalo (01/12/2026 UTC)
 
 D581 integrada 6478f03bb0637366a85f9c6597a5e73840475108, job 57eb54a5f70f4e8fb4c61a56d311004a exit0 CODE_ONLY_RELEASE/PANEL_READBACK/LAB_HISTORY PASS. Job 413ce50764ac4bea832e58d1a13a0b08 confirmou painel efetivo D580 f61cf8c1025857e983d9421f78700ddbf2039fd7, motor D572 8421d046b7cbb62dc85aa19db114cde9902f9320 PID176330, configurado D580 na próxima lease. 0 abertas/5 fechadas/7 intents/0 PENDING. Receipt D572 1796161081910 returned, 50 closes/704572 ticker, coorte não pesquisada por server_lag. Job 2fb846ced42f4d28a111347ac3a2064b real: 30/200 closes >3s, max4894ms. D582 candidato: recv FIFO limitado, timestamp no retorno de recv e processamento separado, não relaxar clocks/risco. Testes reais de fixture + benchmark owner isolado, depois CI/revisão/merge e release acumulado sob gates. Coleta 4368760/5245798 trade, mark 0/5587323, timers preservados. #796/#809. Sem ordens reais ou custo.

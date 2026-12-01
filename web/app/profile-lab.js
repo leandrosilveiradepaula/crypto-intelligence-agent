@@ -435,6 +435,106 @@ function showPaperScorecard(d) {
     "sem drawdown intrabar e sem validação fora da amostra.";
 }
 
+// D584: recorded economics and independent, browser-only sensitivity.
+// No writes, fee discovery, change of execution type or recalculation of fills.
+let costScenario = null;
+const costNumber = (v) => {
+  if (typeof v !== "string" || !/^-?\d+(?:\.\d+)?$/.test(v) ||
+      !Number.isFinite(Number(v))) throw new Error("Valor financeiro indisponível.");
+  return Number(v);
+};
+const costFmt=(v,digits=6)=>new Intl.NumberFormat("pt-BR",{
+  minimumFractionDigits:2,maximumFractionDigits:digits}).format(v);
+function checkedCostBreakdown(p) {
+  const c=p.cost_breakdown;
+  if (!c || c.schema_version!=="d584-frozen-paper-cost-breakdown-v1" ||
+      c.source!=="immutable_paper_plan_and_reference_fills" || c.quote_currency!=="USDT" ||
+      c.orders_sent!==false || c.venue_fee_schedule_verified!==false ||
+      c.funding_settlement_verified!==false || c.unrealized_mark_pnl_available!==false ||
+      c.as_of_ms!==p.as_of_ms || c.leverage_at_intent!==p.leverage_at_intent ||
+      c.net_before_funding_quote!==p.conditional_result_before_funding_quote) return null;
+  try {
+    for (const k of ["requested_margin_quote","allocated_margin_quote","sizing_notional_quote",
+      "entry_reference_price_quote","initial_entry_notional_quote","closed_entry_notional_quote",
+      "exit_reference_notional_quote","remaining_entry_notional_quote","entry_fee_bps","exit_fee_bps",
+      "entry_slippage_bps","exit_slippage_bps","total_fee_quote","total_slippage_quote",
+      "total_cost_quote","remaining_entry_cost_quote","closed_quantity_pct"]) {
+      if(costNumber(c[k])<0) return null;
+    }
+    if(costNumber(c.requested_margin_quote)<=0 || costNumber(c.entry_reference_price_quote)<=0 ||
+       costNumber(c.closed_quantity_pct)>100 || costNumber(c.allocated_margin_quote)>costNumber(c.requested_margin_quote)) return null;
+    for (const k of ["gross_realized_quote","net_before_funding_quote","roi_initial_margin_pct"]) costNumber(c[k]);
+    if(c.roi_closed_margin_pct!==null)costNumber(c.roi_closed_margin_pct);
+    return c;
+  }catch(_){return null;}
+}
+function costBreakdownCard(p){
+  const c=checkedCostBreakdown(p);
+  if(!c)return null;
+  const root=document.createElement("details");
+  root.className="cost-details";
+  const title=document.createElement("summary");
+  title.textContent="Margem, lucro e custos da posição";
+  const metrics=document.createElement("div");
+  metrics.className="decision-steps";
+  const money=(name,key)=>decisionMetric(metrics,name,costFmt(costNumber(c[key]))+" USDT");
+  money("Margem inicial solicitada","requested_margin_quote");
+  money("Nominal inicial ao preço de entrada","initial_entry_notional_quote");
+  money("Margem proporcional encerrada","allocated_margin_quote");
+  money("Lucro / prejuízo bruto realizado","gross_realized_quote");
+  money("Taxas atribuídas às saídas","total_fee_quote");
+  money("Slippage adicional atribuído","total_slippage_quote");
+  money("Realizado após custos, pré-funding","net_before_funding_quote");
+  decisionMetric(metrics,"Retorno realizado / margem inicial",costFmt(costNumber(c.roi_initial_margin_pct),2)+"%");
+  decisionMetric(metrics,"Retorno / margem da parcela encerrada",c.roi_closed_margin_pct===null?"Nenhuma saída preenchida":costFmt(costNumber(c.roi_closed_margin_pct),2)+"%");
+  money("Nominal restante ao preço de entrada","remaining_entry_notional_quote");
+  money("Custo de entrada ainda não alocado","remaining_entry_cost_quote");
+  const note=document.createElement("p");
+  note.className="muted";
+  note.textContent="Referência de entrada: "+c.entry_reference_price_quote+" USDT. Taxas simuladas congeladas: entrada "+c.entry_fee_bps+" bps / saída "+c.exit_fee_bps+
+    " bps; slippage adicional: entrada "+c.entry_slippage_bps+" bps / saída "+c.exit_slippage_bps+
+    " bps. 1 bp = 0,01%. Preços de referência do livro, não fills da Bybit. Funding e tarifa efetiva da conta não verificados. O nominal restante não é cotação atual; PnL da parte aberta indisponível.";
+  root.append(title,metrics,note);
+  if(costNumber(c.closed_quantity_pct)>0){
+    const btn=document.createElement("button");
+    btn.type="button";btn.className="secondary cost-compare";
+    btn.textContent="Comparar custos desta saída";
+    btn.addEventListener("click",()=>openCostScenario(p,c));
+    root.append(btn);
+  }
+  return root;
+}
+function openCostScenario(p,c){
+  // Snapshot intentionally survives polling; timestamp visible, never called live.
+  costScenario={symbol:p.symbol,side:p.side,asOf:p.as_of_ms,c:{...c}};
+  $("cost-entry-slip").value=c.entry_slippage_bps;
+  $("cost-exit-slip").value=c.exit_slippage_bps;
+  $("cost-entry-kind").value="taker";$("cost-exit-kind").value="taker";
+  $("cost-scenario").hidden=false;
+  $("cost-scenario-label").textContent=p.symbol+" · "+p.side+" · fotografia do diário em "+
+    new Date(p.as_of_ms).toLocaleString("pt-BR")+". Quantidade e preços fixos.";
+  refreshCostScenario();
+  $("cost-scenario").scrollIntoView({block:"start"});
+  $("cost-maker").focus({preventScroll:true});
+}
+function refreshCostScenario(){
+  const output=$("cost-scenario-result");
+  if(!costScenario){output.textContent="Selecione uma saída preenchida.";return;}
+  try{
+    const c=costScenario.c;
+    const maker=Number(numeric("cost-maker",1000)),taker=Number(numeric("cost-taker",1000));
+    const feeFor=(id)=>{const kind=$(id).value;if(kind==="maker")return maker;if(kind==="taker")return taker;throw new Error("Tipo de taxa inválido.");};
+    const entrySlip=Number(numeric("cost-entry-slip",1000)),exitSlip=Number(numeric("cost-exit-slip",1000));
+    const a=costNumber(c.closed_entry_notional_quote),b=costNumber(c.exit_reference_notional_quote);
+    if(a<=0||b<=0)throw new Error("Sem saída precificada.");
+    const fees=(a*feeFor("cost-entry-kind")+b*feeFor("cost-exit-kind"))/10000;
+    const slip=(a*entrySlip+b*exitSlip)/10000;
+    const net=costNumber(c.gross_realized_quote)-fees-slip;
+    const delta=net-costNumber(c.net_before_funding_quote);
+    output.textContent="Cenário aproximado: taxas "+costFmt(fees)+" USDT · slippage "+costFmt(slip)+
+      " USDT · realizado pré-funding "+costFmt(net)+" USDT · diferença vs diário "+costFmt(delta)+" USDT.";
+  }catch(e){output.textContent="Cenário inválido: "+e.message;}
+}
 function showPositions(id,positions,emptyText) {
   const root=$(id);
   root.replaceChildren();
@@ -475,7 +575,7 @@ function showPositions(id,positions,emptyText) {
         p.conditional_result_before_funding_quote!==undefined) {
       pnl.textContent="Resultado PAPER estimado antes de funding: "+
         p.conditional_result_before_funding_quote+" USDT"+
-        " (preços e custos hipotéticos; não é resultado na corretora)";
+        " (somente parcela encerrada; não é saldo nem PnL na corretora)";
     } else {
       pnl.textContent="Resultado financeiro não disponível para esta demonstração.";
     }
@@ -513,6 +613,8 @@ function showPositions(id,positions,emptyText) {
       exits.append(line);
     }
     card.append(symbol,detail,progress,levels,summary,pnl,checkpoint);
+    const costs=costBreakdownCard(p);
+    if(costs)card.append(costs);
     const runner=p.runner_trailing;
     if(runner && runner.native_stop_verified===false){
       const line=document.createElement("div");
@@ -1129,6 +1231,11 @@ document.addEventListener("DOMContentLoaded",()=>{
   loadLabHistory();
   $("history-next").addEventListener("click",loadMoreHistory);
   $("paper-session-refresh").addEventListener("click",loadPaperSession);
+  for(const id of ["cost-maker","cost-taker","cost-entry-kind","cost-exit-kind","cost-entry-slip","cost-exit-slip"]){
+    $(id).addEventListener("input",refreshCostScenario);
+    $(id).addEventListener("change",refreshCostScenario);
+  }
+  $("cost-scenario-close").addEventListener("click",()=>{costScenario=null;$("cost-scenario").hidden=true;$("cost-scenario-result").textContent="";});
   $("decision-refresh").addEventListener("click",loadDecisionFunnel);
   document.querySelectorAll("[data-decision-filter]").forEach(node => {
     node.addEventListener("click", () => {
@@ -1140,7 +1247,7 @@ document.addEventListener("DOMContentLoaded",()=>{
   $("custom-indicators").addEventListener("input",refreshCustom);
   $("custom-indicators").addEventListener("change",refreshCustom);
   document.querySelectorAll("input,select").forEach(node=>{
-    if (["annual-","matrix-","lab-"].some(prefix=>node.id.startsWith(prefix))) return;
+    if (["annual-","matrix-","lab-","cost-"].some(prefix=>node.id.startsWith(prefix))) return;
     node.addEventListener("input",()=>{edited=true;});
     node.addEventListener("change",()=>{edited=true;});
   });

@@ -350,6 +350,17 @@ def _project_positions(*, directory: Path,
         margin = position["margin_intent_requested"]
         if margin is not None and type(margin) is not dict:
             raise DataValidationError("invalid PAPER margin receipt")
+        cost_breakdown = conditional.get("cost_breakdown") if type(conditional) is dict else None
+        if cost_breakdown is not None:
+            # No mixed checkpoints between D454 and the displayed balance.
+            if (type(cost_breakdown) is not dict or pnl is None or margin is None
+                    or cost_breakdown["as_of_ms"] != b.as_of_ms
+                    or Decimal(conditional["priced_entry_units"]) != b.initial_confirmed_units
+                    or Decimal(conditional["realized_exit_units"]) != b.filled_exit_units
+                    or cost_breakdown["leverage_at_intent"] != b.leverage_at_intent
+                    or Decimal(cost_breakdown["requested_margin_quote"]) != b.requested_margin_quote
+                    or cost_breakdown["net_before_funding_quote"] != pnl):
+                raise DataGapError("D584 PAPER costs changed across readback")
         projected.append({
             "symbol": symbol,
             "side": position["side"],
@@ -381,6 +392,7 @@ def _project_positions(*, directory: Path,
                 "filled_units": str(x.snapshot.filled_total_units),
             } for x in b.exit_orders],
             "conditional_result_before_funding_quote": pnl,
+            "cost_breakdown": cost_breakdown,
             "funding_not_verified": True,
             "native_stop_verified": False,
             "real_orders_sent": False,

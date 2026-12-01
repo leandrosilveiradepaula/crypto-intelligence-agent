@@ -30,6 +30,73 @@ from .synthetic_position_state import SyntheticSide
 
 
 @dataclass(frozen=True)
+class FrozenPaperCostBasis:
+    """D584: display-only notionals and rates from the same immutable fills."""
+    as_of_ms: int
+    requested_margin_quote: Decimal
+    allocated_margin_quote: Decimal
+    sizing_notional_quote: Decimal
+    entry_reference_price_quote: Decimal
+    initial_entry_notional_quote: Decimal
+    closed_entry_notional_quote: Decimal
+    exit_reference_notional_quote: Decimal
+    remaining_entry_notional_quote: Decimal
+    entry_fee_bps: Decimal
+    exit_fee_bps: Decimal
+    entry_slippage_bps: Decimal
+    exit_slippage_bps: Decimal
+
+    def report(self, pnl):
+        with localcontext(_EXACT_CONTEXT):
+            gross = pnl.gross_realized_reference_quote
+            net = pnl.conditional_realized_before_funding_quote
+            fees = pnl.allocated_entry_fee_quote + pnl.exit_fee_quote
+            slip = pnl.allocated_entry_slippage_quote + pnl.exit_slippage_quote
+            if gross - fees - slip != net:
+                raise DataValidationError("D584 inconsistent priced PAPER costs")
+            def v(n):
+                return format(n, "f")
+            def pct(n, d):
+                return v((100 * n / d).quantize(Decimal("0.000001"))) if d else None
+            return {
+                "schema_version": "d584-frozen-paper-cost-breakdown-v1",
+                "as_of_ms": self.as_of_ms,
+                "quote_currency": "USDT",
+                "source": "immutable_paper_plan_and_reference_fills",
+                "requested_margin_quote": v(self.requested_margin_quote),
+                "allocated_margin_quote": v(self.allocated_margin_quote),
+                "sizing_notional_quote": v(self.sizing_notional_quote),
+                "entry_reference_price_quote": v(self.entry_reference_price_quote),
+                "initial_entry_notional_quote": v(self.initial_entry_notional_quote),
+                "closed_entry_notional_quote": v(self.closed_entry_notional_quote),
+                "exit_reference_notional_quote": v(self.exit_reference_notional_quote),
+                "remaining_entry_notional_quote": v(self.remaining_entry_notional_quote),
+                "entry_fee_bps": v(self.entry_fee_bps),
+                "exit_fee_bps": v(self.exit_fee_bps),
+                "entry_slippage_bps": v(self.entry_slippage_bps),
+                "exit_slippage_bps": v(self.exit_slippage_bps),
+                "gross_realized_quote": v(gross),
+                "entry_fee_allocated_quote": v(pnl.allocated_entry_fee_quote),
+                "exit_fee_quote": v(pnl.exit_fee_quote),
+                "entry_slippage_allocated_quote": v(pnl.allocated_entry_slippage_quote),
+                "exit_slippage_quote": v(pnl.exit_slippage_quote),
+                "total_fee_quote": v(fees),
+                "total_slippage_quote": v(slip),
+                "total_cost_quote": v(fees + slip),
+                "net_before_funding_quote": v(net),
+                "remaining_entry_cost_quote": v(pnl.outstanding_entry_cost_quote),
+                "roi_initial_margin_pct": pct(net, self.requested_margin_quote),
+                "roi_closed_margin_pct": pct(net, self.allocated_margin_quote),
+                "closed_quantity_pct": pct(pnl.realized_exit_units, pnl.priced_entry_units),
+                "leverage_at_intent": pnl.leverage_at_open,
+                "venue_fee_schedule_verified": False,
+                "funding_settlement_verified": False,
+                "unrealized_mark_pnl_available": False,
+                "orders_sent": False,
+            }
+
+
+@dataclass(frozen=True)
 class ConditionalPaperPnL:
     """Not an account balance or net trading PnL; funding is never silently 0."""
 
@@ -45,6 +112,7 @@ class ConditionalPaperPnL:
     outstanding_entry_cost_quote: Decimal | None
     leverage_at_open: int | None
     priced_fill_events: int
+    cost_basis: FrozenPaperCostBasis | None = None
 
     def sanitized_report(self) -> dict[str, object]:
         def v(number):
@@ -64,6 +132,7 @@ class ConditionalPaperPnL:
             "outstanding_entry_cost_quote": v(self.outstanding_entry_cost_quote),
             "leverage_at_open": self.leverage_at_open,
             "priced_fill_events": self.priced_fill_events,
+            "cost_breakdown": (None if self.cost_basis is None else self.cost_basis.report(self)),
             "funding_calendar_verified": False,
             "funding_settlement_unknown": True,
             "true_realized_net_pnl_available": False,
@@ -135,7 +204,7 @@ def conditional_paper_pnl_from_existing_fills(
     direction = (ResearchDirection.LONG
                  if view.side is SyntheticSide.LONG else ResearchDirection.SHORT)
     multiplier = Decimal(1) if view.side is SyntheticSide.LONG else Decimal(-1)
-    gross = entry_fee = exit_fee = entry_slip = exit_slip = Decimal(0)
+    gross = entry_fee = exit_fee = entry_slip = exit_slip = exit_notional = Decimal(0)
     with localcontext(_EXACT_CONTEXT):
         for intent, event in exits:
             reference = event.hypothetical_reference_price_quote
@@ -150,6 +219,7 @@ def conditional_paper_pnl_from_existing_fills(
                 entry_adverse_slippage_bps=policy.entry_adverse_slippage_bps,
                 exit_adverse_slippage_bps=policy.exit_adverse_slippage_bps,
             ))
+            exit_notional += reference * event.filled_units
             gross += multiplier * (reference - price) * event.filled_units
             entry_fee += cost.entry_fee_units
             exit_fee += cost.exit_fee_units
@@ -160,6 +230,24 @@ def conditional_paper_pnl_from_existing_fills(
                                   (policy.entry_fee_bps +
                                    policy.entry_adverse_slippage_bps) / Decimal(10000))
         net = gross - entry_fee - exit_fee - entry_slip - exit_slip
+        basis = None
+        if receipt.quote_currency == "USDT":
+            basis = FrozenPaperCostBasis(
+                as_of_ms=view.as_of_ms,
+                requested_margin_quote=receipt.requested_margin_quote,
+                allocated_margin_quote=(receipt.requested_margin_quote * exit_qty /
+                                        view.initial_confirmed_units),
+                sizing_notional_quote=receipt.assumed_notional_quote,
+                entry_reference_price_quote=price,
+                initial_entry_notional_quote=price * view.initial_confirmed_units,
+                closed_entry_notional_quote=price * exit_qty,
+                exit_reference_notional_quote=exit_notional,
+                remaining_entry_notional_quote=price * remaining,
+                entry_fee_bps=policy.entry_fee_bps,
+                exit_fee_bps=policy.exit_fee_bps,
+                entry_slippage_bps=policy.entry_adverse_slippage_bps,
+                exit_slippage_bps=policy.exit_adverse_slippage_bps,
+            )
     return ConditionalPaperPnL(
         status="conditional_paper_reference_before_unverified_funding",
         priced_entry_units=view.initial_confirmed_units,
@@ -173,6 +261,7 @@ def conditional_paper_pnl_from_existing_fills(
         outstanding_entry_cost_quote=outstanding_entry_cost,
         leverage_at_open=view.leverage_at_intent,
         priced_fill_events=1 + len(exits),
+        cost_basis=basis,
     )
 
 
