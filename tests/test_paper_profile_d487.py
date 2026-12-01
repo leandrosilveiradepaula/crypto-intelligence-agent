@@ -64,6 +64,26 @@ class OwnerPaperProfileTests(unittest.TestCase):
             save(self.file, revision=first["revision"],
                  edits={"research":{"ema_period": 15}})
 
+    def test_d565_mixed_partial_bases_and_runner_exact_conservation(self):
+        first=snapshot(self.file)
+        edits={"paper":{"tranches":[
+            {"basis":"INITIAL_POSITION","percent":"60"},
+            {"basis":"REMAINING_BALANCE","percent":"50"}],
+            "runner_floor_percent":"20"}}
+        updated=save(self.file,revision=first["revision"],edits=edits)
+        self.assertEqual(updated["paper"]["tranches"],edits["paper"]["tranches"])
+        cfg=read_owner_paper_policy(self.file)
+        from crypto_intelligence_agent.synthetic_partial_exits import (
+            SyntheticExitPlan, plan_synthetic_partial_exits)
+        result=plan_synthetic_partial_exits(SyntheticExitPlan(
+            Decimal(100),cfg.exits.tranches,cfg.exits.runner_floor_percent))
+        self.assertEqual([t.exit_units for t in result.allocations],[60,20])
+        self.assertEqual(result.remaining_units,20)
+        before=self.file.read_bytes()
+        with self.assertRaises(DataValidationError):
+            save(self.file,revision=updated["revision"],edits={"paper":{"runner_floor_percent":"21"}})
+        self.assertEqual(self.file.read_bytes(),before)
+
     def test_d503_configure_10_30_60_without_changing_existing_positions(self):
         first = snapshot(self.file)
         self.assertEqual(first["research"].get("entry_mode", "breakout"), "breakout")
