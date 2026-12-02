@@ -2,7 +2,12 @@
 from datetime import datetime, timezone
 from contextlib import redirect_stdout
 from io import StringIO
+import json
+import os
+from pathlib import Path
+import sqlite3
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -132,10 +137,89 @@ class ScheduledFallbackTests(unittest.TestCase):
             self.assertFalse(self.gate())
         proof.assert_not_called()
 
+    def test_local_no_get_requires_exact_terminal_and_proof(self):
+        self.values.update({(self.rest,"ActiveState"):"failed",
+                            (self.rest,"Result"):"exit-code",
+                            (self.rest,"ExecMainStatus"):"65"})
+        with patch.object(runner,"stale_n2_local_no_get_proven",return_value=True) as proof:
+            self.assertTrue(self.gate())
+            proof.assert_called_once_with(ms(16,0))
+        with patch.object(runner,"stale_n2_local_no_get_proven",return_value=False):
+            self.assertFalse(self.gate())
+        self.values[(self.rest,"ExecMainStatus")]="1"
+        with patch.object(runner,"stale_n2_local_no_get_proven",return_value=True) as proof:
+            self.assertFalse(self.gate())
+            proof.assert_not_called()
+
     def test_systemd_query_failure_fails_closed(self):
         with patch.object(runner,"command",side_effect=subprocess.TimeoutExpired("systemctl",10)), \
              patch.object(runner,"now_ms",return_value=self.now):
             self.assertFalse(runner.scheduled_rest_fallback_quiescent())
+
+
+@unittest.skipUnless(os.name=="posix","owner lock and journal proof are POSIX only")
+class StaleCanaryProofTests(unittest.TestCase):
+    def setUp(self):
+        from crypto_intelligence_agent.j1_rest_incremental_owner import _init
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base=Path(self.temp.name)
+        self.home=self.base/"j1-rest-m3-20261109/canary"
+        self.home.mkdir(parents=True,mode=0o700)
+        self.db=self.home/runner.N2_DB
+        self.lock=self.home/runner.N2_LOCK
+        self.lock.touch(mode=0o600)
+        self.decision=ms(16,0)
+        self.initial=self.decision-50*runner.HOUR_MS
+        self.symbols=("AAAUSDT","BBBUSDT")
+        with sqlite3.connect(self.db) as db:
+            _init(db,symbols=self.symbols,scope_digest="a"*64,decision=self.initial)
+        self.db.chmod(0o600)
+
+    def proof(self,code_ok=True):
+        with patch.object(runner,"BASE",self.base), \
+             patch.object(runner,"_private_directory",side_effect=lambda p:p), \
+             patch.object(runner,"_n2_code_verified",return_value=code_ok):
+            return runner.stale_n2_local_no_get_proven(self.decision)
+
+    def test_proves_stale_cursors_without_modification(self):
+        before=self.db.read_bytes()
+        self.assertTrue(self.proof())
+        self.assertEqual(before,self.db.read_bytes())
+        self.assertFalse(self.proof(code_ok=False))
+
+    def test_provider_latch_or_recent_cursor_denies(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE scope SET halted_reason='provider_denied_owner_review'")
+        self.assertFalse(self.proof())
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE scope SET halted_reason=NULL")
+            db.execute("UPDATE cursor SET next_open_ms=?",(self.decision-48*runner.HOUR_MS,))
+        self.assertFalse(self.proof())
+
+    def test_corrupt_scope_extra_cursor_and_pending_journal_deny(self):
+        with sqlite3.connect(self.db) as db:
+            db.execute("INSERT INTO cursor VALUES (?,?)",
+                       ("CCCUSDT",self.initial-24*runner.HOUR_MS))
+        self.assertFalse(self.proof())
+        with sqlite3.connect(self.db) as db:
+            db.execute("DELETE FROM cursor WHERE symbol='CCCUSDT'")
+            db.execute("UPDATE scope SET members_json=?", (json.dumps(["AAAUSDT","AAAUSDT"]),))
+        self.assertFalse(self.proof())
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE scope SET members_json=?",('["AAAUSDT","BBBUSDT"]',))
+        aux=self.home/(runner.N2_DB+"-wal")
+        aux.touch()
+        self.assertFalse(self.proof())
+
+    def test_lock_busy_or_unsafe_file_denies(self):
+        from fcntl import LOCK_EX, LOCK_NB, flock
+        with self.lock.open("rb") as held:
+            flock(held,LOCK_EX|LOCK_NB)
+            self.assertFalse(self.proof())
+        self.db.chmod(0o644)
+        self.assertFalse(self.proof())
+
 
 
 if __name__=="__main__":
