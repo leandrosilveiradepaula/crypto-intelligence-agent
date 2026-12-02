@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import stat
 import subprocess
+import sys
 import tempfile
 
 BASE = Path("/opt/cia-collection-supervisor")
@@ -407,8 +408,8 @@ def main(argv=None):
     p.add_argument("--confirm-admin-reviewed-code-only", action="store_true")
     a = p.parse_args(argv)
     try:
-        require(os.getuid() == os.geteuid() == 0 and a.confirm_admin_reviewed_code_only,
-                "local_administrator_approval_required")
+        require(os.getuid() == os.geteuid() == 0 and a.confirm_admin_reviewed_code_only
+                and sys.stdin.isatty(), "local_administrator_approval_required")
         require(HEX.fullmatch(a.approved_main_sha) and HEX.fullmatch(a.expected_current_sha)
                 and NAME.fullmatch(a.checkout), "invalid_release_arguments")
         for path in (Path("/"), Path("/opt"), BASE, Path("/etc"), Path("/etc/systemd"),
