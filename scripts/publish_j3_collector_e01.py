@@ -14,7 +14,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import stat
 import subprocess
 import tempfile
@@ -213,7 +212,19 @@ def make_pin(checkout, commit, tree):
 def stage(checkout, approved):
     require(NAME.fullmatch(checkout) and HEX.fullmatch(approved), "invalid_release")
     target = BASE / checkout
-    require(not target.exists() and not target.is_symlink(), "checkout_already_exists")
+    if target.exists() or target.is_symlink():
+        # A failed code-only switch may leave an immutable staged checkout.
+        # Reuse it only for the same reviewed main pin; inspect() still verifies all bytes.
+        trusted(target, directory=True)
+        trusted(target / ".git", directory=True)
+        require(read(target / ".git" / "HEAD", cap=128) == (approved + "\n").encode("ascii"),
+                "existing_checkout_pin_mismatch")
+        remote = git(target, "ls-remote", "--exit-code", ORIGIN, "refs/heads/main", timeout=30)
+        require(remote == approved + "\trefs/heads/main", "approved_main_changed")
+        tree = git(target, "rev-parse", "HEAD^{tree}")
+        launcher = read(target / LAUNCHER_SOURCE, cap=32768)
+        require(blob(launcher) == LAUNCHER_BLOB, "launcher_contract_changed")
+        return make_pin(checkout, approved, tree), launcher
     # Fetch ONLY main and require the independently approved exact head.
     # No hook or repository program runs as root. No submodule is initialized.
     with tempfile.TemporaryDirectory(prefix=".e01-stage-", dir=BASE) as tmp:
@@ -224,7 +235,8 @@ def stage(checkout, approved):
         git(repo, "fetch", "--quiet", "--depth=1", "--no-tags",
             "--no-recurse-submodules", "origin", "refs/heads/main", timeout=90)
         require(git(repo, "rev-parse", "FETCH_HEAD") == approved, "approved_main_changed")
-        # Inspect tree mode before checkout, so symlinks/submodules cannot be staged.
+        # Checkout without hooks or submodules; protected-path walk and D588 reject
+        # symlinks, unsupported Git tree modes, and extras before publication.
         tree = git(repo, "rev-parse", "FETCH_HEAD^{tree}")
         git(repo, "checkout", "--quiet", "--detach", "FETCH_HEAD", timeout=30)
         require(git(repo, "rev-parse", "HEAD") == approved, "checkout_commit_mismatch")
@@ -248,23 +260,29 @@ def stage(checkout, approved):
 
 @contextmanager
 def publication_lock():
-    import fcntl
-    import pwd
+    # Same fixed administrative exclusion as D587; do not delete stale locks.
     LOCK.mkdir(mode=0o700)
     try:
-        uid = pwd.getpwnam(OWNER).pw_uid
-        before = trusted(HISTORY_LOCK, uid)
-        fd = os.open(HISTORY_LOCK, os.O_RDONLY | os.O_NOFOLLOW)
-        try:
-            after = os.fstat(fd)
-            require((after.st_dev, after.st_ino, after.st_uid)
-                    == (before.st_dev, before.st_ino, before.st_uid), "history_lock_changed")
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            yield
-        finally:
-            os.close(fd)
+        yield
     finally:
         LOCK.rmdir()
+
+
+@contextmanager
+def history_lock():
+    import fcntl
+    import pwd
+    uid = pwd.getpwnam(OWNER).pw_uid
+    before = trusted(HISTORY_LOCK, uid)
+    fd = os.open(HISTORY_LOCK, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        after = os.fstat(fd)
+        require((after.st_dev, after.st_ino, after.st_uid)
+                == (before.st_dev, before.st_ino, before.st_uid), "history_lock_changed")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
 
 
 def inspect(pin):
@@ -320,36 +338,46 @@ def apply(pin, launcher, expected_current):
            canonical({"previous_commit": prior, "present": [p.name for p, d in previous.items()
                                                              if d is not None]}), 0o600)
     paused = False
+    restore_timer = True
     committed = False
+    changed = False
     try:
+        # Pause only the collector timer. Never stop an active data worker.
         paused = True
         system("stop", TIMER)
         quiet()
-        before = state_digest()
-        atomic(LAUNCHER, launcher)
-        atomic(MANIFEST, canonical(pin))
-        inspect(pin)
-        if not stable:
-            atomic(DROP, drop_bytes())
-            run("/usr/bin/systemd-analyze", "verify", "/etc/systemd/system/" + SERVICE,
-                "/etc/systemd/system/" + TIMER)
-            system("daemon-reload")
-        verify_unit(True)
-        quiet()
-        require(state_digest() == before and guard_digests() == guards, "state_or_guards_changed")
-        atomic(RECEIPT, receipt(pin, prior, "installed_pending_timer"))
-        committed = True
-    except BaseException:
-        if not committed:
-            for p, old in previous.items():
-                atomic(p, old)
-            system("daemon-reload")
-            verify_unit(stable)
-        raise
+        with history_lock():
+            before = state_digest()
+            try:
+                changed = True
+                atomic(LAUNCHER, launcher)
+                atomic(MANIFEST, canonical(pin))
+                inspect(pin)
+                if not stable:
+                    atomic(DROP, drop_bytes())
+                    run("/usr/bin/systemd-analyze", "verify", "/etc/systemd/system/" + SERVICE,
+                        "/etc/systemd/system/" + TIMER)
+                    system("daemon-reload")
+                verify_unit(True)
+                quiet()
+                require(state_digest() == before and guard_digests() == guards,
+                        "state_or_guards_changed")
+                atomic(RECEIPT, receipt(pin, prior, "installed_pending_timer"))
+                committed = True
+            except BaseException:
+                if changed and not committed:
+                    # Keep the timer stopped if even restoration fails.
+                    restore_timer = False
+                    for p, old in previous.items():
+                        atomic(p, old)
+                    system("daemon-reload")
+                    verify_unit(stable)
+                    restore_timer = True
+                raise
     finally:
-        if paused:
-            # No rollback once the timer may have invoked a new version.
-            # A failed timer restoration leaves a truthful pending receipt.
+        if paused and restore_timer:
+            # Do not hold the data lock while resuming the timer.
+            # Once the new unit may run, never automatically revert its code.
             system("start", TIMER)
     require(prop(TIMER, "ActiveState") == "active", "timer_restore_failed")
     atomic(RECEIPT, receipt(pin, prior, "published"))
@@ -368,7 +396,8 @@ def main(argv=None):
                 "local_administrator_approval_required")
         require(HEX.fullmatch(a.approved_main_sha) and HEX.fullmatch(a.expected_current_sha)
                 and NAME.fullmatch(a.checkout), "invalid_release_arguments")
-        for path in (Path("/opt"), BASE, Path("/etc/systemd/system"), DROP_DIR):
+        for path in (Path("/"), Path("/opt"), BASE, Path("/etc"), Path("/etc/systemd"),
+                     Path("/etc/systemd/system"), DROP_DIR):
             trusted(path, directory=True)
         os.umask(0o022)
         with publication_lock():
