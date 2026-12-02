@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## D588 — release consolidado do coletor, sem novo privilégio (02/12/2026)
+
+O coletor local precisa de ponto de entrada fixo e checkout imutável selecionado por manifesto root-owned aprovado. Launcher não privilegiado valida commit/tree/bytes, não faz download, não concede autorização, não modifica serviços nem o latch e só executa o tick existente. Troca somente no próximo tick, rollback revisado e compatibilidade D558 obrigatória. Migração administrativa única ainda pendente; não contornar bloqueio da ferramenta. Ver docs/J3_STABLE_COLLECTOR_RELEASE_D588.md.
+
 ## D587 — lacuna de provedor não invalida páginas independentes (02/12/2026)
 
 D564 parou após ProviderGap com progresso durável não reconciliado. D587 salva somente rows efetivamente retornados e validados pelo parser original, registra lacunas exatas, preserva denominador/plan/permit e não repete automaticamente páginas faltantes. Estado recuperável por revisão única e receipt, somente após comprovar progresso e código pinado. Manter cooldown/limite e gate N50; sem liberar backtest incompleto. Ver docs/J3_HISTORY_GAP_RECOVERY_D587.md.
