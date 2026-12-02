@@ -49,6 +49,30 @@ def book():
 
 
 class BybitTickerStateD385Tests(unittest.TestCase):
+    def test_d586_optional_funding_schedule_and_field_clocks(self):
+        b = book()
+        first = b.ingest(ticker(nextFundingTime=str(NOW + 60000)), received_at_ms=NOW)
+        self.assertEqual(first.next_funding_at_ms, NOW + 60000)
+        self.assertEqual(first.next_funding_observed_at_ms, NOW - 100)
+        self.assertEqual(first.funding_rate_observed_at_ms, NOW - 100)
+        self.assertEqual(first.mark_observed_at_ms, NOW - 100)
+        delta = b.ingest(ticker(kind="delta", cs=11, ts=NOW+100, markPrice="100.2"),
+                         received_at_ms=NOW+110)
+        self.assertEqual(delta.next_funding_at_ms, first.next_funding_at_ms)
+        self.assertEqual(delta.next_funding_observed_at_ms, first.next_funding_observed_at_ms)
+        self.assertEqual(delta.funding_rate_observed_at_ms, first.funding_rate_observed_at_ms)
+        self.assertEqual(delta.mark_observed_at_ms, NOW+100)
+        invalid = b.ingest(ticker(kind="delta", cs=12, ts=NOW+200, nextFundingTime="bad"),
+                           received_at_ms=NOW+210)
+        self.assertIsNone(invalid.next_funding_at_ms)
+        self.assertIsNone(invalid.next_funding_observed_at_ms)
+        self.assertTrue(invalid.has_positive_book_depth)
+        b.mark_disconnected()
+        b.begin_acknowledged_session()
+        renewed = b.ingest(ticker(cs=1, ts=NOW+300), received_at_ms=NOW+310)
+        self.assertIsNone(renewed.next_funding_at_ms)
+        self.assertEqual(renewed.funding_rate_observed_at_ms, NOW+300)
+
     def test_snapshot_delta_retains_omitted_fields_at_exact_decimal_precision(self):
         b = book()
         q = b.ingest(ticker(), received_at_ms=NOW)

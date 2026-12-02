@@ -146,7 +146,8 @@ class DualPublicStreamIntegrationTests(unittest.TestCase):
 
     def run_streams(self, *, omit_close=None, omit_ack=False, allow=True,
                     risk_source=None, postclose_trade_clock=False,
-                    mixed_close_and_open=False, late_ticker_clock=False):
+                    mixed_close_and_open=False, late_ticker_clock=False,
+                    funding_schedule=False):
         ready = threading.Event()
         kc, tc = Clock(), Clock()
         last = [frame(s, 24) for s in self.symbols if s != omit_close]
@@ -189,6 +190,13 @@ class DualPublicStreamIntegrationTests(unittest.TestCase):
             (market_quote(ts=RECEIPT + 400, cs=11), RECEIPT + 500),
             (market_quote(ts=RECEIPT + 1100, cs=12, mark="107.3"), RECEIPT + 1200),
         ]
+        if funding_schedule:
+            changed = [tframes[0]]
+            for raw, received in tframes[1:]:
+                payload = json.loads(raw)
+                payload["data"]["nextFundingTime"] = str(RECEIPT + 700 if received < RECEIPT + 700 else RECEIPT + 3600700)
+                changed.append((json.dumps(payload), received))
+            tframes = changed
         ks = Session(kc, kframes, signal_done=ready)
         ts = Session(tc, tframes, after_close=ready)
         with patch(
@@ -215,6 +223,22 @@ class DualPublicStreamIntegrationTests(unittest.TestCase):
                 risk_source=risk_source,
             )
         return report, ks, ts
+
+    def test_d586_existing_two_streams_archive_funding_without_extra_socket(self):
+        from crypto_intelligence_agent.j4_public_funding_capture_d586 import read_observation_archive
+        report, ks, ts = self.run_streams(funding_schedule=True)
+        self.assertTrue(ks.closed and ts.closed)
+        summary = report["funding_observation_summary"]
+        self.assertEqual(summary["status"], "archived_observations")
+        self.assertEqual(summary["records"], 2)
+        self.assertEqual(summary["near_before_count"], 1)
+        self.assertEqual(summary["near_after_count"], 1)
+        p = read_observation_archive(self.paper, summary["archive_sha256"])
+        self.assertEqual(p["source_mode"], "injected_offline_protocol_replay")
+        self.assertEqual(p["records"][0]["advertised_funding_at_ms"], RECEIPT + 700)
+        self.assertEqual(p["records"][0]["after"]["next_funding_at_ms"], RECEIPT + 3600700)
+        self.assertFalse(p["funding_settlement_verified"])
+        self.assertFalse(report["orders_sent"])
 
     def test_d479_delayed_transport_ticker_does_not_kill_public_paper(self):
         source = DurablePaperRiskSource(private_paper_directory=self.paper)
