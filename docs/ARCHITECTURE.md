@@ -1,5 +1,9 @@
 # Arquitetura candidata para a J0
 
+## D588 — ciclo de publicação independente do runtime
+
+Para coleta anual, separar launcher estável não privilegiado, checkout imutável aprovado e manifesto administrativo atômico. O timer e supervisor D558 conservam agenda, locks, claims, pacing e guards; não criar executor genérico, serviço extra, credencial ou coletor. Atualização futura não requer reescrever ExecStart a cada SHA. Instalação inicial e cada publicação continuam sujeitas ao mecanismo de release autorizado; não usar D588 para contornar política de segurança. Ver docs/J3_STABLE_COLLECTOR_RELEASE_D588.md.
+
 A stack de aplicação será escolhida por adequação e recursos reais da VPS. **A venue operacional já foi escolhida: Bybit V5 linear, decisão D383 (16/11/2026), com REST público/privado e WebSocket público/privado.** A escolha de Bybit não autoriza chaves, testnet ou ordens reais; ver `docs/BYBIT_V5_ARCHITECTURE_D383.md`.
 
 ## Módulos previstos
