@@ -1,5 +1,10 @@
 # Decisões do produto
 
+## REC-01/E03 — canário REST obsoleto sem I/O não bloqueia slots históricos (02/12/2026)
+
+Execução real pós-recovery às16:02 UTC: REST N2 admitido, mas exit65 por catchup_exceeds_48h_owner_review, zero GET. Permitir coexistência também nessa recusa local estritamente comprovada: código N2 pinado, agenda/guarda atuais, lease N2, SQLite íntegro owner-only sem latch/auxiliares, dois cursores originais validados e ambos >48h atrasados. Não tratar falhas de provedor como quiescência e não ampliar acesso a journals. Sem reinicializar N2 nem alterar cooldown, rede, sinais ou ordens. Mesmo candidato E03 #820, CI e homologação pendentes. Ver docs/REC01_E03_SCHEDULED_REST_COEXISTENCE.md.
+
+
 ## REC-01/E03 — coexistência de histórico e REST N2 em agenda comprovada (02/12/2026)
 
 Preservar gate WS original; quando os timers WS/rotação estiverem desativados, autorizar slots históricos somente após comprovar o fallback N2 exato, sucesso no horário corrente, guarda REST original, quiescência e próxima janela separada. Sem expansão de GETs, cooldown, permit, risco, catálogo ou sinais. Não autorizar se REST falhar, for pulado ou houver evidência ambígua. Candidato, CI/revisão/publicação real pendentes. Ver docs/REC01_E03_SCHEDULED_REST_COEXISTENCE.md.
