@@ -1,5 +1,9 @@
 # Estado operacional — J1 D360 aceita para pesquisa; J2/J3 prospectiva em preparação (15/11/2026 UTC)
 
+## D589 — prevenir bloqueio na futura fase Mark Price (02/12/2026 UTC)
+
+D588 #817 integrada ce0b309de7570a70eba38939b9a9ff9e8dfd51f8, CI 46806584765/46806584767 SUCCESS, revisão6144555023. Código de launcher pronto, instalação não executada. D589 candidato na branch chatgpt/d589-mark-gap-continuity: D536 preserva páginas incompletas fora do arquivo canônico, continua independentes, conta evidência diferida; D558 mantém state/guards/permit; D547 explicita preflight incompleto. Testes novos, CI/revisão pendentes. D587 ainda não publicada, coleta não retomada; último trade4626960/5245798, mark0. Não contornar bloqueio administrativo, não alterar serviço/risco/perfil/ordens. Próximo: CI/revisão de D589 e consolidar publicação pelo canal administrativo autorizado, preservando compatibilidade de arquivos e state. #788 #796 #809. Ver docs/J3_MARK_GAP_CONTINUITY_D589.md.
+
 ## D588 — reduzir dependência de instaladores por versão (02/12/2026 UTC)
 
 D587 #816 integrado ecf6e9a9415696dfff243b90df6e4b10c32aa847, CI 46800293120/46800293144 SUCCESS, revisão 6144414065, staging bbdcd2e108fb4fc19c0734fb22ae41db e recovery preflight 257be4ed2e174c5d929bd2c130f02499 exit0. VPS acessível mas readback WorkingDirectory D564; tentativa de publicar bloqueada no ambiente ChatGPT antes de job, motivo específico não informado. Não contornar bloqueio; coleta ainda não retomada, último trade 4626960/5245798, mark0. D588 candidato implementa launcher fixo sem root, manifesto aprovado, pin e verificação read-only de checkout; não instala nem modifica state/unidades. Próximo: CI/revisão, integração de código e homologação do mecanismo autorizado separada. D583/PAPER, perfil, J1, D560, D549 preservados. #788 #796 #809. Ver docs/J3_STABLE_COLLECTOR_RELEASE_D588.md.

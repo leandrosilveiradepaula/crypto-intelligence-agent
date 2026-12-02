@@ -133,50 +133,78 @@ def _atomic_page(home,name,raw):
 _EXTENDED_PAGE_SCHEMA = "d551-derivatives-history-page-v2"
 
 
+def _read_saved_page(home,plan,kind,symbol,start,end,name):
+    identity=[plan.digest,kind,symbol,start,end,plan.source_mode]
+    raw=_read_owner_bytes(home,name,MAX_PAGE_BYTES)
+    env=decode_public_market_json_exact(raw,max_bytes=MAX_PAGE_BYTES)
+    body=env.get("payload")
+    extended=env.get("schema")==_EXTENDED_PAGE_SCHEMA
+    fields={"identity","received_ms","raw_sha256","rows"}
+    if extended:
+        fields.add("acquisition_permit")
+    if (set(env)!={"schema","payload","sha256"} or env["schema"] not in (SCHEMA,_EXTENDED_PAGE_SCHEMA)
+            or type(body) is not dict or env["sha256"]!=sha256(canonical(body)).hexdigest()
+            or raw!=canonical(env) or set(body)!=fields
+            or body["identity"]!=identity or type(body["received_ms"]) is not int
+            or type(body["raw_sha256"]) is not str or _SHA.fullmatch(body["raw_sha256"]) is None
+            or type(body["rows"]) is not list):
+        raise DataValidationError("D536 saved page identity/integrity")
+    if extended:
+        # A late historical mark page carries its own immutable permit evidence.
+        # Reading it never requires a currently active acquisition permit.
+        p=decode_permit(canonical(body["acquisition_permit"]),plan)
+        if (kind!="mark-5m" or start<plan.cutoff_ms-390*DAY or end>plan.cutoff_ms
+                or not plan.observed_at_ms+MAX_PLAN_AGE_MS<=body["received_ms"]):
+            raise DataValidationError("D551 extended mark page outside annual scope")
+        acquisition_deadline(plan,p,dataset=kind,days=365,now_ms=body["received_ms"],
+                             max_gets=50,min_interval_seconds=10)
+    elif not plan.observed_at_ms<=body["received_ms"]<plan.observed_at_ms+MAX_PLAN_AGE_MS:
+        raise DataValidationError("D536 saved page outside original acquisition window")
+    # Revalidate stored records using the same source contract.
+    try:
+        rows=body["rows"]
+        provider=([{"symbol":symbol,"fundingRateTimestamp":str(t),"fundingRate":v}
+                   for t,v in rows] if kind=="funding" else
+                  [[str(t),*v] for t,*v in rows])
+        checked=normalize_page({"retCode":0,"result":{"category":"linear","symbol":symbol,
+                                  "list":provider}},kind,symbol,start,end)
+    except (TypeError,ValueError,IndexError) as exc:
+        raise DataValidationError("D536 malformed stored rows") from exc
+    if checked!=rows:
+        raise DataValidationError("D536 noncanonical stored rows")
+    return rows
+
+
+
+def _count_deferred_mark(counts,rows,start,end):
+    expected=(end-start)//interval_duration_ms("5m")
+    if not 0<=len(rows)<expected:
+        raise DataValidationError("D589 deferred mark page must be incomplete")
+    if counts is not None:
+        counts["deferred_mark_windows"]+=1
+        counts["deferred_mark_observed_rows"]+=len(rows)
+        counts["deferred_mark_missing_rows"]+=expected-len(rows)
+
+
 def _page(home,plan,kind,symbol,start,end,*,client,wall_ms,budget,started,acquisition_permit=None,
-          request_deadline_ms=None):
+          request_deadline_ms=None,quarantine_mark_gap=False,deferred=None):
     name=_page_name(plan,kind,symbol,start,end)
     identity=[plan.digest,kind,symbol,start,end,plan.source_mode]
     target=home/name
-    if target.exists() or target.is_symlink():
-        raw=_read_owner_bytes(home,name,MAX_PAGE_BYTES)
-        env=decode_public_market_json_exact(raw,max_bytes=MAX_PAGE_BYTES)
-        body=env.get("payload")
-        extended=env.get("schema")==_EXTENDED_PAGE_SCHEMA
-        fields={"identity","received_ms","raw_sha256","rows"}
-        if extended:
-            fields.add("acquisition_permit")
-        if (set(env)!={"schema","payload","sha256"} or env["schema"] not in (SCHEMA,_EXTENDED_PAGE_SCHEMA)
-                or type(body) is not dict or env["sha256"]!=sha256(canonical(body)).hexdigest()
-                or raw!=canonical(env) or set(body)!=fields
-                or body["identity"]!=identity or type(body["received_ms"]) is not int
-                or type(body["raw_sha256"]) is not str or _SHA.fullmatch(body["raw_sha256"]) is None
-                or type(body["rows"]) is not list):
-            raise DataValidationError("D536 saved page identity/integrity")
-        if extended:
-            # A late historical mark page carries its own immutable permit evidence.
-            # Reading it never requires a currently active acquisition permit.
-            p=decode_permit(canonical(body["acquisition_permit"]),plan)
-            if (kind!="mark-5m" or start<plan.cutoff_ms-390*DAY or end>plan.cutoff_ms
-                    or not plan.observed_at_ms+MAX_PLAN_AGE_MS<=body["received_ms"]):
-                raise DataValidationError("D551 extended mark page outside annual scope")
-            acquisition_deadline(plan,p,dataset=kind,days=365,now_ms=body["received_ms"],
-                                 max_gets=50,min_interval_seconds=10)
-        elif not plan.observed_at_ms<=body["received_ms"]<plan.observed_at_ms+MAX_PLAN_AGE_MS:
-            raise DataValidationError("D536 saved page outside original acquisition window")
-        # Revalidate stored records using the same source contract.
-        try:
-            rows=body["rows"]
-            provider=([{"symbol":symbol,"fundingRateTimestamp":str(t),"fundingRate":v}
-                       for t,v in rows] if kind=="funding" else
-                      [[str(t),*v] for t,*v in rows])
-            checked=normalize_page({"retCode":0,"result":{"category":"linear","symbol":symbol,
-                                      "list":provider}},kind,symbol,start,end)
-        except (TypeError,ValueError,IndexError) as exc:
-            raise DataValidationError("D536 malformed stored rows") from exc
-        if checked!=rows:
-            raise DataValidationError("D536 noncanonical stored rows")
-        return rows
+    # Keep validated incomplete observations separate from the complete-page
+    # archive. The same page identity must never be requested twice.
+    gap_name="d589-gap-"+name if kind=="mark-5m" else None
+    gap_target=home/gap_name if gap_name is not None else None
+    saved=target.exists() or target.is_symlink()
+    quarantined=gap_target is not None and (gap_target.exists() or gap_target.is_symlink())
+    if saved and quarantined:
+        raise DataValidationError("D589 conflicting canonical and deferred mark page")
+    if saved:
+        return _read_saved_page(home,plan,kind,symbol,start,end,name)
+    if quarantined:
+        rows=_read_saved_page(home,plan,kind,symbol,start,end,gap_name)
+        _count_deferred_mark(deferred,rows,start,end)
+        return None
     if (client is None or client.requests_attempted>=budget
             or (request_deadline_ms is not None and wall_ms()>=request_deadline_ms-30_000)
             or wall_ms()>=started+MAX_BATCH_MS or shutil.disk_usage(home).free<MIN_FREE_BYTES):
@@ -202,6 +230,10 @@ def _page(home,plan,kind,symbol,start,end,*,client,wall_ms,budget,started,acquis
         schema=_EXTENDED_PAGE_SCHEMA
         body["acquisition_permit"]=acquisition_permit.envelope()
     env={"schema":schema,"payload":body,"sha256":sha256(canonical(body)).hexdigest()}
+    if quarantine_mark_gap and len(rows)<(end-start)//interval_duration_ms("5m"):
+        _atomic_page(home,gap_name,canonical(env))
+        _count_deferred_mark(deferred,rows,start,end)
+        return None
     _atomic_page(home,name,canonical(env))
     return rows
 
@@ -227,7 +259,8 @@ def jobs(plan,days,kind):
 
 
 def collect_derivatives(*,home,plan,days,kind,client=None,wall_ms,budget=MAX_GETS,
-                        acquisition_permit=None,request_deadline_ms=None,stop_on_gap=False):
+                        acquisition_permit=None,request_deadline_ms=None,stop_on_gap=False,
+                        quarantine_mark_gap=False):
     """Network only on explicit bounded client; otherwise read existing pages."""
     plan=decode_plan(plan.encode())
     started=wall_ms()
@@ -241,6 +274,10 @@ def collect_derivatives(*,home,plan,days,kind,client=None,wall_ms,budget=MAX_GET
                  or not plan.observed_at_ms<=started
                  or (client.transport is None)!=(plan.source_mode=="public_rest_observed_unverified")))):
         raise DataValidationError("D536 invalid collection scope")
+    if (type(quarantine_mark_gap) is not bool or (quarantine_mark_gap and
+            (kind!="mark-5m" or days!=365 or client is None or acquisition_permit is None
+             or budget>50 or client.min_interval_seconds<10 or stop_on_gap is not True))):
+        raise DataValidationError("D589 explicit annual supervised mark scope required")
     if acquisition_permit is not None and client is None:
         raise DataValidationError("D551 permit is for acquisition, not coverage")
     if client is not None:
@@ -250,10 +287,13 @@ def collect_derivatives(*,home,plan,days,kind,client=None,wall_ms,budget=MAX_GET
             raise DataValidationError("D536 historical plan acquisition expired")
     counts={"planned_windows":0,"query_complete_windows":0,"missing_windows":0,
             "mark_gap_windows":0,"funding_saturated_pages":0,"saved_rows":0,"expected_mark_rows":0}
+    deferred={"deferred_mark_windows":0,"deferred_mark_observed_rows":0,
+              "deferred_mark_missing_rows":0} if kind=="mark-5m" else None
     def visit(symbol,start,end):
         rows=_page(home,plan,kind,symbol,start,end,client=client,
                    wall_ms=wall_ms,budget=budget,started=started,acquisition_permit=acquisition_permit,
-                   request_deadline_ms=request_deadline_ms)
+                   request_deadline_ms=request_deadline_ms,quarantine_mark_gap=quarantine_mark_gap,
+                   deferred=deferred)
         if rows is None:
             counts["missing_windows"]+=1
             return False
@@ -283,7 +323,7 @@ def collect_derivatives(*,home,plan,days,kind,client=None,wall_ms,budget=MAX_GET
             "planned_days":min(730,((days+29)//30)*30),"plan_sha256":plan.digest,
             "status":"query_coverage_complete" if counts["planned_windows"]>0 and
             counts["planned_windows"]==counts["query_complete_windows"] else "query_coverage_partial",
-            **counts,"public_gets":0 if client is None else client.requests_attempted,
+            **counts,**(deferred or {}),"public_gets":0 if client is None else client.requests_attempted,
             "funding_calendar_verified":False,"historical_risk_tiers_verified":False,
             "liquidation_verified":False,"orders_sent":False,"j1_touched":False,
             **permit_evidence(acquisition_permit)}

@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## D589 — continuidade de Mark Price com lacuna diferida (02/12/2026)
+
+Preservar resposta mark-5m incompleta em evidência privada imutável D589, sem publicar página canônica ou repetir GET. Continuar páginas independentes no permit, limite e deadline existentes; contadores diferidos explícitos e preflight incompleto. State e guards D558 permanecem compatíveis; ao esgotar progresso, latch existente. Não voltar a versão que ignore evidência diferida sem revisão de compatibilidade. Ver docs/J3_MARK_GAP_CONTINUITY_D589.md.
+
 ## D588 — release consolidado do coletor, sem novo privilégio (02/12/2026)
 
 O coletor local precisa de ponto de entrada fixo e checkout imutável selecionado por manifesto root-owned aprovado. Launcher não privilegiado valida commit/tree/bytes, não faz download, não concede autorização, não modifica serviços nem o latch e só executa o tick existente. Troca somente no próximo tick, rollback revisado e compatibilidade D558 obrigatória. Migração administrativa única ainda pendente; não contornar bloqueio da ferramenta. Ver docs/J3_STABLE_COLLECTOR_RELEASE_D588.md.

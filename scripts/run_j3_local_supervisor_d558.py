@@ -213,9 +213,14 @@ def collect_one(home,plan,permit,state,deadline):
         else:
             d=collect_derivatives(home=home,plan=plan,days=365,kind="mark-5m",
                 client=client,wall_ms=now_ms,budget=50,acquisition_permit=permit,
-                request_deadline_ms=deadline,stop_on_gap=True)
+                request_deadline_ms=deadline,stop_on_gap=True,quarantine_mark_gap=True)
             if d["plan_sha256"]!=plan.digest:
                 raise DataValidationError("D558 mark plan mismatch")
+            if d["deferred_mark_windows"]:
+                emit(status="mark_gap_evidence_preserved",public_gets=d["public_gets"],
+                     deferred_mark_windows=d["deferred_mark_windows"],
+                     deferred_mark_observed_rows=d["deferred_mark_observed_rows"],
+                     deferred_mark_missing_rows=d["deferred_mark_missing_rows"])
             after=replace(state.coverage,mark_saved=d["saved_rows"],
                           mark_expected=d["expected_mark_rows"],mark_gaps=d["mark_gap_windows"])
         outcome="ok"

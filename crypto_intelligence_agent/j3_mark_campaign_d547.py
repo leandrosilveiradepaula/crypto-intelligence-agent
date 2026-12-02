@@ -28,6 +28,13 @@ def mark_counts(d, digest):
                                  else "query_coverage_partial")
             or (complete==total)!=(saved==expected)):
         raise DataValidationError("D547 inconsistent mark coverage")
+    deferred_keys=("deferred_mark_windows","deferred_mark_observed_rows","deferred_mark_missing_rows")
+    if any(k in d for k in deferred_keys):
+        dw,observed,absent=(d.get(k) for k in deferred_keys)
+        if (any(type(x) is not int or x<0 for x in (dw,observed,absent))
+                or dw>missing or absent<dw or observed+absent>dw*PAGE_LIMIT
+                or saved+observed+absent>expected):
+            raise DataValidationError("D589 inconsistent deferred mark coverage")
     return total,complete,missing,gaps,saved,expected,gets
 
 
@@ -113,6 +120,10 @@ def replay_readiness(*,digest,trade,mark,funding):
     return {"kind":"d547_fine_replay_preflight","status":"ready" if ready else "incomplete",
             "trade_saved":trade["saved_candles"],"trade_expected":trade["expected_candles"],
             "mark_saved":saved,"mark_expected_390d":expected,"mark_missing_windows":missing,
-            "mark_gap_windows":gaps,"funding_query_complete":funding["query_complete_windows"],
+            "mark_gap_windows":gaps,
+            "deferred_mark_windows":mark.get("deferred_mark_windows",0),
+            "deferred_mark_observed_rows":mark.get("deferred_mark_observed_rows",0),
+            "deferred_mark_missing_rows":mark.get("deferred_mark_missing_rows",0),
+            "funding_query_complete":funding["query_complete_windows"],
             "funding_planned":funding["planned_windows"],"plan_sha256":digest,
             "orders_sent":False,"liquidation_verified":False,"oos_verified":False}
