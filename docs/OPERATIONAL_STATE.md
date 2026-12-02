@@ -1,5 +1,9 @@
 # Estado operacional — J1 D360 aceita para pesquisa; J2/J3 prospectiva em preparação (15/11/2026 UTC)
 
+## D588 — reduzir dependência de instaladores por versão (02/12/2026 UTC)
+
+D587 #816 integrado ecf6e9a9415696dfff243b90df6e4b10c32aa847, CI 46800293120/46800293144 SUCCESS, revisão 6144414065, staging bbdcd2e108fb4fc19c0734fb22ae41db e recovery preflight 257be4ed2e174c5d929bd2c130f02499 exit0. VPS acessível mas readback WorkingDirectory D564; tentativa de publicar bloqueada no ambiente ChatGPT antes de job, motivo específico não informado. Não contornar bloqueio; coleta ainda não retomada, último trade 4626960/5245798, mark0. D588 candidato implementa launcher fixo sem root, manifesto aprovado, pin e verificação read-only de checkout; não instala nem modifica state/unidades. Próximo: CI/revisão, integração de código e homologação do mecanismo autorizado separada. D583/PAPER, perfil, J1, D560, D549 preservados. #788 #796 #809. Ver docs/J3_STABLE_COLLECTOR_RELEASE_D588.md.
+
 ## D587 — recuperação da aquisição e continuidade (02/12/2026 UTC)
 
 D586 #815 merge e7ce1f42077a6fd3712e0fc0103273ab606ececd, CI 46775453551/46775453463 SUCCESS, review6144082862, compare zero files. D564 halted ProviderGap, job e30675ca210b4e86b78862928c56d6a8 exit0 atual4626960/5245798 trade, state4609040, +17920, mark0; SHA state3eec19b12456dbb3ed2a56cdc24259ff99ac7a219d3d19526137942abe496145. D587 candidato preserva rows válidas, registra/quarentena lacunas, recuperação state revisada sem GET. J1 pointer/claim preservados, expira02/12 11:13:26.966UTC; main prevê recuperação revisada somente após24h do claim e48h ativação, não antecipar. D580 6 ativas/8 fechadas, 2 positivas/6 negativas, net -2.06277690920 pré-funding; D583 flat não satisfeito, último lease join lag. Nenhum serviço/perfil/ordem modificado. CI e release D587 pendentes. #788/#796/#809.
