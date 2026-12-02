@@ -1,5 +1,10 @@
 # Estado operacional — J1 D360 aceita para pesquisa; J2/J3 prospectiva em preparação (15/11/2026 UTC)
 
+## REC-01/E01 — prioridade única (02/12/2026 UTC)
+
+PO aprovou execução E01 do plano #788 comentário 7349123810. Main 36a789c0143751ce0049dd6405a83542db455525 confirmada; D589 #818 integrada, CI Linux/Windows/browser verde. MCP CIA status ok, 1 prepare/1 publish request, executor remoto não instalado. VPS D564 ainda configurada, J1 WS failed, rotação desativada, REST fallback ativo com exec-condition. Candidato E01 em chatgpt/e01-collector-publisher: publicador local administrativo code-only, reutiliza launcher D588, staging pinado, backup e rollback, guarda histórica preservada, sem exigir WS saudável para instalar código. Testes/CI/integração e primeira publicação real pendentes. Sem acesso Codex direto nesta sessão. Não usar canal alternativo para operação administrativa bloqueada, não alterar serviços/estado, não iniciar E02/E03 nem mudar perfil/risco/ordens. Ver docs/REC01_E01_COLLECTOR_PUBLICATION.md.
+
+
 ## D589 — prevenir bloqueio na futura fase Mark Price (02/12/2026 UTC)
 
 D588 #817 integrada ce0b309de7570a70eba38939b9a9ff9e8dfd51f8, CI 46806584765/46806584767 SUCCESS, revisão6144555023. Código de launcher pronto, instalação não executada. D589 candidato na branch chatgpt/d589-mark-gap-continuity: D536 preserva páginas incompletas fora do arquivo canônico, continua independentes, conta evidência diferida; D558 mantém state/guards/permit; D547 explicita preflight incompleto. Testes novos, CI/revisão pendentes. D587 ainda não publicada, coleta não retomada; último trade4626960/5245798, mark0. Não contornar bloqueio administrativo, não alterar serviço/risco/perfil/ordens. Próximo: CI/revisão de D589 e consolidar publicação pelo canal administrativo autorizado, preservando compatibilidade de arquivos e state. #788 #796 #809. Ver docs/J3_MARK_GAP_CONTINUITY_D589.md.
