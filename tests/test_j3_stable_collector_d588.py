@@ -19,7 +19,7 @@ class StableCollectorTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.base = Path(self.tmp.name)
         self.uid = os.getuid()
-        (self.base / "activated").mkdir(mode=0o700)
+        (self.base / "activated").touch(mode=0o644)
         self.first = self.stage("d587-repo", "first")
         self.second = self.stage("d588-repo", "second")
         self.publish(self.first)
@@ -46,7 +46,7 @@ class StableCollectorTests(unittest.TestCase):
                 "tree": self.git(repo, "rev-parse", "HEAD^{tree}")}
 
     def publish(self, pin):
-        temp = self.base / "activated" / "next.json"
+        temp = self.base / "next.json"
         temp.write_bytes(release.canonical(pin))
         temp.chmod(0o644)
         os.replace(temp, self.base / release.MANIFEST)
@@ -63,6 +63,7 @@ class StableCollectorTests(unittest.TestCase):
         self.assertEqual(entry.read_text(), "# first\n")
         self.publish(self.first)
         self.assertEqual(self.selected(), (old, entry))
+        self.assertEqual((self.base / "activated").read_bytes(), b"")
 
     def test_wrong_tree_or_commit_no_fallback(self):
         for key in ("commit", "tree"):
