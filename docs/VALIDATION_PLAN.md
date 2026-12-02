@@ -1,5 +1,9 @@
 # Plano de validação e gates
 
+## D588 — aceite de publicação estável
+
+Testar seleção de dois commits locais, rollback explícito, estado de pin, arquivos adulterados/extras, ownership, symlink, manifesto canônico e recusa de execução root, sem rede. Medir verificação no checkout real e sandbox da unidade antes da migração. Homologar dois ticks consecutivos, reinício e mudança de pin sem mudança de unidade, com recibos de versão e compatibilidade do state/guard. CI offline não equivale a implantação, recuperação ou aceite produtivo. Ver docs/J3_STABLE_COLLECTOR_RELEASE_D588.md.
+
 ## D587 — regressão de página histórica incompleta
 
 Testar lacunas internas/de borda/vazias, rejeitar duplicados/fora da grade/malformados, comparar cobertura real e denominador original, persistir evidência owner-only, não refazer GET de lacuna conhecida, conservar last_slot e estado anterior em recuperação revisada. Validar que nenhum replay integral é aprovado com cobertura parcial. Testes D543/D558/D587 e CI Linux/Windows, readback VPS antes e depois do release. Ver docs/J3_HISTORY_GAP_RECOVERY_D587.md.
