@@ -184,6 +184,11 @@ def capture_and_seal_current_rank_once(
             "current_closed24h_provisional_perpetual_rank_research_only"
         ):
             out["failure_category"] = "full_current_capture_abstained"
+            # Preserve the sanitized terminal cause rather than losing it at
+            # the orchestration boundary. Never forward raw provider messages.
+            for key in ("failure_category", "diagnostic_category", "diagnostic_code"):
+                out["rank_" + key] = proof.get(key)
+            out["rank_attempted_candidate_count"] = proof.get("current_catalog_provisional_candidates")
             return out
         # Validate coverage of every catalog candidate before sealing.
         # Incomplete candidates do NOT interrupt the existing provisional

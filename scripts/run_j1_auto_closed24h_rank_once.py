@@ -24,7 +24,7 @@ from crypto_intelligence_agent.j1_auto_usdt_perp import (
 )
 from crypto_intelligence_agent.market_data import DataValidationError
 from scripts.audit_bybit_marketwide_closed24h import (
-    CensusAbstain, _closed_candles, _dec,
+    CensusAbstain, _closed_candles, _dec, _failure_details,
 )
 
 HOUR_MS = 3_600_000
@@ -34,12 +34,30 @@ MAX_END_AFTER_CLOSE_MS = 900_000
 MAX_CANDIDATES = 400
 MAX_GET_BUDGET = 450
 
+# Safe fixed local failure codes. Provider errors use the existing allowlist.
+_LOCAL_FAILURES = {
+    "invalid observation clock": "invalid_observation_clock",
+    "not in safe initial closed-hour window": "outside_rank_start_window",
+    "catalog outside closed UTC research window": "catalog_outside_deadline",
+    "catalog response crossed UTC deadline": "catalog_crossed_deadline",
+    "catalog cursor cycle": "catalog_cursor_cycle",
+    "catalog page limit": "catalog_page_limit",
+    "provisional universe below50 or over budget": "candidate_count_outside_budget",
+    "insufficient safe UTC budget before first kline": "insufficient_capture_time_budget",
+    "closed kline request outside safe window": "kline_outside_deadline",
+    "closed kline response crossed deadline": "kline_crossed_deadline",
+    "catalog candidate drift during capture": "catalog_candidate_drift",
+    "fewer than 50 complete closed-hour candidates": "fewer_than_50_complete",
+}
+
 
 def _blank() -> dict[str, Any]:
     return {
         "schema_version": "j1-auto-current-closed24h-research-only-v1",
         "status": "optin_required",
         "failure_category": None,
+        "diagnostic_category": None,
+        "diagnostic_code": None,
         "decision_closed_hour_end_ms": None,
         "catalog_census_matches_before_after": False,
         "current_catalog_provisional_candidates": 0,
@@ -210,9 +228,14 @@ def research_current_closed24h_once(
                 "research_ranked_symbols_only"
             ]
     except (DataValidationError, CensusAbstain, J1BybitCaptureError,
-            TypeError, ValueError, OSError, OverflowError):
+            TypeError, ValueError, OSError, OverflowError) as exc:
         out["status"] = "abstain"
         out["failure_category"] = "current_" + stage + "_rejected"
+        if type(exc) is DataValidationError and str(exc) in _LOCAL_FAILURES:
+            out["diagnostic_category"] = "local_rank_validation"
+            out["diagnostic_code"] = _LOCAL_FAILURES[str(exc)]
+        else:
+            out["diagnostic_category"], out["diagnostic_code"] = _failure_details(exc)
     finally:
         gets = getattr(client, "requests_attempted", 0)
         out["requests_attempted"] = (

@@ -32,7 +32,6 @@ from scripts.run_j1_current_ranked_epoch_once import (
 _ATTEMPT_PREFIX="rotation-attempt-"
 _RECOVERY_PREFIX="rotation-reviewed-recovery-"
 _HOUR_MS=3_600_000
-_RECOVERY_COOLDOWN_MS=24*_HOUR_MS
 _SHA=re.compile(r"[0-9a-f]{64}\Z")
 _NAME=re.compile(r"j1-n50-ws-(?:manifest|private)-[0-9]{13}\Z")
 
@@ -87,15 +86,19 @@ def _lock_rotation(state_directory:Path)->Iterator[None]:
 
 
 def _reviewed_prior_claim(marker:Path, *, old:dict, now:int,
-                          expected_sha:str, not_before:int)->bool:
+                          expected_sha:str, not_before:int,
+                          terminal_ms:int|None=None)->bool:
     """A second fresh capture needs a distinct explicit, single-use review.
 
     Do not erase or rename the failed claim. This is not an automatic retry
     and never reuses the expired manifest. External orchestration must also
     check the actual last provider limit, competition and terminal outcome.
+    The reviewed terminal time and actual provider release deadline replace
+    an arbitrary 24h delay. A missing terminal or a future deadline denies.
     """
     if (type(expected_sha) is not str or _SHA.fullmatch(expected_sha) is None
             or type(not_before) is not int
+            or type(terminal_ms) is not int or terminal_ms<=0
             or now-old["activated_at_ms"]<48*_HOUR_MS
             or now<not_before):
         return False
@@ -125,7 +128,7 @@ def _reviewed_prior_claim(marker:Path, *, old:dict, now:int,
                 or json.dumps(data,sort_keys=True,separators=(",",":")).encode("ascii")!=raw):
             return False
         return (old["activated_at_ms"]+MIN_ROTATION_AGE_MS<=data["started_ms"]
-                and data["started_ms"]+_RECOVERY_COOLDOWN_MS<=not_before<=now)
+                and data["started_ms"]<=terminal_ms<=not_before<=now)
     except (OSError,ValueError,TypeError,KeyError,UnicodeError,DataValidationError):
         return False
 
@@ -140,6 +143,7 @@ def rotate_n50_ws_owner_epoch_once(
     clock_ms:Callable[[],int]=lambda:time.time_ns()//1_000_000,
     reviewed_recovery_claim_sha256:str|None=None,
     recovery_not_before_ms:int|None=None,
+    reviewed_recovery_terminal_ms:int|None=None,
     confirm_owner_reviewed_recovery:bool=False,
 ) -> dict[str,Any]:
     out=_report("owner_optin_required")
@@ -153,10 +157,12 @@ def rotate_n50_ws_owner_epoch_once(
         return out
     out["status"]="n50_ws_rotation_preflight_abstain"
     recovery=(reviewed_recovery_claim_sha256 is not None or recovery_not_before_ms is not None
+              or reviewed_recovery_terminal_ms is not None
               or confirm_owner_reviewed_recovery is not False)
     if recovery and (confirm_owner_reviewed_recovery is not True
                      or type(reviewed_recovery_claim_sha256) is not str
-                     or type(recovery_not_before_ms) is not int):
+                     or type(recovery_not_before_ms) is not int
+                     or type(reviewed_recovery_terminal_ms) is not int):
         out["status"]="n50_ws_reviewed_recovery_optin_required"
         return out
     if (os.name!="posix" or os.getuid()!=os.geteuid()
@@ -201,13 +207,15 @@ def rotate_n50_ws_owner_epoch_once(
                 if old is None or not _reviewed_prior_claim(
                     marker,old=old,now=now,expected_sha=reviewed_recovery_claim_sha256,
                     not_before=recovery_not_before_ms,
+                    terminal_ms=reviewed_recovery_terminal_ms,
                 ):
                     out["status"]="n50_ws_reviewed_recovery_preflight_denied_no_get"
                     return out
                 marker=state_directory/(_RECOVERY_PREFIX+cohort_id+".claim")
                 claim.update({"prior_claim_sha256":reviewed_recovery_claim_sha256,
                               "prior_pointer_sha256":old["pointer_sha256"],
-                              "not_before_ms":recovery_not_before_ms})
+                              "not_before_ms":recovery_not_before_ms,
+                              "reviewed_terminal_ms":reviewed_recovery_terminal_ms})
                 out["reviewed_recovery"]=True
                 out["prior_rotation_claim_preserved"]=True
             if marker.exists() or marker.is_symlink():
@@ -243,6 +251,9 @@ def rotate_n50_ws_owner_epoch_once(
             out["rank_network_requests"]=rank.get("requests_attempted",0)
             if rank.get("status")!="sealed_current_auto_rank_research_scope_only":
                 out["status"]="n50_ws_rotation_rank_abstain_no_retry"
+                for key in ("rank_failure_category","rank_diagnostic_category",
+                            "rank_diagnostic_code","rank_attempted_candidate_count"):
+                    out[key]=rank.get(key)
                 return out
             # Count/digest fields only; no public symbol, private path,
             # turnover or provider payload is sent to journald.
@@ -271,6 +282,7 @@ def rotate_n50_ws_owner_epoch_once(
             out["metadata_network_requests"]=catalog.get("catalog_gets",0)
             if catalog.get("status")!="ws_metadata_owner_n50_cached_for_ws_research":
                 out["status"]="n50_ws_rotation_metadata_abstain_no_retry"
+                out["metadata_failure_category"]=catalog.get("failure_category")
                 return out
             done=activate_n50_ws_epoch_once(
                 state_directory=state_directory,
@@ -308,6 +320,7 @@ def main(argv:list[str]|None=None)->int:
     p.add_argument("--allow-private-ws-cache-write",action="store_true")
     p.add_argument("--reviewed-recovery-claim-sha256")
     p.add_argument("--recovery-not-before-ms",type=int)
+    p.add_argument("--reviewed-recovery-terminal-ms",type=int)
     p.add_argument("--confirm-owner-reviewed-recovery",action="store_true")
     a=p.parse_args(argv)
     report=rotate_n50_ws_owner_epoch_once(
@@ -319,6 +332,7 @@ def main(argv:list[str]|None=None)->int:
         allow_private_ws_cache_write=a.allow_private_ws_cache_write,
         reviewed_recovery_claim_sha256=a.reviewed_recovery_claim_sha256,
         recovery_not_before_ms=a.recovery_not_before_ms,
+        reviewed_recovery_terminal_ms=a.reviewed_recovery_terminal_ms,
         confirm_owner_reviewed_recovery=a.confirm_owner_reviewed_recovery,
     )
     print(json.dumps(report,sort_keys=True,separators=(",",":"),ensure_ascii=True))

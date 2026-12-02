@@ -259,17 +259,20 @@ class N50WSEpochRotationTests(unittest.TestCase):
 
     def test_reviewed_recovery_preserves_failed_claim_and_is_single_use(self):
         due=T+37*HOUR+75_000
-        later=T+62*HOUR+75_000
+        later=T+50*HOUR+75_000
         opts=dict(state_directory=self.state,epoch_root=self.root,
                   allow_private_rotation=True,allow_public_network=True,
                   confirm_region_and_personal_research=True,
                   allow_private_manifest_write=True,allow_private_ws_cache_write=True)
         with patch.object(rotate,"capture_and_seal_current_rank_once",
-                          return_value={"status":"abstain","requests_attempted":4}) as capture, \
+                          return_value={"status":"abstain","requests_attempted":4,
+                                        "rank_diagnostic_code":"provider_rate_limit_no_retry",
+                                        "rank_diagnostic_category":"provider_capacity_or_rate"}) as capture, \
              patch.object(rotate,"cache_current_n50_ws_metadata_once",
                           side_effect=AssertionError("NO META GET")):
             first=rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:due)
             self.assertEqual(first["status"],"n50_ws_rotation_rank_abstain_no_retry")
+            self.assertEqual(first["rank_diagnostic_code"],"provider_rate_limit_no_retry")
             marker=next(self.state.glob("rotation-attempt-*.claim"))
             original=marker.read_bytes()
             digest=sha256(original).hexdigest()
@@ -278,17 +281,23 @@ class N50WSEpochRotationTests(unittest.TestCase):
             normal=rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:later)
             self.assertEqual(normal["status"],"n50_ws_rotation_already_attempted_no_get")
             review=dict(reviewed_recovery_claim_sha256=digest,
-                        recovery_not_before_ms=due+24*HOUR,
+                        recovery_not_before_ms=due+600_000,
+                        reviewed_recovery_terminal_ms=due+6_000,
                         confirm_owner_reviewed_recovery=True)
             for changes in ({"reviewed_recovery_claim_sha256":"0"*64},
                             {"recovery_not_before_ms":later+HOUR},
-                            {"recovery_not_before_ms":due+23*HOUR},
+                            {"recovery_not_before_ms":due+5_000},
+                            {"reviewed_recovery_terminal_ms":None},
+                            {"reviewed_recovery_terminal_ms":due-1},
+                            {"reviewed_recovery_terminal_ms":later+1},
                             {"confirm_owner_reviewed_recovery":False}):
                 out=rotate.rotate_n50_ws_owner_epoch_once(
                     **opts,clock_ms=lambda:later,**{**review,**changes})
                 self.assertEqual(out["rank_network_requests"],0)
                 self.assertFalse(out["attempt_claimed"])
             self.assertEqual(capture.call_count,1)
+            # Explicitly reviewed clearance, no invented 24-hour wait.
+            self.assertLess(later-due,24*HOUR)
             out=rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:later,**review)
             self.assertEqual(out["status"],"n50_ws_rotation_rank_abstain_no_retry")
             self.assertTrue(out["reviewed_recovery"])

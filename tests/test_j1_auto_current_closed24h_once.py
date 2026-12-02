@@ -179,6 +179,8 @@ class Closed24hCurrentAutoTests(unittest.TestCase):
         out, c = call(client=FakeClient(fail_symbol=denied_symbol))
         self.assertEqual(out["status"], "abstain")
         self.assertEqual(out["failure_category"], "current_closed_kline_rejected")
+        self.assertEqual(out["diagnostic_category"],"provider_capacity_or_rate")
+        self.assertEqual(out["diagnostic_code"],"provider_rate_limit_no_retry")
         expected_klines = sorted(SYMS).index(denied_symbol) + 1
         self.assertEqual(c.klines, expected_klines)
         self.assertEqual(c.catalog_calls, 1)
@@ -218,6 +220,8 @@ class Closed24hCurrentAutoTests(unittest.TestCase):
             "T" + str(i) + "USDT" for i in range(401))))
         self.assertEqual(out["status"], "abstain")
         self.assertEqual(out["failure_category"], "current_catalog_before_rejected")
+        self.assertEqual(out["diagnostic_code"],"candidate_count_outside_budget")
+        self.assertEqual(out["current_catalog_provisional_candidates"],401)
         self.assertEqual(c.klines, 0)
 
 
