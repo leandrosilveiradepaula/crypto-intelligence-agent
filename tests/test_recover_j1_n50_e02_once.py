@@ -30,12 +30,14 @@ class E02RecoveryTests(unittest.TestCase):
             self.assertFalse(e.fresh_epoch({x:y for x,y in p.items() if x!=k}))
 
     def exercise(self, *, report=None, ready=True, verify_old=True,
-                 restore=True, now=None, invocation=True, capture_error=False):
+                 restore=True, now=None, invocation=True, capture_error=False,
+                 quiescent=True, error_after_window=False):
         with tempfile.TemporaryDirectory() as d:
             marker = Path(d)/"receipt.json"
             state = {"n2": "active", "file": "enabled", "service": "failed"}
             events = []
             invocation_id="a"*32
+            clock=[e.TARGET+80000 if now is None else now]
             def prop(unit,key):
                 if key=="InvocationID": return invocation_id if invocation else "b"*32
                 if unit==e.N2+".timer":
@@ -59,6 +61,7 @@ class E02RecoveryTests(unittest.TestCase):
                     return {"status":"owner_ready_no_get" if ready else "blocked"}
                 if mode=="_owner_capture":
                     if capture_error:
+                        if error_after_window: clock[0]=e.TARGET+121000
                         raise subprocess.TimeoutExpired("capture",1020)
                     return report if report is not None else {
                         "status":"n50_ws_epoch_rotation_complete",
@@ -66,6 +69,8 @@ class E02RecoveryTests(unittest.TestCase):
                         "new_epoch_activated":True,"attempt_claimed":True,
                         "orders_sent":False,"live_trading_authorized":False,
                         "systemd_modified":False,"rest_database_modified":False}
+                if mode=="_owner_quiescent":
+                    return {"status":"history_lease_free_no_get" if quiescent else "busy","orders_sent":False}
                 if mode=="_owner_verify_old":
                     return {"status":"new_epoch_legacy_reader_verified" if verify_old else "blocked"}
                 raise AssertionError(mode)
@@ -76,7 +81,7 @@ class E02RecoveryTests(unittest.TestCase):
                 raise AssertionError(args)
             with patch.object(e,"MARKER",marker), \
                  patch.dict(e.os.environ,{"INVOCATION_ID":invocation_id}), \
-                 patch.object(e,"now_ms",return_value=e.TARGET+80000 if now is None else now), \
+                 patch.object(e,"now_ms",side_effect=lambda:clock[0]), \
                  patch.object(e,"verify_release"),patch.object(e,"initial_units"), \
                  patch.object(e,"prop",side_effect=prop),patch.object(e,"system",side_effect=system), \
                  patch.object(e,"owner",side_effect=owner),patch.object(e,"command",side_effect=cmd), \
@@ -94,18 +99,28 @@ class E02RecoveryTests(unittest.TestCase):
         self.assertTrue(marked)
         self.assertEqual(events,[
             ("_owner_ready",),("disable","--now",e.N2+".timer"),
-            ("reset-failed",e.N2+".service"),("_owner_capture",),
+            ("reset-failed",e.N2+".service"),("_owner_capture",),("_owner_quiescent",),
             ("enable","--now",e.N2+".timer"),("_owner_verify_old",),
             ("/bin/bash",str(e.CUTOVER),e.OLD_PIN)])
 
     def test_failure_keeps_n2_and_no_cutover(self):
         for kw in ({"report":{"status":"n50_ws_rotation_rank_abstain_no_retry"}},
-                   {"capture_error":True},{"verify_old":False}):
+                   {"capture_error":True,"error_after_window":True},{"verify_old":False}):
             events,state,error,marked=self.exercise(**kw)
             self.assertTrue(error)
             self.assertTrue(marked)
             self.assertEqual(state["n2"],"active")
             self.assertNotIn(("/bin/bash",str(e.CUTOVER),e.OLD_PIN),events)
+
+    def test_uncertain_capture_never_restores_n2_while_worker_may_run(self):
+        for kw in ({"capture_error":True},{"quiescent":False},
+                   {"capture_error":True,"error_after_window":True,"quiescent":False}):
+            events,state,error,marked=self.exercise(**kw)
+            self.assertTrue(error)
+            self.assertTrue(marked)
+            self.assertEqual(state["n2"],"inactive")
+            self.assertNotIn(("enable","--now",e.N2+".timer"),events)
+            self.assertNotIn(("_owner_verify_old",),events)
 
     def test_restore_failure_never_cuts_over(self):
         events,state,error,marked=self.exercise(restore=False)
