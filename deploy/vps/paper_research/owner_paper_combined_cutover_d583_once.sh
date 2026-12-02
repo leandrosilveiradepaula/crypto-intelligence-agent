@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# D583: select the reviewed D582 product commit, including buffered kline reception.
+# D583/E04: select either the original D582 pin or the consolidated D591 product.
+# E04 adds D584/D585/D586; the original flat/J1/receipt/rollback gates stay intact.
 # No intermediate motor lease required; no stop/restart or forced signal.
 # No change to acquisition, annual research, profile, ledger, credentials or access.
 set -Eeuo pipefail
@@ -13,8 +14,17 @@ PRODUCT_SHA="$3"
 [[ "$PRODUCT_SHA" =~ ^[0-9a-f]{40}$ ]] || die product_sha
 # Coordinator must verify PRODUCT_SHA is an ancestor of integrated main and
 # its product bytes equal the exact CI-reviewed head; preserve the merge history.
-test "$PRODUCT_SHA" = 93b2eb1e7cff01241d63eadf123e1e1cdb69bde5 || die unreviewed_product_sha
-PRODUCT_TREE=49f2e1d360d7f2fccae4090527c87a88f9982375
+E04=0
+case "$PRODUCT_SHA" in
+  93b2eb1e7cff01241d63eadf123e1e1cdb69bde5)
+    PRODUCT_TREE=49f2e1d360d7f2fccae4090527c87a88f9982375 ;;
+  1b2fce0cbd5c564081fa38a9f8349f2cd4603bb5)
+    PRODUCT_TREE=e39f4688730f945f74cc86c469158bdf946d94d8
+    E04=1
+    # E04 is a reviewed local administrative operation, not a remote queue.
+    if [ "$MODE" != --preflight-only ]; then test -t 0 || die local_admin_terminal_required; fi ;;
+  *) die unreviewed_product_sha ;;
+esac
 OLD_MOTOR_SHA=f61cf8c1025857e983d9421f78700ddbf2039fd7
 OLD_PANEL_SHA=f61cf8c1025857e983d9421f78700ddbf2039fd7
 OLD_PANEL_TREE=dfbb34a070fcf6ad15429eaf0d389eef5faa8e86
@@ -37,6 +47,15 @@ MDIR="/etc/systemd/system/$MOTOR.d"
 PDIR="/etc/systemd/system/$PANEL.d"
 MDROP="$MDIR/99-cia-d583-combined.conf"
 PDROP="$PDIR/99-cia-d583-combined.conf"
+if (( E04==1 )); then
+  NEW="$ROOT/d591-combined-repo"
+  MDROP="$MDIR/99-cia-e04-combined.conf"
+  PDROP="$PDIR/99-cia-e04-combined.conf"
+  # Never select the old D582 intermediate or stack a second 99 override.
+  for dir in "$MDIR" "$PDIR"; do
+    test ! -e "$dir/99-cia-d583-combined.conf" && test ! -L "$dir/99-cia-d583-combined.conf" || die unexpected_prior_d583_override
+  done
+fi
 LOCK=/run/cia-paper-d519-cutover.lock
 PANEL_STOPPED=0
 PANEL_ARMED=0
@@ -290,9 +309,52 @@ print("D583_OWNER_PREFLIGHT=PASS")
 print("D583_OPEN_POSITIONS="+str(s["current_session_open_positions"]))
 ' "$MODE"
 }
+# The UI intentionally exposes only the newest 50 OPEN intents. E04 proves
+# the complete bounded inventory using the original owner-only AUTO2 reader;
+# a hidden unfinished intent must never become invisible to the release gate.
+owner_intent_inventory() {
+  (cd "$NEW"; runuser -u "$OWNER" -- env PYTHONPATH="$NEW" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 \
+    "$PY" -B - "$PAPER" <<'INVENTORY_PY'
+import hashlib,json,sys
+from pathlib import Path
+from crypto_intelligence_agent.paper_order_store import (
+    SQLitePaperOrderJournal, _TABLES, _VERSION,
+)
+from crypto_intelligence_agent.paper_position_inspection import _read_database
+from crypto_intelligence_agent.j4_private_paper_ws_operator_d425 import _private_directory
+home=_private_directory(Path(sys.argv[1]))
+def digest(value):
+    return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+with _read_database(home/"paper-orders.sqlite",_TABLES,"paper_order_meta",_VERSION) as db:
+    rows=db.execute("SELECT intent_id,payload_sha256,snapshot_sha256 FROM paper_order_intents WHERE effect='OPEN' ORDER BY checkpoint_as_of_ms DESC,intent_id DESC LIMIT 4097").fetchall()
+    if not 0<=len(rows)<=4096:
+        raise ValueError("E04 bounded full OPEN inventory requires review")
+    complete=[]
+    visible=[]
+    for row in rows:
+        entry=SQLitePaperOrderJournal._checked_entry(db,row["intent_id"])
+        if entry.snapshot.status.value not in ("FILLED","CANCELLED","REJECTED"):
+            raise ValueError("E04 unfinished OPEN intent")
+        events=[list(x) for x in db.execute(
+            "SELECT sequence,payload_sha256 FROM paper_order_events WHERE intent_id=? ORDER BY sequence",
+            (row["intent_id"],))]
+        complete.append([row["intent_id"],row["payload_sha256"],row["snapshot_sha256"],events])
+        if len(visible)<50:
+            visible.append({"symbol":entry.intent.symbol,"side":entry.intent.position_side.value,
+                            "status":entry.snapshot.status.value,"requested_units":str(entry.intent.requested_units),
+                            "filled_units":str(entry.snapshot.filled_total_units),
+                            "created_at_ms":entry.intent.created_at_ms})
+    print(json.dumps({"count":len(rows),"digest":digest(complete),
+                      "visible_digest":digest(visible)},sort_keys=True))
+INVENTORY_PY
+  )
+}
 panel_snapshot() {
-  "$ROOT_PY" -I -B - "$1" <<'PY'
+  local inventory=""
+  if (( E04==1 )); then inventory="$(owner_intent_inventory)" || return 1; fi
+  "$ROOT_PY" -I -B - "$1" "$inventory" <<'PY'
 import hashlib,json,re,sys
+from decimal import Decimal,localcontext
 from urllib.request import build_opener,ProxyHandler
 from urllib.error import HTTPError
 o=build_opener(ProxyHandler({}))
@@ -320,8 +382,18 @@ assert all(type(s[k]) is int and s[k]>=0 for k in ("open_position_count","closed
 assert s["position_count"]==s["open_position_count"]+s["closed_position_count"] and s["position_count"]>=1
 assert s["open_position_count"]<=50
 if sys.argv[1]!="staging": assert s["open_position_count"]==0
-assert s["intents_more_available"] is False
-assert s["intent_count"]==len(s["intents"])
+inventory=json.loads(sys.argv[2]) if len(sys.argv)>2 and sys.argv[2] else None
+if inventory is None:
+    assert s["intents_more_available"] is False
+    assert s["intent_count"]==len(s["intents"])
+else:
+    assert set(inventory)=={"count","digest","visible_digest"}
+    assert type(inventory["count"]) is int and 0<=inventory["count"]<=4096
+    assert all(re.fullmatch(r"[0-9a-f]{64}",inventory[k]) for k in ("digest","visible_digest"))
+    assert type(s["intent_count"]) is int and s["intent_count"]==inventory["count"]
+    assert len(s["intents"])==min(50,inventory["count"])
+    assert s["intents_more_available"] is (inventory["count"]>50)
+    assert hashlib.sha256(json.dumps(s["intents"],sort_keys=True,separators=(",",":")).encode()).hexdigest()==inventory["visible_digest"]
 assert all(x["status"] in ("FILLED","CANCELLED","REJECTED") for x in s["intents"])
 assert h["orders_sent"] is False and h["position_count"]==s["position_count"]
 assert p["orders_sent"] is False and p["applies_to"]=="future_paper_sessions_only"
@@ -427,11 +499,44 @@ if sys.argv[1]=="after":
     assert saved["job"]["scenario_count"]==24 and saved["job"]["report"]["common_covered_symbol_hours"]==536
     _,html=get("/")
     assert all(x in html for x in (b'p-trailing-enabled',b'lab-add',b'matrix-resolution',b'exit-allocation-preview',b'annual-pairs',b'lab-history-refresh',b'lab-archive-matrix'))
+    if inventory is not None:
+        assert all(x in html for x in (b'cost-scenario',b'cost-maker',b'cost-taker',
+                                      b'cost-maintenance',b'cost-risk-result'))
+        assert type(s["positions"]) is list and len(s["positions"])>0
+        priced=0
+        with localcontext() as ctx:
+            ctx.prec=50
+            for row in s["positions"]:
+                pnl=row["conditional_result_before_funding_quote"]
+                if pnl is None:
+                    assert row.get("cost_breakdown") is None
+                    continue
+                c=row["cost_breakdown"]
+                assert c["schema_version"]=="d584-frozen-paper-cost-breakdown-v1"
+                assert c["orders_sent"] is c["funding_settlement_verified"] is False
+                assert c["venue_fee_schedule_verified"] is c["unrealized_mark_pnl_available"] is False
+                assert c["as_of_ms"]==row["as_of_ms"] and c["leverage_at_intent"]==row["leverage_at_intent"]
+                assert Decimal(c["requested_margin_quote"])==Decimal(row["requested_margin_quote"])
+                amounts={k:Decimal(c[k]) for k in ("gross_realized_quote","total_fee_quote",
+                    "total_slippage_quote","total_cost_quote","net_before_funding_quote",
+                    "remaining_entry_cost_quote","accumulated_before_funding_quote")}
+                assert all(x.is_finite() for x in amounts.values())
+                assert amounts["total_fee_quote"]>=0 and amounts["total_slippage_quote"]>=0
+                assert amounts["total_cost_quote"]==amounts["total_fee_quote"]+amounts["total_slippage_quote"]
+                assert amounts["gross_realized_quote"]-amounts["total_cost_quote"]==amounts["net_before_funding_quote"]==Decimal(pnl)
+                assert amounts["net_before_funding_quote"]-amounts["remaining_entry_cost_quote"]==amounts["accumulated_before_funding_quote"]
+                if row["status"]=="CLOSED":
+                    assert amounts["remaining_entry_cost_quote"]==0
+                priced+=1
+        assert priced>0
 # Digest used locally only. No private rows, policy or account details printed.
 stable={"revision":p["revision"],"positions":s["position_count"],
         "open_positions":s["open_position_count"],"closed_positions":s["closed_position_count"],
         "intents":s["intents"],"scorecard":s["paper_scorecard"],"annual":annual,
         "research_catalogue":history_rows}
+if inventory is not None:
+    stable["full_open_intent_count"]=inventory["count"]
+    stable["full_open_intent_digest"]=inventory["digest"]
 print(hashlib.sha256(json.dumps(stable,sort_keys=True,separators=(",",":")).encode()).hexdigest())
 PY
 }
@@ -524,6 +629,12 @@ echo "D583_OLD_MOTOR_START_MONOTONIC=$MOTOR_START"
 echo D583_CODE_ONLY_RELEASE=PASS
 echo D583_PROFILE_AND_LEDGER_NOT_REPLACED=YES
 echo D583_BUFFERED_KLINE_RECEPTION_SELECTED=YES
+if (( E04==1 )); then
+  echo E04_CONSOLIDATED_D584_D585_D586_SELECTED=YES
+  echo E04_NEW_PANEL_COST_READBACK=PASS
+  echo E04_FULL_OPEN_INTENT_INVENTORY=PASS
+  echo E04_FUNDING_CAPTURE_RUNTIME_NOT_YET_VERIFIED=YES
+fi
 echo D583_REAL_LAB_HISTORY_READBACK=PASS_24_SCENARIOS
 echo D583_MOTOR_NOT_RESTARTED_BY_INSTALLER=YES
 echo D583_ACQUISITION_AND_ANNUAL_UNCHANGED=YES
