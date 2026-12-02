@@ -143,6 +143,49 @@ def initial_units(*, runtime=True):
                     "--value") == "yes", "clock_not_synchronized")
 
 
+def previous_n2_terminal(runner):
+    """Check the previous hour's actual local N2 terminal, not exit 65 alone."""
+    def get(unit, key):
+        return runner.command("show", "-P", key, unit)
+    timer, service = N2 + ".timer", N2 + ".service"
+    try:
+        expected = {"ActiveState": "active", "UnitFileState": "enabled",
+                    "Unit": service, "AccuracyUSec": "1s",
+                    "RandomizedDelayUSec": "0", "Persistent": "no"}
+        if any(get(timer,k) != v for k,v in expected.items()):
+            return False
+        raw = get(timer, "NextElapseUSecRealtime")
+        if (get(timer, "TimersCalendar") !=
+                "{ OnCalendar=*-*-* *:02:00 UTC ; next_elapse=" + raw + " }"
+                or runner._utc_systemd_ms(raw) != TARGET + 120_000):
+            return False
+        last = runner._utc_systemd_ms(get(timer, "LastTriggerUSec"))
+        if not TARGET-HOUR+120_000 <= last <= TARGET-HOUR+121_000:
+            return False
+        expected = {"User": OWNER, "WorkingDirectory": str(runner.BASE/"repo"),
+                    "TimeoutStartUSec": "15min", "ExecMainCode": "1"}
+        if any(get(service,k) != v for k,v in expected.items()):
+            return False
+        if (not runner._exact_systemd_command(get(service,"ExecCondition"),
+                                               runner.EXPECTED_ROTATION_GUARD)
+                or not runner._exact_systemd_command(get(service,"ExecStart"),
+                                                     runner.EXPECTED_REST_EXEC)):
+            return False
+        start = runner._utc_systemd_ms(get(service,"ExecMainStartTimestamp"))
+        end = runner._utc_systemd_ms(get(service,"ExecMainExitTimestamp"))
+        if not (last <= start <= last+10_000 and start <= end <= last+900_000
+                and end+10_000 <= now_ms()):
+            return False
+        terminal = (get(service,"ActiveState"),get(service,"Result"),
+                    get(service,"ExecMainStatus"))
+        if terminal == ("inactive","success","0"):
+            return True
+        return (terminal == ("failed","exit-code","65")
+                and runner.stale_n2_local_no_get_proven(TARGET-HOUR))
+    except (OSError, ValueError, OverflowError, subprocess.SubprocessError):
+        return False
+
+
 def owner_mode(mode):
     """Only original owner, fixed installed release, original data contracts."""
     import pwd
@@ -202,7 +245,8 @@ def owner_mode(mode):
             state = runner.read_state()
             require(state.mode in ("ready", "complete")
                     and runner.rest_allowed(state, now_ms())
-                    and start_window(now_ms()), "history_or_provider_pause")
+                    and previous_n2_terminal(runner)
+                    and start_window(now_ms()), "history_or_previous_n2_terminal_unverified")
         return {"status": ("owner_ready_no_get" if mode == "_owner_ready"
                            else "owner_preflight_no_get"), "orders_sent": False}
     require(mode == "_owner_capture", "invalid_owner_mode")
