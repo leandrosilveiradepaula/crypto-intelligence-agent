@@ -7,11 +7,15 @@ O problema arquitetural é atualizar WorkingDirectory/ExecStart e criar um insta
 
 ## Contrato permanente
 - Um único launcher estável, instalado futuramente em caminho root-owned fixo, executado pelo mesmo usuário não privilegiado da unidade atual com o mesmo Python isolado. O launcher recusa root.
-- Manifesto root-owned no diretório activated existente: collector-release-v1.json, JSON ASCII canônico ordenado, uma LF, schema cia-collector-release-v1, contract d558-local-history-supervisor-v1, checkout no padrão dNNN-repo, commit e tree SHA Git completos. Sem URL, comandos arbitrários, opções de coleta, caminhos absolutos ou modo live.
+- Manifesto root-owned ao lado do marcador activated existente, no diretório do supervisor: collector-release-v1.json, JSON ASCII canônico ordenado, uma LF, schema cia-collector-release-v1, contract d558-local-history-supervisor-v1, checkout no padrão dNNN-repo, commit e tree SHA Git completos. Sem URL, comandos arbitrários, opções de coleta, caminhos absolutos ou modo live.
 - Checkout aprovado, imutável, separado do launcher. O administrador existente publica o manifesto atomicamente SOMENTE depois de revisão, CI exata, staging, preflight do estado e confirmação de compatibilidade com os guardas D558. O launcher não publica, não faz download e não concede autorização. Um SHA fornecido pelo chat não é aprovação.
 - Seleção uma única vez por execução do timer. Verificação read-only de ownership, permissões, HEAD detached, tree, bytes de todos os blobs Git, arquivos extras e limites. Falha gera diagnóstico compacto e zero GET; não escolhe outro checkout nem limpa latch. Caminho e argumento do coletor fixos; exec no mesmo processo não privilegiado. O supervisor existente conserva claims, locks, pacing, limite, deadlines, estados e guards.
 - Mudança do manifesto afeta apenas o próximo tick. Não remover checkout em uso; conservar anterior para rollback revisado. Rollback exige compatibilidade com estado atual, não é reação automática a resultado financeiro nem a dados incompletos.
 - Não alterar J1/PAPER/painel, perfil, 50x, sizing, ledger, funding, histórico, holdout, quotas ou mecanismo de ordens. Não ampliar privilégios, permissões do broker, rede ou custo.
+
+## Compatibilidade observada na VPS
+
+Readback remoto somente leitura: unidade atual User/Group cia-probe, NoNewPrivileges=yes, ProtectSystem=strict, ProtectHome=read-only. Diretório do supervisor e checkout D587 root:755; activated é arquivo marcador vazio root:644, não diretório. Manifesto será irmão desse marcador, nunca substituirá seu conteúdo. Checkout staged ocupa 17.984.930 bytes, abaixo do limite de 128 MiB; latência real de verificação ainda pendente. Nenhuma alteração administrativa foi executada.
 
 ## Migração única (não executada neste pacote)
 1. Resolver D587 pelo procedimento administrativo previamente aprovado, sem atalhos; comprovar versão realmente instalada e recuperação state. Se canal administrativo bloqueado, registrar e parar publicação, não tentar contorná-lo.
