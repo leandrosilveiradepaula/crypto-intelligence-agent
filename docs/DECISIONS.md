@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## D587 — lacuna de provedor não invalida páginas independentes (02/12/2026)
+
+D564 parou após ProviderGap com progresso durável não reconciliado. D587 salva somente rows efetivamente retornados e validados pelo parser original, registra lacunas exatas, preserva denominador/plan/permit e não repete automaticamente páginas faltantes. Estado recuperável por revisão única e receipt, somente após comprovar progresso e código pinado. Manter cooldown/limite e gate N50; sem liberar backtest incompleto. Ver docs/J3_HISTORY_GAP_RECOVERY_D587.md.
+
 ## D586 — separar funding indicativo de funding publicado (02/12/2026)
 
 Reusar D385/D450 com captura auxiliar limitada e privada, sem I/O no callback nem socket/GET novo. Reconciliar fechadas com fills AUTO2/AUTO4 e D536/D537 por janela +/-5s, intervalos de mark e quantidade, sem zerar falta de evidência nem afirmar liquidação/settlement da conta. Preservar D454/D568, D583 pin, D549 e política de aquisição. D586 candidato, docs/J4_PAPER_FUNDING_EVIDENCE_D586.md.

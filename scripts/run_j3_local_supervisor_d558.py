@@ -26,6 +26,7 @@ from crypto_intelligence_agent.j1_n50_ws_epoch_rotation import load_active_n50_w
 from crypto_intelligence_agent.j3_acquisition_permit_d551 import permit_for_campaign
 from crypto_intelligence_agent.j3_derivatives_history_d536 import collect_derivatives, trade_coverage
 from crypto_intelligence_agent.j3_exact_history_d543 import collect_exact_batch
+from crypto_intelligence_agent.j3_gap_quarantine_d587 import TradeGapLedger
 from crypto_intelligence_agent.j3_long_history_d528 import load_plan
 from crypto_intelligence_agent.j3_mark_campaign_d547 import replay_readiness
 from crypto_intelligence_agent.j3_local_supervisor_d558 import (
@@ -197,11 +198,16 @@ def collect_one(home,plan,permit,state,deadline):
     )
     try:
         if dataset=="trade-5m":
+            ledger=TradeGapLedger(home,plan)
             d=collect_exact_batch(home=home,plan=plan,days=365,interval="5m",
                 client=client,wall_ms=now_ms,max_gets=50,oldest_first=False,
-                acquisition_permit=permit,request_deadline_ms=deadline,stop_on_gap=True)
-            if d["gap_member_shards"] or d["plan_sha256"]!=plan.digest:
-                raise DataValidationError("D558 trade gap or plan mismatch")
+                acquisition_permit=permit,request_deadline_ms=deadline,stop_on_gap=False,
+                gap_ledger=ledger)
+            if d["plan_sha256"]!=plan.digest:
+                raise DataValidationError("D558 trade plan mismatch")
+            if d["observed_deferred_ranges"]:
+                emit(status="trade_gap_evidence_preserved",public_gets=d["public_gets"],
+                     **ledger.summary())
             after=replace(state.coverage,trade_saved=d["saved_candles"],
                           trade_expected=d["expected_candles_after_launch"])
         else:
