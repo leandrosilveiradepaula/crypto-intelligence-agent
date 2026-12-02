@@ -249,6 +249,11 @@ def owner_mode(mode):
                     and start_window(now_ms()), "history_or_previous_n2_terminal_unverified")
         return {"status": ("owner_ready_no_get" if mode == "_owner_ready"
                            else "owner_preflight_no_get"), "orders_sent": False}
+    if mode == "_owner_quiescent":
+        # A timed-out runuser is not proof that its descendant released the
+        # lease. Never restore N2 while an owner acquisition may still run.
+        with runner.history_lease():
+            return {"status":"history_lease_free_no_get","orders_sent":False}
     require(mode == "_owner_capture", "invalid_owner_mode")
     with runner.history_lease():
         preflight(True)
@@ -306,6 +311,8 @@ def execute():
     emit("reviewed_recovery_started", release=RELEASE)
     report = None
     restored = False
+    capture_started = False
+    capture_returned = False
     try:
         system("disable", "--now", N2 + ".timer")
         require(prop(N2 + ".timer", "ActiveState") == "inactive"
@@ -317,9 +324,20 @@ def execute():
                 and start_window(now_ms()), "n2_service_or_window")
         # Actual rank and metadata capture, under the existing owner history
         # lease and existing rotation claim. No extra public GET or retry.
+        capture_started = True
         report = owner("_owner_capture", timeout=1020)
+        capture_returned = True
         emit("capture_returned", recovery=report)
     finally:
+        if capture_started:
+            # During the causal window an interrupted subprocess may not yet
+            # have acquired its lease. A late start is otherwise impossible
+            # because the capture preflight uses the real wall clock.
+            require(capture_returned or now_ms() > TARGET+120_000,
+                    "capture_terminal_uncertain_in_causal_window")
+            require(owner("_owner_quiescent") ==
+                    {"status":"history_lease_free_no_get","orders_sent":False},
+                    "capture_termination_not_proven")
         restore_n2()
         restored = True
         emit("n2_fallback_restored")
@@ -365,7 +383,7 @@ def arm():
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("mode", choices=("arm", "_execute", "_owner_preflight",
-                                     "_owner_capture", "_owner_verify_old", "_owner_ready"))
+                                     "_owner_capture", "_owner_verify_old", "_owner_ready", "_owner_quiescent"))
     p.add_argument("--confirm-local-admin-reviewed-once", action="store_true")
     a = p.parse_args(argv)
     try:
