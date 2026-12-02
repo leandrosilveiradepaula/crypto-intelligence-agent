@@ -1,5 +1,12 @@
 """D583 release gates and immutable product pin, no real services/network."""
 import ast
+import hashlib
+import io
+import json
+import sys
+from contextlib import contextmanager, redirect_stdout
+from types import SimpleNamespace
+from urllib.error import HTTPError
 import os
 from pathlib import Path
 import re
@@ -78,3 +85,132 @@ class D583ReleaseTests(unittest.TestCase):
     @unittest.skipUnless(os.name=="posix" and shutil.which("bash"),"Bash")
     def test_shell(self):
         subprocess.run(["bash","-n"],input=SOURCE,text=True,check=True)
+
+
+class E04ConsolidatedReleaseTests(unittest.TestCase):
+    def digest(self,value):
+        return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+
+    def e04_fixture(self):
+        f=fixture()
+        s=f["/api/paper-session"]
+        s["intents"]=[{"status":"FILLED","created_at_ms":i} for i in range(50)]
+        s.update(intent_count=56,intents_more_available=True)
+        s["positions"]=[{
+            "status":"CLOSED","as_of_ms":1796165000000,"leverage_at_intent":50,
+            "requested_margin_quote":"1","conditional_result_before_funding_quote":"0.35",
+            "cost_breakdown":{
+                "schema_version":"d584-frozen-paper-cost-breakdown-v1","orders_sent":False,
+                "funding_settlement_verified":False,"venue_fee_schedule_verified":False,
+                "unrealized_mark_pnl_available":False,"as_of_ms":1796165000000,
+                "leverage_at_intent":50,"requested_margin_quote":"1",
+                "gross_realized_quote":"0.45","total_fee_quote":"0.06","total_slippage_quote":"0.04",
+                "total_cost_quote":"0.10","net_before_funding_quote":"0.35",
+                "remaining_entry_cost_quote":"0","accumulated_before_funding_quote":"0.35",
+            }}]
+        f["/"]+=b" cost-scenario cost-maker cost-taker cost-maintenance cost-risk-result"
+        inventory={"count":56,"digest":"c"*64,"visible_digest":self.digest(s["intents"])}
+        return f,inventory
+
+    def snapshot(self,f,inventory,stage):
+        block=re.findall(r"<<'PY'\n(.*?)\nPY(?:\n|$)",SOURCE,re.S)[0]
+        class Response(io.BytesIO):
+            status=200
+        class Opener:
+            def open(self,url,timeout):
+                value=f[url.removeprefix("http://127.0.0.1:8766")]
+                raw=value if isinstance(value,bytes) else json.dumps(value).encode()
+                if isinstance(value,dict) and value.get("status")=="annual_report_unavailable":
+                    raise HTTPError(url,503,"unavailable",{},io.BytesIO(raw))
+                return Response(raw)
+        out=io.StringIO()
+        with patch("urllib.request.build_opener",return_value=Opener()), \
+             patch.object(sys,"argv",["snapshot",stage,json.dumps(inventory)]), \
+             redirect_stdout(out):
+            exec(compile(block,"e04_snapshot","exec"),{})
+        return out.getvalue().strip()
+
+    def test_cumulative_release_proof_and_new_financial_projection(self):
+        f,p=self.e04_fixture()
+        self.assertEqual(self.snapshot(f,p,"before"),self.snapshot(f,p,"after"))
+        before=self.snapshot(f,p,"before")
+        p["digest"]="d"*64
+        self.assertNotEqual(before,self.snapshot(f,p,"after"))
+        row=f["/api/paper-session"]["positions"][0]
+        for key,bad in (("total_fee_quote","0.07"),("total_cost_quote","0.2"),
+                        ("accumulated_before_funding_quote","0.25"),
+                        ("funding_settlement_verified",True)):
+            old=row["cost_breakdown"][key]
+            row["cost_breakdown"][key]=bad
+            with self.subTest(key=key),self.assertRaises(AssertionError):
+                self.snapshot(f,p,"after")
+            row["cost_breakdown"][key]=old
+        f["/"]=f["/"].replace(b"cost-maintenance",b"old")
+        with self.assertRaises(AssertionError):
+            self.snapshot(f,p,"after")
+
+    def test_truncated_panel_requires_full_matching_owner_proof(self):
+        f,p=self.e04_fixture()
+        for key,bad in (("count",57),("visible_digest","f"*64),("digest","unknown")):
+            old=p[key]
+            p[key]=bad
+            with self.subTest(key=key),self.assertRaises(AssertionError):
+                self.snapshot(f,p,"before")
+            p[key]=old
+        f["/api/paper-session"]["intents_more_available"]=False
+        with self.assertRaises(AssertionError):
+            self.snapshot(f,p,"before")
+        f["/api/paper-session"]["intents_more_available"]=True
+        f["/api/paper-session"].update(open_position_count=1,closed_position_count=0)
+        with self.assertRaises(AssertionError):
+            self.snapshot(f,p,"before")
+
+    def inventory(self,n=56,hidden_pending=False):
+        from crypto_intelligence_agent import paper_order_store as store
+        from crypto_intelligence_agent import paper_position_inspection as inspection
+        from crypto_intelligence_agent import j4_private_paper_ws_operator_d425 as owner
+        block=re.findall(r"<<'INVENTORY_PY'\n(.*?)\nINVENTORY_PY(?:\n|$)",SOURCE,re.S)[0]
+        rows=[{"intent_id":str(i),"payload_sha256":"a"*64,"snapshot_sha256":"b"*64}
+              for i in range(n)]
+        class Rows:
+            def fetchall(self): return rows
+        class DB:
+            def execute(self,query,args=()):
+                if "FROM paper_order_intents" in query: return Rows()
+                return [(1,"d"*64)]
+        @contextmanager
+        def read(*args,**kwargs):
+            yield DB()
+        def entry(db,ident):
+            value="PENDING" if hidden_pending and ident=="55" else "FILLED"
+            return SimpleNamespace(
+                intent=SimpleNamespace(symbol="BTCUSDT",position_side=SimpleNamespace(value="LONG"),
+                    requested_units=1,created_at_ms=int(ident)),
+                snapshot=SimpleNamespace(status=SimpleNamespace(value=value),filled_total_units=1))
+        out=io.StringIO()
+        with patch.object(owner,"_private_directory",side_effect=lambda path:path), \
+             patch.object(inspection,"_read_database",side_effect=read), \
+             patch.object(store.SQLitePaperOrderJournal,"_checked_entry",side_effect=entry), \
+             patch.object(sys,"argv",["inventory","/fixture"]),redirect_stdout(out):
+            exec(compile(block,"e04_inventory","exec"),{})
+        return json.loads(out.getvalue())
+
+    def test_hidden_unfinished_intent_is_denied_not_assumed_terminal(self):
+        p=self.inventory()
+        self.assertEqual(p["count"],56)
+        self.assertRegex(p["digest"],r"^[0-9a-f]{64}$")
+        self.assertEqual(p,self.inventory())
+        with self.assertRaises(ValueError):
+            self.inventory(hidden_pending=True)
+        with self.assertRaises(ValueError):
+            self.inventory(n=4097)
+
+    def test_consolidated_pin_and_legacy_guards_retained(self):
+        self.assertIn("1b2fce0cbd5c564081fa38a9f8349f2cd4603bb5",SOURCE)
+        self.assertIn("PRODUCT_TREE=e39f4688730f945f74cc86c469158bdf946d94d8",SOURCE)
+        self.assertIn('NEW="$ROOT/d591-combined-repo"',SOURCE)
+        self.assertIn("local_admin_terminal_required",SOURCE)
+        self.assertIn('paper_gate || die J1_gate',SOURCE)
+        self.assertIn('E04_FUNDING_CAPTURE_RUNTIME_NOT_YET_VERIFIED=YES',SOURCE)
+        self.assertNotIn('systemctl restart "$MOTOR"',SOURCE)
+        ast.parse(re.findall(r"<<'INVENTORY_PY'\n(.*?)\nINVENTORY_PY(?:\n|$)",SOURCE,re.S)[0])
