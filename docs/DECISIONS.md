@@ -1,5 +1,10 @@
 # Decisões do produto
 
+## REC-01/E01 — publicador code-only com aprovação administrativa (02/12/2026)
+
+Reusar D588 e MCP de solicitações existente. Implementar publicador local permanente de main exata revisada, sem invocar produto como root, sem consumir fila, sem criar canal privilegiado remoto; independência da saúde do WS somente na publicação code-only, não relaxar consumo Bybit. Preservar sandbox, locks, state, guards, J1/PAPER. Rollback transacional antes de reativar timer, revert compatível revisado após tick; recibo legível para readback. Administrador independente continua gate. Não contornar bloqueio anterior nem alegar autonomia remota. Código candidato e instalação/aceite pendentes. Ver docs/REC01_E01_COLLECTOR_PUBLICATION.md e #788.
+
+
 ## D589 — continuidade de Mark Price com lacuna diferida (02/12/2026)
 
 Preservar resposta mark-5m incompleta em evidência privada imutável D589, sem publicar página canônica ou repetir GET. Continuar páginas independentes no permit, limite e deadline existentes; contadores diferidos explícitos e preflight incompleto. State e guards D558 permanecem compatíveis; ao esgotar progresso, latch existente. Não voltar a versão que ignore evidência diferida sem revisão de compatibilidade. Ver docs/J3_MARK_GAP_CONTINUITY_D589.md.
