@@ -1,5 +1,9 @@
 # Plano de validação e gates
 
+## D589 — Mark Price com evidência diferida
+
+Validar continuação após lacuna interna e vazia, integridade SHA/permit, separação entre observação e cobertura utilizável, retomada sem repetir GET, rate limit, supervisor D558 e latch sem progresso, preflight incompleto, scope inválido, duplicado, corrupção e conflito. CI no SHA exato e aceite real separado; nenhuma mudança no denominador, state ou guards. Ver docs/J3_MARK_GAP_CONTINUITY_D589.md.
+
 ## D588 — aceite de publicação estável
 
 Testar seleção de dois commits locais, rollback explícito, estado de pin, arquivos adulterados/extras, ownership, symlink, manifesto canônico e recusa de execução root, sem rede. Medir verificação no checkout real e sandbox da unidade antes da migração. Homologar dois ticks consecutivos, reinício e mudança de pin sem mudança de unidade, com recibos de versão e compatibilidade do state/guard. CI offline não equivale a implantação, recuperação ou aceite produtivo. Ver docs/J3_STABLE_COLLECTOR_RELEASE_D588.md.
