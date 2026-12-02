@@ -21,6 +21,7 @@ from .j3_long_history_d528 import (
 from .j3_acquisition_permit_d551 import acquisition_deadline, permit_evidence
 from .market_data import DataValidationError, interval_duration_ms
 from .storage import _candle_values
+from .j3_gap_quarantine_d587 import TradeGapLedger
 
 MAX_EXACT_GETS=50
 
@@ -71,7 +72,7 @@ def _commit_missing_page(store,rows,*,symbol,interval,start,end):
 
 def collect_exact_batch(*,home,plan,days,interval,client,wall_ms,
                         max_gets=MAX_EXACT_GETS,oldest_first=False,acquisition_permit=None,
-                        request_deadline_ms=None,stop_on_gap=False):
+                        request_deadline_ms=None,stop_on_gap=False,gap_ledger=None):
     plan=decode_plan(plan.encode())
     started=wall_ms()
     if (type(oldest_first) is not bool or type(stop_on_gap) is not bool or type(max_gets) is not int
@@ -81,6 +82,10 @@ def collect_exact_batch(*,home,plan,days,interval,client,wall_ms,
             or client.requests_attempted!=0
             or (client.transport is None)!=(plan.source_mode=="public_rest_observed_unverified")):
         raise DataValidationError("D543 invalid batch scope")
+    if gap_ledger is not None and (type(gap_ledger) is not TradeGapLedger
+            or interval!="5m" or days!=365 or gap_ledger.digest!=plan.digest
+            or gap_ledger.home!=home or stop_on_gap):
+        raise DataValidationError("D587 exact original annual gap policy required")
     deadline=acquisition_deadline(plan,acquisition_permit,dataset="trade-"+interval,
                                   days=days,now_ms=started,max_gets=max_gets,
                                   min_interval_seconds=client.min_interval_seconds)
@@ -121,20 +126,33 @@ def collect_exact_batch(*,home,plan,days,interval,client,wall_ms,
         saved=store.candles(exchange=EXCHANGE,market=MARKET,symbol=symbol,interval=interval,
                             start_open_ms=first,end_open_ms=end)
         pages=missing_pages(saved,symbol=symbol,interval=interval,start=first,end=end)
+        if gap_ledger is not None:
+            pages=tuple(pair for a,b in pages for pair in gap_ledger.remaining_ranges(symbol,a,b))
         n=len(saved)
         had_gap=False
         if not limited:
             for a,b in pages:
                 try:
                     fetched=source.closed_candles(symbol,interval,observed_at_ms=started,
-                                start_time_ms=a,end_time_ms=b-1,limit=PAGE)
+                                start_time_ms=a,end_time_ms=b-1,limit=PAGE,
+                                preserve_partial_page=gap_ledger is not None)
                 except BatchLimit:
                     limited=True
                     break
-                except ProviderGap:
+                except ProviderGap as exc:
                     if stop_on_gap:
                         raise
-                    # No retry of this failed page; other independent pages may progress.
+                    if gap_ledger is not None:
+                        if exc.partial_runs is None or not exc.missing_ranges:
+                            raise DataValidationError("D587 partial response evidence unavailable") from exc
+                        # Genuine rows are committed transactionally; a crash
+                        # before evidence persistence leaves an inflight latch.
+                        for run in exc.partial_runs:
+                            _commit_missing_page(store,run,symbol=symbol,interval=interval,
+                                start=run[0].open_time_ms,end=run[-1].open_time_ms+dt)
+                            n+=len(run)
+                            new_rows+=len(run)
+                        gap_ledger.record(symbol,a,b,exc.missing_ranges,exc.observed_at_ms,exc.response_sha256)
                     had_gap=True
                     continue
                 _commit_missing_page(store,fetched,symbol=symbol,interval=interval,start=a,end=b)
@@ -163,4 +181,5 @@ def collect_exact_batch(*,home,plan,days,interval,client,wall_ms,
             "historical_marketwide_top50_verified":False,
             "retrospective_not_contemporaneous":True,"orders_sent":False,
             "profile_modified":False,"j1_touched":False,
-            **permit_evidence(acquisition_permit)}
+            **permit_evidence(acquisition_permit),
+            **({} if gap_ledger is None else gap_ledger.summary())}

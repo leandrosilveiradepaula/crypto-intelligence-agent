@@ -159,7 +159,11 @@ class BatchLimit(Exception):
 
 
 class ProviderGap(DataGapError):
-    pass
+    # D587 attaches optional validated partial runs only for the opted-in exact collector.
+    partial_runs = None
+    missing_ranges = None
+    response_sha256 = None
+    observed_at_ms = None
 
 
 class HistorySource:
@@ -186,7 +190,10 @@ class HistorySource:
         return self.client.requests_attempted - self.initial_requests
 
     def closed_candles(self, symbol, interval, *, observed_at_ms,
-                       start_time_ms=None, end_time_ms=None, limit=PAGE):
+                       start_time_ms=None, end_time_ms=None, limit=PAGE,
+                       preserve_partial_page=False):
+        if type(preserve_partial_page) is not bool:
+            raise DataValidationError("D587 explicit partial recovery mode required")
         if (self.gets >= self.max_gets or self.wall_ms() >= self.started+MAX_BATCH_MS
                 or (self.request_deadline_ms is not None
                     and self.wall_ms() >= self.request_deadline_ms-30_000)):
@@ -214,22 +221,30 @@ class HistorySource:
             raise DataValidationError("D551 acquisition permit expired during trade request")
         if not self.started <= received < self.started+MAX_BATCH_MS+60_000:
             raise DataValidationError("D528 invalid retrieval clock")
-        try:
-            page = stage_bybit_linear_kline(payload, symbol=symbol, quote_currency="USDT",
+        kwargs = dict(symbol=symbol, quote_currency="USDT",
                 contract_type="LinearPerpetual", contract_status="Trading",
                 contract_observed_at_ms=self.plan.observed_at_ms, observed_at_ms=received,
                 max_contract_age_ms=(self.acquisition_deadline-self.plan.observed_at_ms
                                      if self.acquisition_permit is not None else MAX_PLAN_AGE_MS),
-                interval=interval,
-                start_open_ms=start_time_ms, end_open_ms=end)
+                interval=interval,start_open_ms=start_time_ms,end_open_ms=end)
+        def convert(candles):
+            return tuple(ClosedCandle(EXCHANGE, MARKET, symbol, interval,
+                        c.open_time_ms,c.close_time_ms,c.open,c.high,c.low,c.close,
+                        c.documented_base_volume,c.documented_quote_turnover,QUALITY)
+                        for c in candles)
+        try:
+            page = stage_bybit_linear_kline(payload, **kwargs)
         except DataGapError as exc:
-            # Not a local checkpoint failure; no synthetic candles and no retry
-            # in this batch. Other independent members/shards can progress.
-            raise ProviderGap("D528 provider page incomplete") from exc
-        return tuple(ClosedCandle(EXCHANGE, MARKET, symbol, interval,
-                    c.open_time_ms,c.close_time_ms,c.open,c.high,c.low,c.close,
-                    c.documented_base_volume,c.documented_quote_turnover,QUALITY)
-                    for c in page.candles)
+            gap = ProviderGap("D528 provider page incomplete")
+            if preserve_partial_page:
+                from .j3_gap_quarantine_d587 import partial_page
+                runs,holes,digest=partial_page(payload,**kwargs)
+                gap.partial_runs=tuple(convert(run) for run in runs)
+                gap.missing_ranges=holes
+                gap.response_sha256=digest
+                gap.observed_at_ms=received
+            raise gap from exc
+        return convert(page.candles)
 
 
 def _store(path):
