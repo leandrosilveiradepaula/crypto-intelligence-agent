@@ -250,6 +250,10 @@ class RankedScopePrivateOwnerTests(unittest.TestCase):
         with patch(module, return_value={
             "status": "abstain", "requests_attempted": 4,
             "network_accessed": True,
+            "failure_category":"current_catalog_before_rejected",
+            "diagnostic_category":"local_rank_validation",
+            "diagnostic_code":"candidate_count_outside_budget",
+            "current_catalog_provisional_candidates":401,
         }):
             failed = capture_and_seal_current_rank_once(
                 scope_directory=self.manifest, allow_public_network=True,
@@ -259,6 +263,8 @@ class RankedScopePrivateOwnerTests(unittest.TestCase):
             )
         self.assertEqual(failed["status"], "abstain")
         self.assertEqual(failed["requests_attempted"], 4)
+        self.assertEqual(failed["rank_diagnostic_code"],"candidate_count_outside_budget")
+        self.assertEqual(failed["rank_attempted_candidate_count"],401)
         self.assertFalse(failed["manifest_written"])
         self.assertFalse((self.manifest / FILE_NAME).exists())
 
