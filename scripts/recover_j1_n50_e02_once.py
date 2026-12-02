@@ -11,7 +11,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import pwd
 import re
 import signal
 import stat
@@ -121,7 +120,7 @@ def verify_release():
             "previous_recovery_requires_review")
 
 
-def initial_units():
+def initial_units(*, runtime=True):
     require(prop(N2 + ".timer", "ActiveState") == "active"
             and prop(N2 + ".timer", "UnitFileState") == "enabled",
             "n2_fallback_not_active")
@@ -129,6 +128,8 @@ def initial_units():
         require(prop(name + ".timer", "ActiveState") == "inactive"
                 and prop(name + ".timer", "UnitFileState") == "disabled",
                 "unexpected_j1_timer")
+    if not runtime:
+        return
     for name in (N2, WS, ROT, OLD):
         service = name + ".service"
         require(prop(service, "ActiveState") in ("inactive", "failed")
@@ -144,6 +145,7 @@ def initial_units():
 
 def owner_mode(mode):
     """Only original owner, fixed installed release, original data contracts."""
+    import pwd
     require(os.getuid() == os.geteuid() == pwd.getpwnam(OWNER).pw_uid
             and os.geteuid() != 0, "owner_required")
     sys.path.insert(0, str(OLD_CODE if mode == "_owner_verify_old" else CHECKOUT))
@@ -170,8 +172,9 @@ def owner_mode(mode):
     def preflight(capture):
         state = runner.read_state()
         now = now_ms()
-        require(state.mode in ("ready", "complete")
-                and runner.rest_allowed(state, now), "history_or_provider_pause")
+        if capture:
+            require(state.mode in ("ready", "complete")
+                    and runner.rest_allowed(state, now), "history_or_provider_pause")
         old = _read_bytes(active)
         require(old["pointer_sha256"] == POINTER, "prior_pointer_changed")
         cohort = POINTER[:24]
@@ -193,9 +196,15 @@ def owner_mode(mode):
                         "--no-legend", "--plain", *COMPETITORS)
                     and start_window(now_ms()), "capture_isolation_or_window")
         return now
-    if mode == "_owner_preflight":
+    if mode in ("_owner_preflight", "_owner_ready"):
         preflight(False)
-        return {"status": "owner_preflight_no_get", "orders_sent": False}
+        if mode == "_owner_ready":
+            state = runner.read_state()
+            require(state.mode in ("ready", "complete")
+                    and runner.rest_allowed(state, now_ms())
+                    and start_window(now_ms()), "history_or_provider_pause")
+        return {"status": ("owner_ready_no_get" if mode == "_owner_ready"
+                           else "owner_preflight_no_get"), "orders_sent": False}
     require(mode == "_owner_capture", "invalid_owner_mode")
     with runner.history_lease():
         preflight(True)
@@ -241,7 +250,7 @@ def execute():
             "local_scheduled_unit_required")
     verify_release()
     initial_units()
-    require(owner("_owner_preflight")["status"] == "owner_preflight_no_get"
+    require(owner("_owner_ready")["status"] == "owner_ready_no_get"
             and start_window(now_ms()), "preflight_or_window")
     # Durable marker: do not repeat the transaction after an abrupt kill.
     with MARKER.open("x", encoding="ascii") as f:
@@ -286,7 +295,7 @@ def arm():
     require(sys.stdin.isatty() and now_ms() < TARGET + 60_000,
             "local_admin_terminal_before_event_required")
     verify_release()
-    initial_units()
+    initial_units(runtime=False)
     require(owner("_owner_preflight")["status"] == "owner_preflight_no_get",
             "owner_preflight_failed")
     for suffix in (".timer", ".service"):
@@ -312,7 +321,7 @@ def arm():
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("mode", choices=("arm", "_execute", "_owner_preflight",
-                                     "_owner_capture", "_owner_verify_old"))
+                                     "_owner_capture", "_owner_verify_old", "_owner_ready"))
     p.add_argument("--confirm-local-admin-reviewed-once", action="store_true")
     a = p.parse_args(argv)
     try:
