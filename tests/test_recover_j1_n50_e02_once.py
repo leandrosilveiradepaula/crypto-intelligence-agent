@@ -1,0 +1,143 @@
+"""E02 fixed scheduled recovery: unit/owner fixtures only, no market or host IO."""
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from scripts import recover_j1_n50_e02_once as e
+
+
+class E02RecoveryTests(unittest.TestCase):
+    def test_exact_single_window(self):
+        for bad in (None, True, e.NOT_BEFORE - 1, e.TARGET + 112001,
+                    e.TARGET + e.HOUR + 80000):
+            self.assertFalse(e.start_window(bad))
+        self.assertTrue(e.start_window(e.NOT_BEFORE))
+        self.assertTrue(e.start_window(e.TARGET + 112000))
+
+    def test_fresh_epoch_requires_exact_reviewed_claim_and_no_orders(self):
+        p = {"status":"n50_ws_epoch_rotation_complete",
+             "reviewed_recovery":True, "prior_rotation_claim_preserved":True,
+             "new_epoch_activated":True, "attempt_claimed":True,
+             "orders_sent":False, "live_trading_authorized":False,
+             "systemd_modified":False, "rest_database_modified":False}
+        self.assertTrue(e.fresh_epoch(p))
+        for k in p:
+            self.assertFalse(e.fresh_epoch({x:y for x,y in p.items() if x!=k}))
+
+    def exercise(self, *, report=None, ready=True, verify_old=True,
+                 restore=True, now=None, invocation=True, capture_error=False):
+        with tempfile.TemporaryDirectory() as d:
+            marker = Path(d)/"receipt.json"
+            state = {"n2": "active", "file": "enabled", "service": "failed"}
+            events = []
+            invocation_id="a"*32
+            def prop(unit,key):
+                if key=="InvocationID": return invocation_id if invocation else "b"*32
+                if unit==e.N2+".timer":
+                    return state["n2"] if key=="ActiveState" else state["file"]
+                if unit==e.N2+".service":
+                    return state["service"]
+                if unit in (e.WS+".timer",e.ROT+".timer"):
+                    return "inactive" if key=="ActiveState" else "disabled"
+                raise AssertionError((unit,key))
+            def system(*args):
+                events.append(args)
+                if args[0]=="disable":
+                    state.update(n2="inactive",file="disabled")
+                elif args[0]=="reset-failed":
+                    state["service"]="inactive"
+                elif args[0]=="enable" and restore:
+                    state.update(n2="active",file="enabled")
+            def owner(mode,**_):
+                events.append((mode,))
+                if mode=="_owner_ready":
+                    return {"status":"owner_ready_no_get" if ready else "blocked"}
+                if mode=="_owner_capture":
+                    if capture_error:
+                        raise subprocess.TimeoutExpired("capture",1020)
+                    return report if report is not None else {
+                        "status":"n50_ws_epoch_rotation_complete",
+                        "reviewed_recovery":True,"prior_rotation_claim_preserved":True,
+                        "new_epoch_activated":True,"attempt_claimed":True,
+                        "orders_sent":False,"live_trading_authorized":False,
+                        "systemd_modified":False,"rest_database_modified":False}
+                if mode=="_owner_verify_old":
+                    return {"status":"new_epoch_legacy_reader_verified" if verify_old else "blocked"}
+                raise AssertionError(mode)
+            def cmd(*args,**_):
+                events.append(args)
+                if args[:2]==("/bin/bash",str(e.CUTOVER)):
+                    return "D384_WS_TIMERS_ENABLED_WITH_N2_PREFLIGHT_PASS_NO_ORDERS"
+                raise AssertionError(args)
+            with patch.object(e,"MARKER",marker), \
+                 patch.dict(e.os.environ,{"INVOCATION_ID":invocation_id}), \
+                 patch.object(e,"now_ms",return_value=e.TARGET+80000 if now is None else now), \
+                 patch.object(e,"verify_release"),patch.object(e,"initial_units"), \
+                 patch.object(e,"prop",side_effect=prop),patch.object(e,"system",side_effect=system), \
+                 patch.object(e,"owner",side_effect=owner),patch.object(e,"command",side_effect=cmd), \
+                 patch.object(e,"emit"):
+                try:
+                    e.execute()
+                    error=None
+                except (e.Denied,subprocess.SubprocessError) as exc:
+                    error=str(exc)
+            return events,state,error,marker.exists()
+
+    def test_success_restores_n2_then_reuses_existing_cutover(self):
+        events,state,error,marked=self.exercise()
+        self.assertIsNone(error)
+        self.assertTrue(marked)
+        self.assertEqual(events,[
+            ("_owner_ready",),("disable","--now",e.N2+".timer"),
+            ("reset-failed",e.N2+".service"),("_owner_capture",),
+            ("enable","--now",e.N2+".timer"),("_owner_verify_old",),
+            ("/bin/bash",str(e.CUTOVER),e.OLD_PIN)])
+
+    def test_failure_keeps_n2_and_no_cutover(self):
+        for kw in ({"report":{"status":"n50_ws_rotation_rank_abstain_no_retry"}},
+                   {"capture_error":True},{"verify_old":False}):
+            events,state,error,marked=self.exercise(**kw)
+            self.assertTrue(error)
+            self.assertTrue(marked)
+            self.assertEqual(state["n2"],"active")
+            self.assertNotIn(("/bin/bash",str(e.CUTOVER),e.OLD_PIN),events)
+
+    def test_restore_failure_never_cuts_over(self):
+        events,state,error,marked=self.exercise(restore=False)
+        self.assertIn("n2_restore_not_confirmed",error)
+        self.assertTrue(marked)
+        self.assertNotIn(("_owner_verify_old",),events)
+
+    def test_no_mutation_if_missed_window_or_not_ready_or_wrong_unit(self):
+        for kw in ({"now":e.NOT_BEFORE-1},{"ready":False},{"invocation":False}):
+            events,state,error,marked=self.exercise(**kw)
+            self.assertTrue(error)
+            self.assertFalse(marked)
+            self.assertEqual(state["n2"],"active")
+            self.assertFalse(any(x[0] in ("disable","reset-failed","_owner_capture") for x in events))
+
+    def test_arm_uses_single_calendar_not_capture(self):
+        def prop(unit,key):
+            return "not-found" if key=="LoadState" else "active"
+        with patch.object(e.sys.stdin,"isatty",return_value=True), \
+             patch.object(e,"now_ms",return_value=e.TARGET-10000), \
+             patch.object(e,"verify_release"),patch.object(e,"initial_units") as units, \
+             patch.object(e,"owner",return_value={"status":"owner_preflight_no_get"}) as owner, \
+             patch.object(e,"prop",side_effect=prop),patch.object(e,"command") as cmd, \
+             patch.object(e,"emit"):
+            e.arm()
+        owner.assert_called_once_with("_owner_preflight")
+        units.assert_called_once_with(runtime=False)
+        args=cmd.call_args.args
+        self.assertEqual(args[0],"/usr/bin/systemd-run")
+        self.assertIn("--on-calendar="+e.CALENDAR,args)
+        self.assertIn("--timer-property=Persistent=no",args)
+        self.assertEqual(args[-1],"_execute")
+        self.assertNotIn("_owner_capture",args)
+
+
+if __name__=="__main__":
+    unittest.main()
