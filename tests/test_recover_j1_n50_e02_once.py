@@ -1,6 +1,8 @@
 """E02 fixed scheduled recovery: unit/owner fixtures only, no market or host IO."""
 import json
 from pathlib import Path
+from datetime import datetime, timezone
+from types import SimpleNamespace
 import subprocess
 import tempfile
 import unittest
@@ -118,6 +120,51 @@ class E02RecoveryTests(unittest.TestCase):
             self.assertFalse(marked)
             self.assertEqual(state["n2"],"active")
             self.assertFalse(any(x[0] in ("disable","reset-failed","_owner_capture") for x in events))
+
+    def test_previous_n2_terminal_requires_current_schedule_and_local_proof(self):
+        def stamp(ms):
+            return datetime.fromtimestamp(ms/1000,timezone.utc).strftime(
+                "%a %Y-%m-%d %H:%M:%S UTC")
+        timer,service=e.N2+".timer",e.N2+".service"
+        last=e.TARGET-e.HOUR+120000
+        next_raw=stamp(e.TARGET+120000)
+        values={(timer,k):v for k,v in {
+            "ActiveState":"active","UnitFileState":"enabled","Unit":service,
+            "AccuracyUSec":"1s","RandomizedDelayUSec":"0","Persistent":"no",
+            "NextElapseUSecRealtime":next_raw,
+            "TimersCalendar":"{ OnCalendar=*-*-* *:02:00 UTC ; next_elapse="+next_raw+" }",
+            "LastTriggerUSec":stamp(last),
+        }.items()}
+        values.update({(service,k):v for k,v in {
+            "User":e.OWNER,"WorkingDirectory":"/agent/repo","TimeoutStartUSec":"15min",
+            "ExecMainCode":"1","ExecCondition":"guard","ExecStart":"rest",
+            "ExecMainStartTimestamp":stamp(last+1000),
+            "ExecMainExitTimestamp":stamp(last+2000),
+            "ActiveState":"failed","Result":"exit-code","ExecMainStatus":"65",
+        }.items()})
+        runner=SimpleNamespace(
+            command=lambda *a: values[(a[3],a[2])],
+            _utc_systemd_ms=lambda raw:int(datetime.strptime(raw[4:],"%Y-%m-%d %H:%M:%S UTC").replace(tzinfo=timezone.utc).timestamp())*1000,
+            _exact_systemd_command=lambda raw,expected:raw==expected,
+            BASE=Path("/agent"),EXPECTED_ROTATION_GUARD="guard",EXPECTED_REST_EXEC="rest",
+            stale_n2_local_no_get_proven=lambda decision:decision==e.TARGET-e.HOUR,
+        )
+        values[(service,"WorkingDirectory")]=str(runner.BASE/"repo")
+        with patch.object(e,"now_ms",return_value=e.TARGET+80000):
+            self.assertTrue(e.previous_n2_terminal(runner))
+            runner.stale_n2_local_no_get_proven=lambda _:False
+            self.assertFalse(e.previous_n2_terminal(runner))
+            values.update({(service,"ActiveState"):"inactive",
+                           (service,"Result"):"success",(service,"ExecMainStatus"):"0"})
+            self.assertTrue(e.previous_n2_terminal(runner))
+            for key,bad in [((timer,"LastTriggerUSec"),stamp(last-e.HOUR)),
+                            ((timer,"Persistent"),"yes"),
+                            ((service,"ExecCondition"),"other"),
+                            ((service,"ExecMainStartTimestamp"),stamp(last+11000))]:
+                old=values[key]
+                values[key]=bad
+                self.assertFalse(e.previous_n2_terminal(runner))
+                values[key]=old
 
     def test_arm_uses_single_calendar_not_capture(self):
         def prop(unit,key):
