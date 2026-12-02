@@ -251,6 +251,9 @@ def rotate_n50_ws_owner_epoch_once(
             out["rank_network_requests"]=rank.get("requests_attempted",0)
             if rank.get("status")!="sealed_current_auto_rank_research_scope_only":
                 out["status"]="n50_ws_rotation_rank_abstain_no_retry"
+                for key in ("rank_failure_category","rank_diagnostic_category",
+                            "rank_diagnostic_code","rank_attempted_candidate_count"):
+                    out[key]=rank.get(key)
                 return out
             # Count/digest fields only; no public symbol, private path,
             # turnover or provider payload is sent to journald.
@@ -279,6 +282,7 @@ def rotate_n50_ws_owner_epoch_once(
             out["metadata_network_requests"]=catalog.get("catalog_gets",0)
             if catalog.get("status")!="ws_metadata_owner_n50_cached_for_ws_research":
                 out["status"]="n50_ws_rotation_metadata_abstain_no_retry"
+                out["metadata_failure_category"]=catalog.get("failure_category")
                 return out
             done=activate_n50_ws_epoch_once(
                 state_directory=state_directory,
