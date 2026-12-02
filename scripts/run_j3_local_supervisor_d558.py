@@ -7,15 +7,17 @@ a read-only ExecCondition for the existing J1 REST/rotation services.
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sqlite3
+import stat
 import sys
 import time
 
@@ -144,12 +146,104 @@ def _exact_systemd_command(raw, expected):
             and " ; start_time=" in raw and raw.endswith(" }"))
 
 
+# The legacy N2 canary observed on 02/12/2026 refuses catch-up beyond 48h
+# before constructing the client. Verify the actual installed code, not a
+# generic exit status 65. These are compatibility identities, not strategy knobs.
+N2_CODE_PINS={
+    "scripts/run_j1_rest_hourly_once.py":
+        "0a6e70e21c7a962db4ef06fd915428b73da3e1730f170f3bea5190fafe57c5a7",
+    "crypto_intelligence_agent/j1_rest_incremental_owner.py":
+        "057abc90dd41c45a6d5e85211f9189bc834f7607293f3de4ef2775fdfd0f1d7d",
+}
+N2_DB="j1-rest-hourly-research.sqlite"
+N2_LOCK=".j1-rest-hourly-research.lock"
+
+
+def _n2_code_verified(repo):
+    for rel,digest in N2_CODE_PINS.items():
+        path=repo/rel
+        info=path.lstat()
+        if (path.resolve()!=path or not stat.S_ISREG(info.st_mode)
+                or info.st_uid!=os.geteuid() or info.st_mode&0o022
+                or info.st_size>64*1024):
+            return False
+        if hashlib.sha256(path.read_bytes()).hexdigest()!=digest:
+            return False
+    return True
+
+
+def stale_n2_local_no_get_proven(decision):
+    """Reconstruct the pinned canary's pre-I/O refusal from its private journal.
+
+    This does not reset, update or recover N2. Both stale cursors must pass
+    the original row validator, the scope must be intact and unlatched, and
+    the database must have no pending WAL/journal. A provider halt or missing
+    evidence cannot use this branch. The existing N2 lock excludes a writer.
+    """
+    from fcntl import LOCK_EX, LOCK_NB, flock
+    from crypto_intelligence_agent.j1_rest_incremental_owner import (
+        MAX_CATCHUP_HOURS, _validate_cursor,
+    )
+    try:
+        if not _n2_code_verified(BASE/"repo"):
+            return False
+        home=_private_directory(BASE/"j1-rest-m3-20261109/canary")
+        lock_fd=_owner_file(home,N2_LOCK)
+        try:
+            flock(lock_fd,LOCK_EX|LOCK_NB)
+            db_path=home/N2_DB
+            aux=[home/(N2_DB+s) for s in ("-wal","-shm","-journal")]
+            if any(p.exists() or p.is_symlink() for p in aux):
+                return False
+            fd=_owner_file(home,N2_DB)
+            try:
+                before=os.fstat(fd)
+                if not 0<before.st_size<=4*1024*1024:
+                    return False
+                with closing(sqlite3.connect(db_path.as_uri()+"?mode=ro&immutable=1",
+                                             uri=True,timeout=.1)) as db:
+                    db.execute("PRAGMA query_only=ON")
+                    db.execute("PRAGMA trusted_schema=OFF")
+                    if db.execute("PRAGMA integrity_check").fetchall()!=[("ok",)]:
+                        return False
+                    rows=db.execute("SELECT scope_digest,members_json,initial_end_ms,"
+                                    "halted_reason FROM scope").fetchall()
+                    if len(rows)!=1:
+                        return False
+                    digest,members,initial,halted=rows[0]
+                    symbols=json.loads(members)
+                    if (type(digest) is not str or not re.fullmatch(r"[0-9a-f]{64}",digest)
+                            or type(symbols) is not list or len(symbols)!=2
+                            or not all(type(x) is str and re.fullmatch(r"[A-Z0-9]{1,28}USDT",x)
+                                       for x in symbols) or len(set(symbols))!=2
+                            or json.dumps(symbols,ensure_ascii=True,separators=(",",":"))!=members
+                            or halted is not None or type(initial) is not int
+                            or initial%HOUR_MS or not 24*HOUR_MS<initial<=decision):
+                        return False
+                    if {r[0] for r in db.execute("SELECT symbol FROM cursor")}!=set(symbols):
+                        return False
+                    if any(decision-_validate_cursor(db,x,initial,decision)
+                           <=MAX_CATCHUP_HOURS*HOUR_MS for x in symbols):
+                        return False
+                after=os.fstat(fd)
+                named=db_path.lstat()
+                signature=lambda x:(x.st_dev,x.st_ino,x.st_size,x.st_mtime_ns,x.st_ctime_ns)
+                return (signature(before)==signature(after)==signature(named)
+                        and not any(p.exists() or p.is_symlink() for p in aux))
+            finally:
+                os.close(fd)
+        finally:
+            os.close(lock_fd)
+    except (OSError,ValueError,TypeError,OverflowError,sqlite3.Error,MarketDataError):
+        return False
+
+
 def scheduled_rest_fallback_quiescent():
     """Permit historical research in the existing slots, not N50 signals.
 
     Only the explicitly observed N2 fallback schedule is supported. Require
-    both WS timers disabled, the guarded REST timer and a completed successful
-    current-hour REST run. The original shared latch, double competition
+    both WS timers disabled, the guarded REST timer and a completed
+    current-hour REST run (success or independently proven local no-GET refusal). The original shared latch, double competition
     checks, quotas, cooldowns and request deadlines remain unchanged.
     """
     def prop(unit,key):
@@ -182,9 +276,8 @@ def scheduled_rest_fallback_quiescent():
                 or next_at!=hour+HOUR_MS+120_000
                 or next_at-slot[1]<9*60_000):
             return False
-        expected={"ActiveState":"inactive","User":"cia-probe",
-                  "WorkingDirectory":str(BASE/"repo"),"TimeoutStartUSec":"15min",
-                  "Result":"success","ExecMainCode":"1","ExecMainStatus":"0"}
+        expected={"User":"cia-probe","WorkingDirectory":str(BASE/"repo"),
+                  "TimeoutStartUSec":"15min","ExecMainCode":"1"}
         if any(prop(service,k)!=v for k,v in expected.items()):
             return False
         if (not _exact_systemd_command(prop(service,"ExecCondition"),EXPECTED_ROTATION_GUARD)
@@ -193,9 +286,17 @@ def scheduled_rest_fallback_quiescent():
         start=_utc_systemd_ms(prop(service,"ExecMainStartTimestamp"))
         end=_utc_systemd_ms(prop(service,"ExecMainExitTimestamp"))
         # Same hourly run, bounded duration, and at least 10s since its exit.
-        # A skipped, stale or failed provider attempt never authorizes a batch.
-        return (last<=start<=last+10_000 and start<=end<=last+900_000
-                and end+10_000<=now)
+        if not (last<=start<=last+10_000 and start<=end<=last+900_000
+                and end+10_000<=now):
+            return False
+        terminal=(prop(service,"ActiveState"),prop(service,"Result"),
+                  prop(service,"ExecMainStatus"))
+        if terminal==("inactive","success","0"):
+            return True
+        if terminal==("failed","exit-code","65") and stale_n2_local_no_get_proven(hour):
+            emit(status="rest_n2_stale_local_no_get_proven",public_gets=0)
+            return True
+        return False
     except (OSError,ValueError,OverflowError,subprocess.SubprocessError):
         return False
 
