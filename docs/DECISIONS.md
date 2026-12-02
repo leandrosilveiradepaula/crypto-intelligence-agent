@@ -1,5 +1,10 @@
 # Decisões do produto
 
+## REC-01/E02 — recuperação única agendada sob revisão local (02/12/2026)
+
+Usar o pin D591 já publicado, claim anterior preservado e cooldown até03/12 00:01:16.273 UTC. Candidato a operação local administrativa única às00:01:20 UTC: verifica release, relógio, estado/permit histórico, terminal REST N2 da hora anterior e ausência de concorrentes J1/J3; mantém lease histórico, usa rotação reviewed original, restaura N2 em qualquer falha normal, usa D384 somente após novo epoch validado pelo leitor instalado. Sem executor root remoto, alteração do orçamento de rede, retry, mudança PAPER, sinal aprovado ou ordem. Não afirma isolamento global das requisições do PAPER; falha do provedor permanece terminal. CI, revisão e aprovação administrativa local antes de armar. Ver docs/REC01_E02_SINGLE_REVIEWED_N50_RECOVERY.md.
+
+
 ## REC-01/E03 — canário REST obsoleto sem I/O não bloqueia slots históricos (02/12/2026)
 
 Execução real pós-recovery às16:02 UTC: REST N2 admitido, mas exit65 por catchup_exceeds_48h_owner_review, zero GET. Permitir coexistência também nessa recusa local estritamente comprovada: código N2 pinado, agenda/guarda atuais, lease N2, SQLite íntegro owner-only sem latch/auxiliares, dois cursores originais validados e ambos >48h atrasados. Não tratar falhas de provedor como quiescência e não ampliar acesso a journals. Sem reinicializar N2 nem alterar cooldown, rede, sinais ou ordens. Mesmo candidato E03 #820, CI e homologação pendentes. Ver docs/REC01_E03_SCHEDULED_REST_COEXISTENCE.md.
