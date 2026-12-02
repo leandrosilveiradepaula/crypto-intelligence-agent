@@ -18,7 +18,7 @@ import sys
 import time
 
 BASE = Path("/opt/cia-collection-supervisor")
-MANIFEST = "activated/collector-release-v1.json"
+MANIFEST = "collector-release-v1.json"
 ENTRY = "scripts/run_j3_local_supervisor_d558.py"
 CONTRACT = "d558-local-history-supervisor-v1"
 MAX_FILES = 20000
@@ -160,7 +160,6 @@ def verify_checkout(repo, pin, uid):
 
 def select_release(base, uid=0):
     trusted(base, uid, directory=True)
-    trusted(base / "activated", uid, directory=True)
     pin = decode_manifest(read_regular(base / MANIFEST, uid, 4096))
     repo = base / pin["checkout"]
     return pin, verify_checkout(repo, pin, uid)
