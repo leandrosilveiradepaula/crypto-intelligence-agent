@@ -1,5 +1,9 @@
 # Especificação do produto
 
+## D586 — funding observado e reconciliação por fills
+
+Capturar agenda/taxa indicativa e marcas de referência na conexão pública existente, com identidade de sessão, relógio, limite e evidência privada. Reconciliar posições encerradas por quantidade restante e eventos de funding publicados, tratar incerteza temporal e ausência de dados explicitamente, sem inventar settlement ou modificar PnL/risco. Ver docs/J4_PAPER_FUNDING_EVIDENCE_D586.md.
+
 ## D585 — referências financeiras dos futuros lineares USDT
 
 Distinguir resultado das parcelas e acumulado posicional com abertura integral, margem solicitada e custo total de ordem. Comparar taxa taker estimada de abertura e reserva de fechamento não VIP sem tratá-la como custo realizado. Cenários explícitos de liquidação isolada por tier hipotético, nunca sugerir que stop garante proteção ou que MMR é conhecida. Nenhuma mudança de sizing vigente, risco, perfil, posição ou decisão histórica.

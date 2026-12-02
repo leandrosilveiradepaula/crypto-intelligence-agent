@@ -1,5 +1,9 @@
 # Estado operacional — J1 D360 aceita para pesquisa; J2/J3 prospectiva em preparação (15/11/2026 UTC)
 
+## D586 — funding e entrega financeira integrada (02/12/2026 UTC)
+
+D584/D585 #814 merge 9d3092d50d0600699d4a0ea144df365c77f5e260, CI 46770471207/46770471205 SUCCESS, 3934 testes contabilizados Linux/Windows, review 6142134221, 14/14 campos em readback owner anterior. D580 efetiva, último lease returned 1796168489925 50 closes, pesquisa 1, 39 hipóteses técnicas, 9 entradas e 763 retries de mark; 7 ativas/7 fechadas/0 PENDING, net fechadas -1.74668640920 pré-funding. D583 permanece pinado e pronto, gate flat não satisfeito; não reiniciar. Histórico trade 4560840/5245798, mark0/5587323. D586 candidato captura agenda WS existente e reconcilia fechadas por evento público/mark/quantidade ±5s com arquivo D536 (cutoff 25/11); falta histórico de dezembro, tarifa conta, risco tier e calibração slippage. Sem GET novo, ordens ou alteração perfil/serviços. CI/readback D586 pendentes. #796/#809.
+
 ## D585 — ampliação financeira da entrega D584 (01/12/2026 UTC)
 
 D584 CI inicial Linux/Windows/browser SUCCESS (46768770496/46768770747); revisão PO identificou custo total de ordem, acumulado e liquidação isolada. Consolidar no mesmo #814, validar novo head; referências oficiais e exemplos testáveis, sem publicar. STRK encerrou +0.01969996680 pré-funding; 8 ativas/6 fechadas/0 PENDING às 23:28 UTC, D580 efetiva, D583 ainda bloqueada flat/receipt. Trade4513000/5245798, mark0/5587323. Sem GET adicional no cooldown, risco tier STRK consulta web indisponível, tarifa conta/funding settlement/medição slippage ainda não confirmados. #796/#809; docs/J5_PAPER_COST_TRANSPARENCY_D584.md.

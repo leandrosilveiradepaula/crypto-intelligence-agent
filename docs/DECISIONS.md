@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## D586 — separar funding indicativo de funding publicado (02/12/2026)
+
+Reusar D385/D450 com captura auxiliar limitada e privada, sem I/O no callback nem socket/GET novo. Reconciliar fechadas com fills AUTO2/AUTO4 e D536/D537 por janela +/-5s, intervalos de mark e quantidade, sem zerar falta de evidência nem afirmar liquidação/settlement da conta. Preservar D454/D568, D583 pin, D549 e política de aquisição. D586 candidato, docs/J4_PAPER_FUNDING_EVIDENCE_D586.md.
+
 ## D585 — distinguir custo de ordem, acumulado e liquidação isolada (01/12/2026)
 
 Fórmulas oficiais Bybit USDT verificadas. D584/D585 leitura e cenários isolados: acumulado posicional inclui abertura integral; margem inicial não é custo total; reserva de fechamento não é taxa realizada. Tier fixo hipotético, MMR e taxas explicitadas; nenhuma afirmação de liquidação real ou parâmetro específico de ativo. Preservar D537/D538, perfil, diário, D560 e D583. Ver docs/J5_PAPER_COST_TRANSPARENCY_D584.md e #809.

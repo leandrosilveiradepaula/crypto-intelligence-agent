@@ -80,6 +80,12 @@ class BybitTickerQuote:
     volume_24h: Decimal | None
     funding_rate: Decimal | None
     source: str = SOURCE
+    # D586: optional public funding schedule and explicit field clocks.
+    # Never use an indicative funding rate as a settled account fee.
+    next_funding_at_ms: int | None = None
+    funding_rate_observed_at_ms: int | None = None
+    next_funding_observed_at_ms: int | None = None
+    mark_observed_at_ms: int | None = None
 
     @property
     def has_positive_book_depth(self) -> bool:
@@ -268,6 +274,29 @@ class BybitPublicTickerBook:
 
         funding = (_funding(data["fundingRate"]) if "fundingRate" in data else
                    old.funding_rate if kind == "delta" and old is not None else None)
+        # This is auxiliary research metadata. Missing or malformed optional
+        # schedule information must not invalidate otherwise valid exit quotes.
+        # A new snapshot does not inherit a prior session's optional values.
+        previous = old if kind == "delta" else None
+        if "nextFundingTime" in data:
+            raw_next = data["nextFundingTime"]
+            next_funding = (
+                int(raw_next) if type(raw_next) is str and 1 <= len(raw_next) <= 13
+                and raw_next.isascii() and raw_next.isdecimal()
+                and 0 < int(raw_next) < MAX_UTC_MS else None
+            )
+            next_clock = exchange_at if next_funding is not None else None
+        else:
+            next_funding = previous.next_funding_at_ms if previous is not None else None
+            next_clock = previous.next_funding_observed_at_ms if previous is not None else None
+        rate_clock = (
+            exchange_at if "fundingRate" in data else
+            previous.funding_rate_observed_at_ms if previous is not None else None
+        )
+        mark_clock = (
+            exchange_at if "markPrice" in data else
+            previous.mark_observed_at_ms if previous is not None else None
+        )
         quote = BybitTickerQuote(
             symbol=symbol, exchange_at_ms=exchange_at, received_at_ms=at,
             cross_sequence=seq,
@@ -277,7 +306,9 @@ class BybitPublicTickerBook:
             ask_size=fields["ask1Size"],
             turnover_24h=opt_amount("turnover24h", old.turnover_24h if old else None),
             volume_24h=opt_amount("volume24h", old.volume_24h if old else None),
-            funding_rate=funding,
+            funding_rate=funding, next_funding_at_ms=next_funding,
+            next_funding_observed_at_ms=next_clock,
+            funding_rate_observed_at_ms=rate_clock, mark_observed_at_ms=mark_clock,
         )
         self._quotes[symbol] = quote
         self._last_data[symbol] = fingerprint

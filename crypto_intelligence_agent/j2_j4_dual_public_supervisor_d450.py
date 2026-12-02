@@ -23,6 +23,7 @@ from .bybit_closed_stream_cache import (
     OfflineReviewedStreamScope, SQLiteOfflineClosedStreamJournal,
 )
 from .bybit_public_ticker_state_d385 import BybitPublicTickerBook
+from .j4_public_funding_capture_d586 import FundingObservationCapture
 from .bybit_public_ticker_supervisor_d386 import (
     TickerLeaseBudget, supervise_public_tickers,
 )
@@ -165,6 +166,11 @@ def run_finite_n50_paper_streams(
         ranked_symbols=tuple(sorted(expected)), position_symbols=held_extra,
         universe_at_ms=scope.observed_at_ms,
     )
+    funding_capture = FundingObservationCapture(
+        symbols=expected | frozenset(held_extra), scope_sha256=scope.registry_sha256,
+        data_mode=("injected_offline_protocol_replay" if injections
+                   else "public_ws_observed_unverified"),
+    )
     accepted = [0]
     paper_clock_abstentions = [0]
     stop_refresh = Event()
@@ -202,6 +208,7 @@ def run_finite_n50_paper_streams(
                 ) from exc
         if operator_stopping():
             return
+        funding_capture.observe(quote)
         try:
             cycle.on_public_quote(quote)
         except Exception as exc:
@@ -212,6 +219,7 @@ def run_finite_n50_paper_streams(
             ) from exc
 
     def reset_session() -> None:
+        funding_capture.reset_session()
         if risk_source is not None:
             risk_source.reset_market_session()
         cycle.on_ticker_session_reset()
@@ -318,6 +326,7 @@ def run_finite_n50_paper_streams(
         ticker_result.status == "lease_completed"
         or ticker_result.failure_category == "paired_public_stream_stopped"
     )
+    funding_summary = funding_capture.archive(cycle._home, lease_status=ticker_result.status)
     return {
         "schema_version": "j2-j4-two-public-streams-paper-d450-v1",
         "status": (
@@ -339,6 +348,7 @@ def run_finite_n50_paper_streams(
         "ticker_lease_status": ticker_result.status,
         "kline_failure_category": kline_result.failure_category,
         "kline_receive_buffer": [session.sanitized_report() for session in receive_buffers],
+        "funding_observation_summary": funding_summary,
         "ticker_failure_category": ticker_result.failure_category,
         # D469: expose count-only transport context to the owner diagnostic.
         # A failed ticker after 50 confirmed kline closes must never be
