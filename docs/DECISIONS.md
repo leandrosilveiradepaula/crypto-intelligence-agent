@@ -2451,3 +2451,7 @@ D474 confirmou captura real 50/50 e 338.140 cotações, pesquisa de coorte execu
 ## D477 — definir "saída parcial" por FILL PAPER, não apenas reserva (22/11/2026)
 
 Critério de produto: não declarar que saídas parciais foram executadas quando só há intenção REDUCE_ONLY. Exigir nova cotação válida após latência e usar D394 para escrever exclusivamente FILL **hipotético** com idempotência no AUTO4; calcular resultado D454 antes de funding como condicional, jamais PnL líquido realizável, e confirmar leitura J5. Os testes/demo LONG e SHORT devem verificar separadamente reserva, fill e replay sem duplicação. Custo R$0; negociação real continua proibida.
+
+## REC-01/E04 — publicação cumulativa sem release intermediária (02/12/2026)
+
+Reusar D583 com opção exata D591 (1b2fce0cbd5c564081fa38a9f8349f2cd4603bb5/tree e39f4688730f945f74cc86c469158bdf946d94d8), inclui D582/D584/D585/D586. Preservar flat, J1 corrente50/50, receipt, aquisição ociosa, lock perfil, rollback, motor somente rollover natural. Corrigir gate de paginação: provar todas intenções OPEN por replay/digest owner-only, até 4096 registros para esta operação, casar contagem/digest dos últimos50 e recusar qualquer não terminal. Exigir demonstrativo de custos coerente no painel novo, sem afirmar settlement de funding. Publicação somente revisão/CI e aprovação local, sem novo executor remoto. Ver docs/REC01_E04_CONSOLIDATED_PAPER_RELEASE.md.
