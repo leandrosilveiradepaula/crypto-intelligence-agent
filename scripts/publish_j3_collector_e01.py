@@ -194,19 +194,43 @@ def verify_unit(stable):
     require(prop(SERVICE, "User") == OWNER and prop(SERVICE, "Group") == OWNER
             and prop(SERVICE, "NoNewPrivileges") == "yes"
             and prop(SERVICE, "ProtectSystem") == "strict"
-            and prop(SERVICE, "ProtectHome") == "read-only", "service_sandbox_changed")
+            and prop(SERVICE, "ProtectHome") == "read-only"
+            and prop(SERVICE, "StateDirectory") == "cia-collection-supervisor"
+            and prop(SERVICE, "ReadWritePaths") ==
+            "/home/cia-probe/agent/d528-history-20261124 /home/cia-probe/agent/d539-history.lock",
+            "service_sandbox_changed")
     paths = str(PRIOR) + (" " + str(DROP) if stable else "")
     work = BASE if stable else LEGACY
     entry = LAUNCHER if stable else LEGACY / ENTRY
+    raw = prop(SERVICE, "ExecStart")
     require(prop(SERVICE, "DropInPaths") == paths
             and prop(SERVICE, "WorkingDirectory") == str(work)
-            and "argv[]=" + PY + " -I -B " + str(entry) + " tick ; ignore_errors=no ;"
-            in prop(SERVICE, "ExecStart"), "service_command_changed")
+            and " } {" not in raw and "\n" not in raw
+            and raw.startswith("{ path=" + PY + " ; argv[]=" + PY + " -I -B " +
+                               str(entry) + " tick ; ignore_errors=no ;"),
+            "service_command_changed")
 
 
 def make_pin(checkout, commit, tree):
     return verify_pin({"schema": "cia-collector-release-v1", "contract": CONTRACT,
                        "checkout": checkout, "commit": commit, "tree": tree})
+
+
+def protected_checkout(repo, normalize=False):
+    trusted(repo, directory=True)
+    trusted(repo / ".git", directory=True)
+    for parent, dirs, files in os.walk(repo, followlinks=False,
+                                       onerror=lambda exc: (_ for _ in ()).throw(exc)):
+        for d in dirs:
+            p = Path(parent) / d
+            trusted(p, directory=True)
+            if normalize:
+                p.chmod(0o755)
+        for f in files:
+            p = Path(parent) / f
+            st = trusted(p)
+            if normalize:
+                p.chmod(0o755 if st.st_mode & 0o111 else 0o644)
 
 
 def stage(checkout, approved):
@@ -215,8 +239,7 @@ def stage(checkout, approved):
     if target.exists() or target.is_symlink():
         # A failed code-only switch may leave an immutable staged checkout.
         # Reuse it only for the same reviewed main pin; inspect() still verifies all bytes.
-        trusted(target, directory=True)
-        trusted(target / ".git", directory=True)
+        protected_checkout(target)
         require(read(target / ".git" / "HEAD", cap=128) == (approved + "\n").encode("ascii"),
                 "existing_checkout_pin_mismatch")
         remote = git(target, "ls-remote", "--exit-code", ORIGIN, "refs/heads/main", timeout=30)
@@ -244,15 +267,7 @@ def stage(checkout, approved):
         require(blob(launcher) == LAUNCHER_BLOB, "launcher_contract_changed")
         # D588 verifies every tracked blob and rejects extra paths as cia-probe
         # before a unit can be switched. Root never imports candidate Python.
-        for parent, dirs, files in os.walk(repo, followlinks=False):
-            for d in dirs:
-                p = Path(parent) / d
-                trusted(p, directory=True)
-                p.chmod(0o755)
-            for f in files:
-                p = Path(parent) / f
-                s = trusted(p)
-                p.chmod(0o755 if s.st_mode & 0o111 else 0o644)
+        protected_checkout(repo, normalize=True)
         os.rename(repo, target)
         fsync_dir(BASE)
     return make_pin(checkout, approved, tree), launcher
