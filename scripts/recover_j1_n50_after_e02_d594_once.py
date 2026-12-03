@@ -177,9 +177,23 @@ def verify_installed(a,p):
 
 
 def owner(a,mode,pin,target,timeout=45):
-    return json.loads(a.command("/usr/sbin/runuser","-u",OWNER,"--",PY,"-I","-B",str(SELF),
+    result=subprocess.run(("/usr/sbin/runuser","-u",OWNER,"--",PY,"-I","-B",str(SELF),
                     mode,"--approved-main-sha",pin["commit"],"--expected-tree",pin["tree"],
-                    "--target-ms",str(target),timeout=timeout))
+                    "--target-ms",str(target)),timeout=timeout,text=True,capture_output=True)
+    require(len(result.stdout)<=65_536,"owner_result_bound")
+    try:
+        report=json.loads(result.stdout)
+    except (ValueError,TypeError) as exc:
+        raise Denied("owner_result_invalid") from exc
+    require(type(report) is dict,"owner_result_invalid")
+    if result.returncode!=0:
+        reason=report.get("reason")
+        if (report.get("schema")=="cia-d594-reviewed-successor-v1"
+                and report.get("status")=="not_confirmed"
+                and type(reason) is str and re.fullmatch(r"[A-Za-z0-9_]{1,100}",reason)):
+            raise Denied("owner_"+reason)
+        raise Denied("owner_command_failed")
+    return report
 
 
 def owner_mode(mode,pin,target):
@@ -198,7 +212,13 @@ def owner_mode(mode,pin,target):
     if mode in ("_owner_preflight","_owner_ready"):
         checker["verify_checkout"](CANDIDATE,pin,0)
     if mode=="_owner_verify_legacy":
-        sys.path.insert(0,"/home/cia-probe/agent/j1-n50-ws-70dec97d0a39-code-20261113T014549Z")
+        legacy="/home/cia-probe/agent/j1-n50-ws-70dec97d0a39-code-20261113T014549Z"
+        def legacy_git(*args):
+            return subprocess.check_output(("/usr/bin/git","-C",legacy,*args),
+                                           text=True,timeout=10).strip()
+        require(legacy_git("rev-parse","HEAD")=="507e698bcf7ffbf55afd5b30bfa5a9f1e6ee900f"
+                and not legacy_git("status","--porcelain"),"legacy_code_changed")
+        sys.path.insert(0,legacy)
         from crypto_intelligence_agent.j1_n50_ws_epoch_rotation import (
             _OWNER_ROOT,_read_bytes,load_active_n50_ws_epoch)
         active=_OWNER_ROOT/"active"
@@ -335,8 +355,12 @@ def arm(a,p,pin):
     # Stage only, NOT a collector publication. Existing approved E01 code
     # fetches exact main, protects every path, and never imports product as root.
     with p.publication_lock():
-        staged,_=p.stage("d594-repo",pin["commit"])
-        require(staged==pin,"staged_tree_mismatch")
+        old_umask=os.umask(0o022)
+        try:
+            staged,_=p.stage("d594-repo",pin["commit"])
+            require(staged==pin,"staged_tree_mismatch")
+        finally:
+            os.umask(old_umask)
     target=next_target(now_ms())
     require(owner(a,"_owner_preflight",pin,target)["status"]=="owner_preflight_no_get",
             "owner_preflight_failed")
