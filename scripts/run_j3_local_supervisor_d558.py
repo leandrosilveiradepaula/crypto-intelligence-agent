@@ -31,6 +31,9 @@ from crypto_intelligence_agent.j3_acquisition_permit_d551 import permit_for_camp
 from crypto_intelligence_agent.j3_derivatives_history_d536 import collect_derivatives, trade_coverage
 from crypto_intelligence_agent.j3_exact_history_d543 import collect_exact_batch
 from crypto_intelligence_agent.j3_gap_quarantine_d587 import TradeGapLedger
+from crypto_intelligence_agent.j3_independent_mark_d592 import (
+    read_review, effective_state, prove_trade_gaps,
+)
 from crypto_intelligence_agent.j3_long_history_d528 import load_plan
 from crypto_intelligence_agent.j3_mark_campaign_d547 import replay_readiness
 from crypto_intelligence_agent.j3_local_supervisor_d558 import (
@@ -379,8 +382,10 @@ def update_dataset(home,plan,before,dataset):
                    mark_gaps=m["mark_gap_windows"])
 
 
-def collect_one(home,plan,permit,state,deadline):
-    dataset=state.dataset
+def collect_one(home,plan,permit,state,deadline, *, dataset=None):
+    dataset=state.dataset if dataset is None else dataset
+    if dataset not in ("trade-5m", "mark-5m"):
+        raise DataValidationError("D558 invalid acquisition dataset")
     client=BoundedBybitPublicClient(
         allow_long_history_research=dataset=="trade-5m",
         allow_derivatives_history_research=dataset=="mark-5m",
@@ -462,7 +467,11 @@ def tick():
     try:
         with history_lease():
             state=read_state()
-            action=next_action(state,now_ms())
+            review=read_review(STATE,state)
+            independent_mark=review is not None
+            if independent_mark:
+                state=effective_state(review,state)
+            action=next_action(state,now_ms(),mark_after_trade_gaps=independent_mark)
             if action in ("interrupted","clock_regressed"):
                 state=halt(state,now_ms(),"ambiguous_interrupted_batch")
                 save_state(state)
@@ -489,13 +498,23 @@ def tick():
                     save_state(state)
                     emit(status="halted",reason=state.reason,public_gets=0)
                     return 0
+                if independent_mark:
+                    try:
+                        proof=prove_trade_gaps(home,plan,actual,review)
+                    except (MarketDataError,OSError,ValueError,TypeError,sqlite3.Error) as exc:
+                        state=halt(state,now_ms(),"coverage_changed",block_rest=False)
+                        save_state(state)
+                        emit(status="halted",reason=state.reason,error_type=type(exc).__name__,public_gets=0)
+                        return 1
+                    emit(status="independent_mark_review_verified",public_gets=0,
+                         replay_authorized=False,**proof)
                 if action=="preflight":
                     ready=replay_readiness(digest=plan.digest,
                         trade=trade_coverage(home,plan,365,"5m"),
                         mark=mark_offline(home,plan),funding=mark_offline(home,plan,"funding"))
                     state=(replace(state,mode="complete",reason="annual_acquisition_complete",
                                    updated_ms=now_ms(),block_rest=False).validate()
-                           if ready["status"]=="ready" else
+                           if state.dataset is None and ready["status"]=="ready" else
                            halt(state,now_ms(),"preflight_incomplete",block_rest=False))
                     save_state(state)
                     emit(status=state.mode,reason=state.reason,coverage=asdict(actual),
@@ -503,25 +522,29 @@ def tick():
                     return 0
                 start=now_ms()
                 slot=window(start)
-                if slot is None or next_action(state,start)!=action:
+                if slot is None or next_action(state,start,mark_after_trade_gaps=independent_mark)!=action:
                     emit(status="deferred_window_elapsed",public_gets=0)
                     return 0
                 # Durable claim BEFORE any GET. J1 REST ExecCondition now defers.
-                pending=claim(state,start)
+                pending=claim(state,start,mark_after_trade_gaps=independent_mark)
                 save_state(pending)
                 quota=None
                 try:
                     if not j1_quiescent_and_healthy():
-                        result=settle(pending,actual,now_ms(),outcome="competing_service",gets=0)
+                        result=settle(pending,actual,now_ms(),outcome="competing_service",gets=0,
+                                      mark_after_trade_gaps=independent_mark)
                         gets=0
                     elif now_ms()>=slot[1]-30_000:
-                        result=settle(pending,actual,now_ms(),outcome="window_elapsed_no_get",gets=0)
+                        result=settle(pending,actual,now_ms(),outcome="window_elapsed_no_get",gets=0,
+                                      mark_after_trade_gaps=independent_mark)
                         gets=0
                     else:
-                        after,outcome,gets,quota=collect_one(home,plan,permit,pending,slot[1])
+                        after,outcome,gets,quota=(collect_one(home,plan,permit,pending,slot[1],dataset=action)
+                                                  if independent_mark else collect_one(home,plan,permit,pending,slot[1]))
                         pause=reviewed_progress_pause(quota) if outcome=="rate_limit" else PAUSE_MS
                         result=settle(pending,after,now_ms(),outcome=outcome,gets=gets,
-                                      rate_limit_pause_ms=PAUSE_MS if pause is None else pause)
+                                      rate_limit_pause_ms=PAUSE_MS if pause is None else pause,
+                                      mark_after_trade_gaps=independent_mark)
                         if outcome=="rate_limit" and pause is None:
                             # Preserve reconciled progress but latch uncertain provider metadata.
                             result=halt(result,now_ms(),"unclassified_failure")

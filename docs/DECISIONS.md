@@ -1,5 +1,10 @@
 # Decisões do produto
 
+## D592 — aquisição independente de mark após lacunas de trade revisadas (03/12/2026 UTC)
+
+Separar aquisição de mark-5m da conclusão integral das velas de negociação, sem reduzir denominadores ou aprovar replay incompleto. D591 ficou halted/no_progress depois de zero GET e 5.245.706/5.245.798 trade, duas lacunas (92 velas), mark 0/5.587.323. Recibo owner-only vinculado ao SHA do estado e ledger, prova offline de cada intervalo faltante e total, apenas uma transição do terminal exato, mesmas guardas/slots/permit/locks. D560 permanece bloqueado até completude real. Sem retry de trade, ordens, perfil, custo ou mudança de contrato D558. Ver docs/J3_INDEPENDENT_MARK_D592.md. Código candidato; CI/revisão/publicação e progressão real ainda não comprovadas.
+
+
 ## REC-01/E02 — recuperação única agendada sob revisão local (02/12/2026)
 
 Usar o pin D591 já publicado, claim anterior preservado e cooldown até03/12 00:01:16.273 UTC. Candidato a operação local administrativa única às00:01:20 UTC: verifica release, relógio, estado/permit histórico, terminal REST N2 da hora anterior e ausência de concorrentes J1/J3; mantém lease histórico, usa rotação reviewed original, restaura N2 em qualquer falha normal, usa D384 somente após novo epoch validado pelo leitor instalado. Sem executor root remoto, alteração do orçamento de rede, retry, mudança PAPER, sinal aprovado ou ordem. Não afirma isolamento global das requisições do PAPER; falha do provedor permanece terminal. CI, revisão e aprovação administrativa local antes de armar. Ver docs/REC01_E02_SINGLE_REVIEWED_N50_RECOVERY.md.

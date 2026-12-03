@@ -126,7 +126,16 @@ def rest_allowed(state, now_ms):
             and not state.block_rest and state.mode != "inflight")
 
 
-def next_action(state, now_ms):
+def acquisition_dataset(state, *, mark_after_trade_gaps=False):
+    """An independently reviewed mark phase never changes trade coverage."""
+    _require(type(mark_after_trade_gaps) is bool)
+    if mark_after_trade_gaps:
+        _require(state.coverage.trade_saved < state.coverage.trade_expected)
+        return "mark-5m" if state.coverage.mark_saved < state.coverage.mark_expected else None
+    return state.dataset
+
+
+def next_action(state, now_ms, *, mark_after_trade_gaps=False):
     state.validate()
     if now_ms < state.updated_ms:
         return "clock_regressed"
@@ -136,16 +145,18 @@ def next_action(state, now_ms):
         return state.mode
     if now_ms < state.not_before_ms:
         return "cooldown"
-    if state.dataset is None:
+    dataset = acquisition_dataset(state, mark_after_trade_gaps=mark_after_trade_gaps)
+    if dataset is None:
         return "preflight"
     slot = window(now_ms)
     if slot is None or slot[0] <= state.last_slot_ms:
         return "outside_slot"
-    return state.dataset
+    return dataset
 
 
-def claim(state, now_ms):
-    _require(next_action(state, now_ms) in ("trade-5m", "mark-5m"))
+def claim(state, now_ms, *, mark_after_trade_gaps=False):
+    _require(next_action(state, now_ms, mark_after_trade_gaps=mark_after_trade_gaps)
+             in ("trade-5m", "mark-5m"))
     return replace(state, mode="inflight", reason="batch_claimed", block_rest=True,
                    updated_ms=now_ms, last_slot_ms=window(now_ms)[0]).validate()
 
@@ -172,7 +183,8 @@ def reviewed_progress_pause(quota):
     return None
 
 
-def settle(state, after, now_ms, *, outcome, gets, rate_limit_pause_ms=PAUSE_MS):
+def settle(state, after, now_ms, *, outcome, gets, rate_limit_pause_ms=PAUSE_MS,
+           mark_after_trade_gaps=False):
     """Only a complete, validated observation can consume an in-flight claim."""
     state.validate()
     after.validate()
@@ -186,10 +198,11 @@ def settle(state, after, now_ms, *, outcome, gets, rate_limit_pause_ms=PAUSE_MS)
              and (before.trade_expected, before.mark_expected)==(after.trade_expected, after.mark_expected)
              and before.trade_saved<=after.trade_saved and before.mark_saved<=after.mark_saved
              and after.mark_gaps==0)
-    if state.dataset=="trade-5m":
+    dataset = acquisition_dataset(state, mark_after_trade_gaps=mark_after_trade_gaps)
+    if dataset=="trade-5m":
         _require(after.mark_saved==before.mark_saved)
         gain=after.trade_saved-before.trade_saved
-    elif state.dataset=="mark-5m":
+    elif dataset=="mark-5m":
         _require(after.trade_saved==before.trade_saved)
         gain=after.mark_saved-before.mark_saved
     else:
@@ -207,7 +220,8 @@ def settle(state, after, now_ms, *, outcome, gets, rate_limit_pause_ms=PAUSE_MS)
         return replace(common, mode="ready", reason=outcome).validate()
     if not gain or not gets:
         return replace(common, mode="halted", reason="no_progress").validate()
-    reason="phase_complete" if common.dataset!=state.dataset else "batch_progress"
+    reason=("phase_complete" if acquisition_dataset(common, mark_after_trade_gaps=mark_after_trade_gaps)!=dataset
+            else "batch_progress")
     return replace(common, mode="ready", reason=reason,
                    # Preserve at least the established five-minute inter-batch pause.
                    not_before_ms=max(state.not_before_ms, now_ms+300_000)).validate()
