@@ -329,13 +329,86 @@ def collect_derivatives(*,home,plan,days,kind,client=None,wall_ms,budget=MAX_GET
             **permit_evidence(acquisition_permit)}
 
 
-def read_derivatives_window(home,plan,kind,symbol,start,end):
+def _reviewed_preperiod_mark_page(home,plan,symbol,start,end):
+    """Return validated D589 rows only if EVERY missing bar precedes the year.
+
+    Keep the original quarantine file and canonical coverage unchanged. A
+    page may overlap the requested year, but none of its omissions may do so.
+    """
+    annual_start=plan.cutoff_ms-365*DAY
+    if start>=annual_start:
+        return None
+    name=_page_name(plan,"mark-5m",symbol,start,end)
+    gap_name="d589-gap-"+name
+    gap=home/gap_name
+    if not (gap.exists() or gap.is_symlink()):
+        return None
+    target=home/name
+    if target.exists() or target.is_symlink():
+        raise DataValidationError("D597 canonical/deferred conflict")
+    raw=_read_owner_bytes(home,gap_name,MAX_PAGE_BYTES)
+    rows=_read_saved_page(home,plan,"mark-5m",symbol,start,end,gap_name)
+    if raw!=_read_owner_bytes(home,gap_name,MAX_PAGE_BYTES):
+        raise DataValidationError("D597 deferred page changed")
+    dt=interval_duration_ms("5m")
+    missing=sorted(set(range(start,end,dt))-{row[0] for row in rows})
+    if not missing or missing[-1]>=annual_start:
+        return None
+    ranges=[]
+    for t in missing:
+        if ranges and ranges[-1][1]==t:
+            ranges[-1][1]+=dt
+        else:
+            ranges.append([t,t+dt])
+    return rows, {"symbol":symbol,"page_start_ms":start,"page_end_ms":end,
+                  "quarantine_sha256":sha256(raw).hexdigest(),
+                  "observed_rows":len(rows),"missing_rows":len(missing),
+                  "missing_ranges_ms":ranges}
+
+
+def verified_preperiod_mark_gaps(home,plan):
+    """Evidence for all deferred annual mark pages; no reserved price analysis.
+
+    An unexpected page or any absence in the annual interval remains a hard
+    blocker. Only pages starting before the year are read on this path.
+    """
+    plan=decode_plan(plan.encode())
+    pending=set(home.glob("d589-gap-d536-*.json"))
+    if not pending:
+        return None
+    pages=[]
+    for symbol,start,end in jobs(plan,365,"mark-5m"):
+        path=home/("d589-gap-"+_page_name(plan,"mark-5m",symbol,start,end))
+        if path not in pending:
+            continue
+        pending.remove(path)
+        result=_reviewed_preperiod_mark_page(home,plan,symbol,start,end)
+        if result is None:
+            return None
+        pages.append(result[1])
+    if pending or not pages:
+        raise DataValidationError("D597 unexpected deferred mark page")
+    return {"schema":"d597-preperiod-mark-evidence-v1","plan_sha256":plan.digest,
+            "annual_start_ms":plan.cutoff_ms-365*DAY,"annual_end_ms":plan.cutoff_ms,
+            "deferred_pages":len(pages),
+            "observed_rows":sum(p["observed_rows"] for p in pages),
+            "missing_rows":sum(p["missing_rows"] for p in pages),
+            "pages":pages,"all_missing_outside_annual":True,
+            "canonical_mark_coverage_complete":False,"synthetic_candles":False,
+            "public_gets":0,"orders_sent":False}
+
+
+def read_derivatives_window(home,plan,kind,symbol,start,end,*,review_preperiod_mark=False):
     """Read only observed records; separately flag query completeness.
 
     A complete funding query window is not an independently verified calendar.
     Never turn missing mark bars or uncovered funding queries into zero rates.
     """
     plan=decode_plan(plan.encode())
+    if (type(review_preperiod_mark) is not bool or
+            (review_preperiod_mark and (kind!="mark-5m" or
+                                         start<plan.cutoff_ms-365*DAY))):
+        raise DataValidationError("D597 explicit annual mark read scope")
     if (kind not in KINDS or symbol not in dict(plan.members)
             or type(start) is not int or type(end) is not int
             or not plan.cutoff_ms-MAX_DAYS*DAY<=start<end<=plan.cutoff_ms
@@ -353,6 +426,10 @@ def read_derivatives_window(home,plan,kind,symbol,start,end):
         nonlocal complete
         rows=_page(home,plan,kind,symbol,a,b,client=None,wall_ms=lambda:0,
                    budget=0,started=0)
+        if rows is None and review_preperiod_mark:
+            reviewed=_reviewed_preperiod_mark_page(home,plan,symbol,a,b)
+            if reviewed is not None:
+                rows=reviewed[0]
         if rows is None:
             complete=False
             return

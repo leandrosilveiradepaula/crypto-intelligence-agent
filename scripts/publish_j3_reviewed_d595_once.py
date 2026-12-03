@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import re
 import shutil
 import signal
 import stat
@@ -57,9 +58,21 @@ COMPETITORS = ("cia-collection-supervisor.service", SERVICE, "cia-j3-research@*.
 ENV = {"PATH":"/usr/bin:/bin", "LC_ALL":"C", "HOME":"/root",
        "GIT_CONFIG_NOSYSTEM":"1", "GIT_CONFIG_GLOBAL":"/dev/null",
        "GIT_OPTIONAL_LOCKS":"0", "GIT_TERMINAL_PROMPT":"0"}
-OVERRIDE = ("[Service]\nExecStart=\nExecStart=" + str(PY)
+def override_for(sha):
+    return ("[Service]\nExecStart=\nExecStart=" + str(PY)
             + " -I -B " + str(POST / "repo/scripts/run_j3_post_collection_d560.py")
-            + " --approved-executor-sha " + SHA + "\n").encode("ascii")
+            + " --approved-executor-sha " + sha + "\n").encode("ascii")
+
+
+OVERRIDE = override_for(SHA)
+
+
+def select_reviewed_pin(sha,tree):
+    """Explicit local exact-release approval; staging checks the entire tree."""
+    if not all(type(x) is str and re.fullmatch(r"[0-9a-f]{40}",x) for x in (sha,tree)):
+        raise Denied("invalid_reviewed_pin")
+    global SHA,TREE,OVERRIDE
+    SHA,TREE,OVERRIDE=sha,tree,override_for(sha)
 
 
 class Denied(RuntimeError):
@@ -355,6 +368,7 @@ def main(argv=None):
     a = p.parse_args(argv)
     try:
         require(a.confirm_offline_research_only, "explicit_scope_required")
+        select_reviewed_pin(a.approved_main_sha,a.expected_tree)
         def interrupted(_signum, _frame):
             raise Denied("interrupted")
         signal.signal(signal.SIGTERM, interrupted)

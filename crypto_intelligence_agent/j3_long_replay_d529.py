@@ -126,7 +126,7 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
                     target_diagnostics=False,separate_open_mark=False,
                     preserve_recent_90d=False,observed_funding=False,maintenance_stress_bps=(),
                     exposure_diagnostics=False,frozen_financial_validation=None,
-                    expected_frozen_sha256=None):
+                    expected_frozen_sha256=None,review_preperiod_mark=False):
     maintenance_grid=parse_maintenance_grid(maintenance_stress_bps)
     if maintenance_grid and not observed_funding:
         raise DataValidationError("D538 maintenance stress requires observed funding")
@@ -141,6 +141,9 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
             or type(separate_open_mark) is not bool
             or type(preserve_recent_90d) is not bool
             or type(observed_funding) is not bool
+            or type(review_preperiod_mark) is not bool
+            or (review_preperiod_mark and (not observed_funding or days!=365
+                or resolution!="5m" or not preserve_recent_90d))
             or type(exposure_diagnostics) is not bool
             or (exposure_diagnostics and partition!="development")
             or (observed_funding and partition!="development"
@@ -231,7 +234,8 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
             raise DataValidationError("D529 prelaunch candle")
         funding_history=None
         if observed_funding and max(start,launch_open)<end:
-            funding_history=ObservedFundingHistory.load(home,plan,symbol,max(start,launch_open),end,resolution)
+            funding_history=ObservedFundingHistory.load(home,plan,symbol,max(start,launch_open),end,resolution,
+                **({"review_preperiod_mark":True} if review_preperiod_mark else {}))
             manifest[symbol]["observed_funding"]=funding_history.manifest
         fine_index={}
         good_hours=set()

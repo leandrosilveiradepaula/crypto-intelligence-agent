@@ -30,7 +30,7 @@ from scripts.run_j3_local_supervisor_d558 import read_state, history_lease, BASE
 from scripts.run_j3_long_history_d528 import owner_lock
 from crypto_intelligence_agent.j3_independent_mark_d592 import read_review
 from crypto_intelligence_agent.j3_reviewed_development_gaps_d595 import (
-    evidence_applies, verified_development_gaps,
+    evidence_applies, verified_development_gaps, reviewed_preflight_from_disk, READY,
 )
 
 EXECUTOR = Path("/opt/cia-j3-research")
@@ -68,6 +68,15 @@ def acquisition_eligible(io, state):
             and state.coverage.mark_gaps == 0
             and state.coverage.mark_saved == state.coverage.mark_expected):
         return io.reviewed_history_ready(state)
+    # D589 leaves entire partial pages out of canonical counts. At the
+    # exact no-progress terminal, an offline proof may establish that the
+    # annual mark interval is complete even though 390d archival coverage
+    # is not. Rate-limit/error halts and actual annual gaps are never waived.
+    if (state.mode=="halted" and state.reason=="no_progress"
+            and state.dataset=="trade-5m" and not state.block_rest
+            and state.coverage.mark_gaps==0
+            and state.coverage.mark_saved<state.coverage.mark_expected):
+        return io.reviewed_history_ready(state,allow_preperiod=True)
     return False
 
 
@@ -201,8 +210,9 @@ class Local:
         self.pin = PIN if approved_executor_sha is None else approved_executor_sha
         require(type(self.pin) is str and re.fullmatch(r"[0-9a-f]{40}", self.pin))
         self.reviewed_proof = None
+        self.reviewed_mark = None
 
-    def reviewed_history_ready(self, state):
+    def reviewed_history_ready(self, state, *, allow_preperiod=False):
         if self.pin == PIN:
             return False
         self.verify_pin()
@@ -219,12 +229,22 @@ class Local:
                          proof["reviewed_development_missing_rows"]) ==
                         (state.coverage.trade_saved, state.coverage.trade_expected,
                          review.ledger_sha256, review.missing))
+                if allow_preperiod:
+                    readiness=reviewed_preflight_from_disk(home,plan,lambda:0)
+                    if (readiness["status"]!=READY or
+                            readiness.get("reviewed_preperiod_mark_evidence") is None):
+                        return False
+                    require(readiness["reviewed_trade_gap_evidence"]==proof
+                            and readiness["mark_saved"]==state.coverage.mark_saved
+                            and readiness["mark_expected_390d"]==state.coverage.mark_expected)
+                    self.reviewed_mark=readiness["reviewed_preperiod_mark_evidence"]
                 self.reviewed_proof = proof
         return True
 
     def verify_development_review(self, report):
         if self.reviewed_proof is not None:
-            require(report.get("reviewed_trade_gap_evidence") == self.reviewed_proof)
+            require(report.get("reviewed_trade_gap_evidence") == self.reviewed_proof
+                    and report.get("reviewed_preperiod_mark_evidence")==self.reviewed_mark)
 
     def state(self):
         return read_state()

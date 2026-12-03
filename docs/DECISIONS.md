@@ -1,5 +1,10 @@
 # Decisões do produto
 
+## D597 — separar cobertura arquivística de cobertura anual necessária
+
+As ausências mark observadas (14 velas) precedem integralmente o intervalo anual. Não reduzir denominador, fabricar preços nem repetir GET. Reaproveitar rows D589 somente na leitura anual explicitamente opt-in e somente se todas as ausências da página precedem o ano. Prova offline de todas as páginas, nenhuma outra ausência, funding query completo, relatório/contrato vinculados e terminal D560 revisado. Parametrizar o publisher D596 com SHA/tree exatos para evitar instalação intermediária. Ver docs/J3_PREPERIOD_MARK_D597.md. Código candidato; CI/publicação/replay pendentes.
+
+
 ## D596 — uma publicação local conjunta de D595 (03/12/2026)
 
 Executor D555 e orquestrador D560 exigem o mesmo SHA D595 integrado. Publicar em uma transação sob lease histórico, preservando runner, sandbox, timers, bases e backups, acrescentando somente pin explícito ao ExecStart D560. Reutilizar evidência real D595 verificada, validar owner antes de confirmar, rollback conjunto em falha, não executar replay ou mudar coleta. Gate CI/revisão e admin local. Ver docs/J3_REVIEWED_PUBLICATION_D596.md. Código candidato, não release.

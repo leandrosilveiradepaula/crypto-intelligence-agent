@@ -23,6 +23,7 @@ from crypto_intelligence_agent.j3_frozen_validation_d549 import (
 )
 from crypto_intelligence_agent.j3_long_history_d528 import load_plan, canonical
 from crypto_intelligence_agent.j3_long_replay_d529 import run_long_replay
+from crypto_intelligence_agent.j3_derivatives_history_d536 import verified_preperiod_mark_gaps
 from crypto_intelligence_agent.j3_reviewed_development_gaps_d595 import (
     evidence_applies, verified_development_gaps,
 )
@@ -104,8 +105,13 @@ def run(args):
         if evidence_applies(plan):
             require(source_obj.get("reviewed_trade_gap_evidence") ==
                     verified_development_gaps(home, plan))
+            reviewed_mark=verified_preperiod_mark_gaps(home,plan)
+            require(not any(home.glob("d589-gap-d536-*.json")) or reviewed_mark is not None)
+            require(source_obj.get("reviewed_preperiod_mark_evidence")==reviewed_mark)
         else:
-            require("reviewed_trade_gap_evidence" not in source_obj)
+            require("reviewed_trade_gap_evidence" not in source_obj
+                    and "reviewed_preperiod_mark_evidence" not in source_obj)
+            reviewed_mark=None
         del source_obj
         raw = build_contract(source, plan=plan, owner_policy=policy,
             profile_revision=revision, matrix_raw=matrix, entry_raw=entry, exit_raw=exits)
@@ -160,10 +166,13 @@ def run(args):
             research_max_horizon_hours=max(HORIZONS), confirm_frozen_hypotheses=True,
             target_diagnostics=True, separate_open_mark=True, preserve_recent_90d=True,
             observed_funding=True, maintenance_stress_bps=MAINTENANCE,
-            frozen_financial_validation=raw, expected_frozen_sha256=contract_sha)
+            frozen_financial_validation=raw, expected_frozen_sha256=contract_sha,
+            **({"review_preperiod_mark":True} if reviewed_mark is not None else {}))
         require(snapshot(args.policy_file)["revision"] == revision
                 and load_plan(home).digest == plan.digest)
         require(engine_fingerprint() == c["engine_sha256"])
+        if reviewed_mark is not None:
+            report["reviewed_preperiod_mark_evidence"] = reviewed_mark
         report["profile_revision"] = revision
         serialized = json.dumps(report, default=str, sort_keys=True,
                                 separators=(",", ":"), allow_nan=False).encode("utf-8")

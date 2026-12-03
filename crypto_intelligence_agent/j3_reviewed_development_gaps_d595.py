@@ -142,9 +142,28 @@ def reviewed_readiness(*, home, plan, trade, mark, funding):
                  and original["deferred_mark_windows"] == 0
                  and original["deferred_mark_observed_rows"] == 0
                  and original["deferred_mark_missing_rows"] == 0)
+    # A quarantined page is still excluded from canonical saved_rows. If
+    # ALL otherwise unqueried pages are the validated deferred observations
+    # and every missing timestamp is strictly before the annual start, the
+    # requested annual mark interval is covered. Never waive an in-year gap.
+    preperiod = None
+    deferred = original["deferred_mark_windows"]
+    observed = original["deferred_mark_observed_rows"]
+    absent = original["deferred_mark_missing_rows"]
+    if (not full_mark and deferred>0
+            and original["mark_missing_windows"]==deferred
+            and original["mark_gap_windows"]==0
+            and original["mark_saved"]+observed+absent==original["mark_expected_390d"]):
+        from .j3_derivatives_history_d536 import verified_preperiod_mark_gaps
+        candidate=verified_preperiod_mark_gaps(home,plan)
+        if candidate is not None:
+            require((candidate["deferred_pages"],candidate["observed_rows"],
+                     candidate["missing_rows"])==(deferred,observed,absent))
+            preperiod=candidate
     full_funding = (original["funding_query_complete"] == original["funding_planned"]
                     and funding["status"] == "query_coverage_complete")
-    return {**original, "status": READY if full_mark and full_funding else "incomplete",
+    return {**original, "status": READY if (full_mark or preperiod is not None) and full_funding else "incomplete",
+            **({"reviewed_preperiod_mark_evidence":preperiod} if preperiod is not None else {}),
             "reviewed_trade_gap_evidence": proof,
             "canonical_trade_coverage_complete": False}
 

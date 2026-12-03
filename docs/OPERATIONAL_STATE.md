@@ -1,5 +1,10 @@
 # Estado operacional — J1 D360 aceita para pesquisa; J2/J3 prospectiva em preparação (15/11/2026 UTC)
 
+## 03/12/2026 20:52 UTC — Mark Price pré-período e atualização PAPER elegível
+
+D596 integrada817498a4989ea8ffaa7313d7df8f8328892ba9d1/tree3177ea11988970f0493b0ffb872a5b7154862420 CI47160765121/47160765316 SUCCESS review6178348718. VPS job2d35b98c264c4e9d8f75a28ebfff6bd0 exit0: mark477565/5587323, duas páginas D589,1986 observações,14 ausências pré-início anual (MON13/PIEVERSE1), ledger trade intacto; PAPER95 CLOSED,0 abertas,95 FILLED+4 CANCELLED, net pré-funding -6.485553402450. Comando E04 local entregue, publicação ainda não confirmada. D597 candidato: critério por período real e reaproveitamento validado das observações D589 somente na leitura anual; não muda coleta/canonical counts, não aceita gaps anuais, funding continua obrigatório. Consolidar publicação offline D596/D597 em uma intervenção após CI. Sem ordens reais/custo.
+
+
 ## 03/12/2026 17:15 UTC — N50 recuperado; D595 provada com dados reais
 
 D594 terminou17:13:39 UTC, novo universo ativado,364/364 candidatos completos,366 GET ranking+1 metadata, zero incompletos/gaps e census coincidente. WS/rotação timers active/enabled, REST N2 inactive/disabled. Primeiro close ainda pendente, próximo WS17:59:30 UTC. #788 comentário7386184084. D595 integrada3e81ad5661af2142b25aa972c9dce032a968d6f9/tree e6b6a6620fb590febae7f5abc730605d4bc60249, CI47157967266/47157967387 SUCCESS, review6174643990. Job9d3714148fdc4276a8a989e1ef9a47e1 exit0 confirmou evidência real92 gaps, mark96040/5587323, annual_ready=false, sem GET/ordens/reserva. PAPER94 fechadas/1 aberta; E04 aguarda flat e primeiro close. #788 comentário7386211324. D596 candidato: publicar juntos os dois checkouts D595 com pins instalados reais, uma transação local, rollback, guardas e timers originais, sem iniciar replay/alterar coletor. CI/revisão/execução local pendentes. Não pedir intervenção até pacote validado. Próximo: Mark Price continuar, primeiro fechamento N50 e publicação conjunta quando livre. Sem ordens/custo.

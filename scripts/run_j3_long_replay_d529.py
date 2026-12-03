@@ -73,6 +73,7 @@ def main(argv=None):
         stage="history_lock"
         with owner_lock(a.directory):
             reviewed = None
+            reviewed_mark = None
             # The registered annual financial D547 study only; other exploratory
             # D529 grids retain their original behavior and cannot inherit a waiver.
             if (a.days == 365 and a.partition == "development" and a.resolution == "5m"
@@ -87,6 +88,7 @@ def main(argv=None):
                 readiness=reviewed_preflight_from_disk(a.directory,plan,lambda:time.time_ns()//1_000_000)
                 require_review(readiness["status"] in ("ready",READY))
                 reviewed=readiness.get("reviewed_trade_gap_evidence")
+                reviewed_mark=readiness.get("reviewed_preperiod_mark_evidence")
             stage="replay"
             report=run_long_replay(home=a.directory,plan=plan,owner_policy=policy,
                 matrix_raw=matrix,days=a.days,partition=a.partition,
@@ -101,10 +103,13 @@ def main(argv=None):
                 exposure_diagnostics=a.exposure_diagnostics,
                 observed_funding=a.observed_funding,
                 maintenance_stress_bps=a.maintenance_stress_bps,
+                **({"review_preperiod_mark":True} if reviewed_mark is not None else {}),
                 progress=lambda n,total:print("D529 symbols processed: %d/%d"%(n,total),
                                              file=sys.stderr,flush=True))
             if reviewed is not None:
                 report["reviewed_trade_gap_evidence"]=reviewed
+            if reviewed_mark is not None:
+                report["reviewed_preperiod_mark_evidence"]=reviewed_mark
         stage="profile_final_check"
         if snapshot(a.policy_file)["revision"]!=rev:
             raise ValueError("profile changed during replay")
