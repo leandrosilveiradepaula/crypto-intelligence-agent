@@ -67,7 +67,8 @@ class ReviewedGapTests(unittest.TestCase):
 
     def test_all_other_coverage_still_required(self):
         with patch(MOD+".TradeGapLedger",return_value=self.ledger), \
-             patch(MOD+".read_window",side_effect=self.read):
+             patch(MOD+".read_window",side_effect=self.read), \
+             patch("crypto_intelligence_agent.j3_derivatives_history_d536.verified_preperiod_mark_gaps",return_value=None):
             for m in (mark(2,1,0,200),mark(2,0,1,250),
                       {**mark(2,1,0,200),"deferred_mark_windows":1,
                        "deferred_mark_observed_rows":80,"deferred_mark_missing_rows":20}):
