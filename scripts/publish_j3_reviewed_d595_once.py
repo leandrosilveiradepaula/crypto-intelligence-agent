@@ -6,7 +6,7 @@ timer change or real order. Local root terminal and exact D595 pins only.
 from __future__ import annotations
 
 import argparse
-from datetime import datetime
+from datetime import datetime, timezone
 import fcntl
 from hashlib import sha256
 import json
@@ -127,9 +127,10 @@ def check_checkout(repo, sha, tree):
 def check_units():
     for path, digest in FILES.items():
         require(digest_file(path) == digest, "installed_contract_changed")
-    for unit in ("cia-j3-research@.service", SERVICE, "cia-post-collection.timer"):
-        require(prop(unit, "FragmentPath") == str(UNIT / unit), "unit_path_changed")
-    require(not prop("cia-j3-research@.service", "DropInPaths")
+    for unit, filename in (("cia-j3-research@probe.service", "cia-j3-research@.service"),
+                           (SERVICE, SERVICE), ("cia-post-collection.timer", "cia-post-collection.timer")):
+        require(prop(unit, "FragmentPath") == str(UNIT / filename), "unit_path_changed")
+    require(not prop("cia-j3-research@probe.service", "DropInPaths")
             and not prop("cia-post-collection.timer", "DropInPaths"), "other_override")
 
 
@@ -156,8 +157,8 @@ def idle():
         value = prop(timer, "NextElapseUSecRealtime")
         require(value.endswith(" UTC"), "timer_not_utc")
         timestamps.append(datetime.strptime(value, "%a %Y-%m-%d %H:%M:%S %Z")
-                          .replace(tzinfo=__import__("datetime").timezone.utc).timestamp())
-    require(timer_clear(time.time(), timestamps), "next_real_slot_too_close")
+                          .replace(tzinfo=timezone.utc).timestamp())
+    require(timer_clear(time.time(), timestamps, minimum=180), "next_real_slot_too_close")
 
 
 def stage_pair(stage):
@@ -298,6 +299,7 @@ class Local:
         for home in OLD:
             check_checkout(home / "repo", SHA, TREE)
         check_units()
+        fsync_dir(self.stage)
 
     def rollback(self):
         if self.drop_created:
@@ -335,7 +337,6 @@ def publish(host, sha, tree):
         baseline()
         idle()
         proof = transaction(Local(stage, staged))
-        fsync_dir(stage)
         return {"status":"D595_OFFLINE_RESEARCH_PUBLISHED", "commit":SHA, "tree":TREE,
                 "backup":str(stage), "owner_proof":proof, "collector_changed":False,
                 "timers_changed":False, "replay_started":False, "orders_sent":False}
