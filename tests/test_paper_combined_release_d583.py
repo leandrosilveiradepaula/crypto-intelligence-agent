@@ -112,7 +112,7 @@ class E04ConsolidatedReleaseTests(unittest.TestCase):
         inventory={"count":56,"digest":"c"*64,"visible_digest":self.digest(s["intents"])}
         return f,inventory
 
-    def snapshot(self,f,inventory,stage):
+    def snapshot(self,f,inventory,stage,scope="combined"):
         block=re.findall(r"<<'PY'\n(.*?)\nPY(?:\n|$)",SOURCE,re.S)[0]
         class Response(io.BytesIO):
             status=200
@@ -122,14 +122,17 @@ class E04ConsolidatedReleaseTests(unittest.TestCase):
                 # while the full snapshot still has its own hard deadline.
                 if not 8 < timeout <= 35:
                     raise AssertionError("D598 local readback timeout")
-                value=f[url.removeprefix("http://127.0.0.1:8766")]
+                path=url.removeprefix("http://127.0.0.1:8766")
+                if scope=="panel" and path.startswith(("/api/annual-research/","/api/paper-decision-funnel")):
+                    raise AssertionError("isolated panel must not depend on other fronts")
+                value=f[path]
                 raw=value if isinstance(value,bytes) else json.dumps(value).encode()
                 if isinstance(value,dict) and value.get("status")=="annual_report_unavailable":
                     raise HTTPError(url,503,"unavailable",{},io.BytesIO(raw))
                 return Response(raw)
         out=io.StringIO()
         with patch("urllib.request.build_opener",return_value=Opener()), \
-             patch.object(sys,"argv",["snapshot",stage,json.dumps(inventory)]), \
+             patch.object(sys,"argv",["snapshot",stage,json.dumps(inventory) if inventory is not None else "",scope]), \
              redirect_stdout(out):
             exec(compile(block,"e04_snapshot","exec"),{})
         return out.getvalue().strip()
@@ -208,6 +211,43 @@ class E04ConsolidatedReleaseTests(unittest.TestCase):
             self.inventory(hidden_pending=True)
         with self.assertRaises(ValueError):
             self.inventory(n=4097)
+
+    def test_isolated_panel_without_annual_or_motor_receipt_or_flat_requirement(self):
+        f,p=self.e04_fixture()
+        before=self.snapshot(f,None,"before","panel")
+        s=f["/api/paper-session"]
+        s.update(open_position_count=1,closed_position_count=0)
+        s["intents"][0]["status"]="PENDING"
+        self.assertEqual(before,self.snapshot(f,None,"after","panel"))
+        s["positions"][0]["cost_breakdown"]["total_cost_quote"]="9"
+        with self.assertRaises(AssertionError):
+            self.snapshot(f,None,"after","panel")
+
+    def test_isolated_panel_rejects_unarchived_job_and_changed_profile(self):
+        f,p=self.e04_fixture()
+        before=self.snapshot(f,None,"before","panel")
+        f["/api/profile"]["revision"]="d"*64
+        self.assertNotEqual(before,self.snapshot(f,None,"before","panel"))
+        f["/api/combination-research"]["status"]="running"
+        with self.assertRaises(AssertionError):
+            self.snapshot(f,None,"before","panel")
+
+    def test_independent_release_paths(self):
+        wrapper=SOURCE.split('if [ "$MODE" = --confirm-isolated-paper-code-only ]; then',1)[1].split("ISOLATED_PANEL=0",1)[0]
+        self.assertIn('|| panel_rc=$?',wrapper)
+        self.assertIn('|| motor_rc=$?',wrapper)
+        panel=SOURCE.split('if (( ISOLATED_PANEL==1 )); then\n  owner_preflight',1)[1].split('if (( ISOLATED_MOTOR==1 )); then',1)[0]
+        motor=SOURCE.split('if (( ISOLATED_MOTOR==1 )); then\n  # No HTTP calls',1)[1].split('owner_preflight || die owner_readback',1)[0]
+        self.assertNotIn("paper_gate",panel)
+        self.assertNotIn("acquisition_idle",panel)
+        self.assertNotIn("motor_same",panel)
+        self.assertNotIn("panel_snapshot",motor)
+        self.assertNotIn("acquisition_idle",motor)
+        self.assertIn("owner_intent_inventory",motor)
+        self.assertIn("paper_gate",motor)
+        self.assertIn('owner_preflight --confirm-paper-code-only',motor)
+        self.assertIn('echo D599_PANEL_RELEASE=PASS',panel)
+        self.assertIn('echo D599_MOTOR_SELECTION=PASS',motor)
 
     def test_bounded_snapshot_and_actionable_endpoint_diagnostic(self):
         self.assertIn('/usr/bin/timeout --signal=TERM --kill-after=5s 90s',SOURCE)
