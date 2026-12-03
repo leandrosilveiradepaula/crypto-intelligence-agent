@@ -69,7 +69,7 @@ class ObservedFundingHistory:
         return cls(start=start,end=end,resolution=resolution,
             funding=read_derivatives_window(home,plan,"funding",symbol,start,end),
             mark=read_derivatives_window(home,plan,"mark-"+resolution,symbol,start,end,
-                                         review_preperiod_mark=review_preperiod_mark))
+                                         **({"review_preperiod_mark":True} if review_preperiod_mark else {})))
 
     def cost_bounds(self,*,direction,entry_at,end_at,entry_price,notional,changes):
         """Signed cashflow bounds, using quantity before/after the reduction bar.
