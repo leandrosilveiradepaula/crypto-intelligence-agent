@@ -1,5 +1,10 @@
 # Decisões do produto
 
+## D594 — recuperação sucessora única após dois terminais revisados (03/12/2026)
+
+Preservar ambos os claims E02 e permitir uma nova captura expressamente revisada, vinculada a ambos e a evidência posterior de aquisição real (50 GETs e 5.202.675 rows às 01:46:28 UTC). Não inferir causa da falha, não impor cooldown fixo de 24h. Usar correção D593, estado efetivo D592, guardas existentes, janela causal real e rollback N2/D384. Admin local arma apenas uma execução, sem publicação do coletor ou alteração de perfil. Ver docs/J1_N50_REVIEWED_SUCCESSOR_D594.md. Código candidato; CI, revisão e execução real pendentes.
+
+
 ## D593 — lacunas genuínas não derrubam ranking provisório N50 (03/12/2026 UTC)
 
 Correção de classificação local em D286: páginas válidas com horas ausentes dentro da janela fechada são incompletas, sem ranking, imputation ou volume zero; demais ativos continuam. Integridade, catálogo, prazos, no-retry do provedor, mínimo 50 completos e contrato D287 mantidos. Preservar contadores sanitizados na cadeia D287/D321. E02 falhou após 112 GETs sem diagnóstico; não atribuir causa retroativa. Claims original e revisado preservados; recuperação adicional requer nova revisão vinculada ao terminal real e saúde atual, não repetir a tentativa consumida. Ver docs/J1_N50_GAP_RESILIENCE_D593.md.

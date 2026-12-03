@@ -309,6 +309,62 @@ class N50WSEpochRotationTests(unittest.TestCase):
             self.assertEqual((self.state/epoch.FILE_NAME).read_bytes(),pointer)
             self.assertEqual(len(list(self.state.glob("rotation-reviewed-recovery-*.claim"))),1)
 
+    def test_reviewed_successor_preserves_both_claims_and_cannot_repeat(self):
+        due = T + 37*HOUR + 75_000
+        second = T + 50*HOUR + 75_000
+        third = T + 52*HOUR + 75_000
+        opts = dict(state_directory=self.state, epoch_root=self.root,
+                    allow_private_rotation=True, allow_public_network=True,
+                    confirm_region_and_personal_research=True,
+                    allow_private_manifest_write=True,
+                    allow_private_ws_cache_write=True)
+        with patch.object(rotate, "capture_and_seal_current_rank_once",
+                          return_value={"status":"abstain","requests_attempted":4}) as capture, \
+             patch.object(rotate, "cache_current_n50_ws_metadata_once",
+                          side_effect=AssertionError("NO META GET")):
+            rotate.rotate_n50_ws_owner_epoch_once(**opts, clock_ms=lambda:due)
+            original = next(self.state.glob("rotation-attempt-*.claim"))
+            raw1 = original.read_bytes()
+            review = dict(reviewed_recovery_claim_sha256=sha256(raw1).hexdigest(),
+                          reviewed_recovery_terminal_ms=due+6_000,
+                          recovery_not_before_ms=due+600_000,
+                          confirm_owner_reviewed_recovery=True)
+            rotate.rotate_n50_ws_owner_epoch_once(**opts, clock_ms=lambda:second, **review)
+            previous = next(self.state.glob("rotation-reviewed-recovery-*.claim"))
+            # Real D591 used a legacy claim without reviewed_terminal_ms.
+            prior = json.loads(previous.read_bytes())
+            prior.pop("reviewed_terminal_ms")
+            raw2 = json.dumps(prior,sort_keys=True,separators=(",",":")).encode("ascii")
+            previous.write_bytes(raw2)
+            prior_pointer = (self.state/epoch.FILE_NAME).read_bytes()
+            successor = {**review, "recovery_not_before_ms":second+600_000,
+                         "reviewed_previous_recovery_sha256":sha256(raw2).hexdigest(),
+                         "reviewed_previous_recovery_terminal_ms":second+6_000,
+                         "confirm_owner_reviewed_successor":True}
+            for bad in ({"reviewed_previous_recovery_sha256":"0"*64},
+                        {"reviewed_previous_recovery_terminal_ms":second-1},
+                        {"recovery_not_before_ms":second+1_000},
+                        {"confirm_owner_reviewed_successor":False},
+                        {"confirm_owner_reviewed_recovery":False}):
+                denied = rotate.rotate_n50_ws_owner_epoch_once(
+                    **opts, clock_ms=lambda:third, **{**successor,**bad})
+                self.assertEqual(denied["rank_network_requests"],0)
+                self.assertFalse(denied["attempt_claimed"])
+            self.assertEqual(capture.call_count,2)
+            outcome=rotate.rotate_n50_ws_owner_epoch_once(
+                **opts, clock_ms=lambda:third, **successor)
+            self.assertEqual(outcome["status"],"n50_ws_rotation_rank_abstain_no_retry")
+            self.assertTrue(outcome["reviewed_successor"])
+            self.assertTrue(outcome["prior_recovery_claim_preserved"])
+            again=rotate.rotate_n50_ws_owner_epoch_once(
+                **opts, clock_ms=lambda:third, **successor)
+            self.assertEqual(again["status"],"n50_ws_rotation_already_attempted_no_get")
+            self.assertEqual(capture.call_count,3)
+            self.assertEqual(original.read_bytes(),raw1)
+            self.assertEqual(previous.read_bytes(),raw2)
+            self.assertEqual((self.state/epoch.FILE_NAME).read_bytes(),prior_pointer)
+            self.assertEqual(len(list(self.state.glob("rotation-reviewed-successor-*.claim"))),1)
+
     def test_owner_ws_cli_uses_current_pointer_not_old_static_directories(self):
         from scripts import run_j1_n50_ws_owner_active_once as cli
         all_flags=[

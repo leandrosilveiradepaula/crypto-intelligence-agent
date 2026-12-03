@@ -1,5 +1,10 @@
 # Estado operacional — J1 D360 aceita para pesquisa; J2/J3 prospectiva em preparação (15/11/2026 UTC)
 
+## 03/12/2026 — recuperação N50 após falha E02
+
+Logs reais da VPS: rotação anterior 02/12 00:01:22 UTC (4 GETs), E02 03/12 00:05:07 UTC (112 GETs), ambos abstention sem ativação; N2 restaurado. Logs de coleta após E02: 03/12 01:29:37 e 01:46:28 UTC, 50 GETs cada, último 5.202.675 rows, prova positiva de acesso posterior (não quota futura). D592 instalada e recibo owner ready/mark verificado; primeiro lote ainda sem confirmação na última leitura. D593 head c8a9f42fe74b069045f3955116fc80102bfc7a9d, suítes dirigidas VPS PASS, Linux e browser SUCCESS, Windows em andamento na leitura inicial. D594 candidato: único sucessor revisado, ambos claims preservados, uso dos helpers administrativos já pinados, staging sem publicar coletor, timer único na próxima janela causal. Sem ordens reais; sem tarefa local até CI e aprovação do pacote exato. #788/#809.
+
+
 ## 03/12/2026 15:55 UTC — D592 efetiva; D593 candidato N50
 
 Publicação local D592 confirmada no MCP, commit8afd7e6952ea33312f25c779397ae993cbbb5963/tree14bcaf717af048435d1ca3fb8c91884f1ad48e22, recibo review e57908888f2a52f14ac4e353ffc3c252e703175769741e16790743d3e0872d09. Job owner fef7ae869c4b40d78436c82de7682d56 exit0: effective_mode ready, dataset mark-5m, fora do slot, original state preservado. Timer ativo, primeiro tick16:18:15 UTC ainda não observado. Claims original e reviewed de E02 consumidos e íntegros; pointer antigo preservado. D593 corrige classificação de lacunas válidas no rank, sem atribuir causa à falha 112 GETs. Código candidato, testes/CI e plano de nova recuperação ainda pendentes. PAPER ativo; N2 stale local exit65 sem GET. Sem ordens ou custo. #788/#809.
