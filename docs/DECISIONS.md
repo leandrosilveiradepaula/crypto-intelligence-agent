@@ -1,5 +1,10 @@
 # Decisões do produto
 
+## D596 — uma publicação local conjunta de D595 (03/12/2026)
+
+Executor D555 e orquestrador D560 exigem o mesmo SHA D595 integrado. Publicar em uma transação sob lease histórico, preservando runner, sandbox, timers, bases e backups, acrescentando somente pin explícito ao ExecStart D560. Reutilizar evidência real D595 verificada, validar owner antes de confirmar, rollback conjunto em falha, não executar replay ou mudar coleta. Gate CI/revisão e admin local. Ver docs/J3_REVIEWED_PUBLICATION_D596.md. Código candidato, não release.
+
+
 ## D595 — exceção documentada de cobertura no desenvolvimento (03/12/2026)
 
 Os dois prefixos de trade faltantes (92 velas) têm evidência independente de zero negócios nos arquivos públicos examinados (não garantia de arquivo completo), fora das reservas D549. Preservar plano, denominador, dados/ledger, D558 e exclusão causal D529. Somente preflight offline com Mark Price integral, funding query completo e identidade exata da evidência pode autorizar o estudo anual com status distinto; relatório e contrato devem vincular evidência. D560 opt-in por executor aprovado localmente, sem reinterpretar halt genérico. Sem publicação durante aquisição/recuperação ativa, alteração de perfil ou ordens. Ver docs/J3_REVIEWED_DEVELOPMENT_GAPS_D595.md. CI e execução ainda pendentes.
