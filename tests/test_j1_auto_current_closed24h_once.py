@@ -165,6 +165,83 @@ class Closed24hCurrentAutoTests(unittest.TestCase):
         self.assertFalse(result["marketwide_top50_verified"])
         self.assertFalse(result["orders_sent"])
 
+    def test_internal_or_latest_gap_excludes_only_that_candidate(self):
+        extra = "GAPPEDUSDT"
+        for index in (0, 9, 23):
+            class Gapped(FakeClient):
+                def get(self, url):
+                    raw, data = super().get(url)
+                    if (urlsplit(url).path == "/v5/market/kline"
+                            and data["result"]["symbol"] == extra):
+                        data["result"]["list"].pop(index)
+                    return raw, data
+            result, client = call(client=Gapped(symbols=SYMS+(extra,)),
+                                  include_public_symbols=True)
+            self.assertEqual(result["status"],
+                             "current_closed24h_provisional_perpetual_rank_research_only",
+                             result)
+            self.assertEqual(result["validated_kline_candidates"], 51)
+            self.assertEqual(result["gapped_closed24h_candidates"], int(index != 23))
+            self.assertEqual(result["insufficient_closed24h_candidates"], 1)
+            self.assertEqual(result["complete_closed24h_candidates"], 50)
+            self.assertFalse(result["all_provisional_candidates_have_complete24h"])
+            self.assertNotIn(extra, result["ranked_public_research_symbols_only"])
+            self.assertEqual(client.requests_attempted, 53)
+            self.assertFalse(result["marketwide_top50_verified"])
+            self.assertFalse(result["orders_sent"])
+
+    def test_real_gap_does_not_make_malformed_rows_or_provider_errors_eligible(self):
+        extra = "GAPPEDUSDT"
+        for damage in ("duplicate", "reorder", "future", "too_old", "off_grid",
+                       "invalid_ohlc", "invalid_volume", "wrong_symbol", "retcode"):
+            class Gapped(FakeClient):
+                def get(self, url):
+                    raw, data = super().get(url)
+                    if (urlsplit(url).path == "/v5/market/kline"
+                            and data["result"]["symbol"] == extra):
+                        rows = data["result"]["list"]
+                        rows.pop(5)
+                        if damage == "duplicate":
+                            rows[7][0] = rows[6][0]
+                        elif damage == "reorder":
+                            rows[7], rows[8] = rows[8], rows[7]
+                        elif damage == "future":
+                            rows[0][0] = str(BASE)
+                        elif damage == "too_old":
+                            rows[-1][0] = str(BASE-25*HOUR_MS)
+                        elif damage == "off_grid":
+                            rows[8][0] = str(int(rows[8][0])+1)
+                        elif damage == "invalid_ohlc":
+                            rows[-1][2] = "0.1"
+                        elif damage == "invalid_volume":
+                            rows[-1][6] = "-1"
+                        elif damage == "wrong_symbol":
+                            data["result"]["symbol"] = "WRONGUSDT"
+                        elif damage == "retcode":
+                            data["retCode"] = 10006
+                    return raw, data
+            result, client = call(client=Gapped(symbols=SYMS+(extra,)))
+            self.assertEqual(result["status"], "abstain", damage)
+            self.assertEqual(result["failure_category"], "current_closed_kline_rejected")
+            self.assertEqual(result["gapped_closed24h_candidates"], 0)
+            self.assertLess(client.klines, 51)
+            self.assertEqual(client.catalog_calls, 1)
+
+    def test_incomplete_gap_cannot_supply_fiftieth_rank_member(self):
+        class Gapped(FakeClient):
+            def get(self, url):
+                raw, data = super().get(url)
+                if (urlsplit(url).path == "/v5/market/kline"
+                        and data["result"]["symbol"] == SYMS[-1]):
+                    data["result"]["list"].pop(9)
+                return raw, data
+        out, client = call(client=Gapped())
+        self.assertEqual(out["status"], "abstain")
+        self.assertEqual(out["failure_category"], "current_rank_rejected")
+        self.assertEqual(out["validated_kline_candidates"], 50)
+        self.assertEqual(out["gapped_closed24h_candidates"], 1)
+        self.assertEqual(client.requests_attempted, 52)
+
     def test_catalog_churn_blocks_result_after_50_gets(self):
         out, c = call(client=FakeClient(changed=True))
         self.assertEqual(out["status"], "abstain")

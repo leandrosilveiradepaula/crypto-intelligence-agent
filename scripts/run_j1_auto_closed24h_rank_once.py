@@ -61,6 +61,8 @@ def _blank() -> dict[str, Any]:
         "decision_closed_hour_end_ms": None,
         "catalog_census_matches_before_after": False,
         "current_catalog_provisional_candidates": 0,
+        "validated_kline_candidates": 0,
+        "gapped_closed24h_candidates": 0,
         "complete_closed24h_candidates": 0,
         "insufficient_closed24h_candidates": 0,
         "ranked_research_candidates": 0,
@@ -112,6 +114,48 @@ def _catalog(*, client: Any, clock: Callable[[], int], decision: int
         page_received_at_ms=tuple(timestamps),
         observed_at_ms=timestamps[-1],
     )
+
+
+def _rank_closed_page(payload, symbol, decision):
+    """Classify genuine within-window omissions without weakening row integrity.
+
+    The legacy parser accepts a contiguous suffix (including young listings).
+    Missing latest or internal hours previously aborted the entire provisional
+    ranking. Only an otherwise valid, strictly descending, in-window grid with
+    omitted hours may be excluded as incomplete. Every observed row still goes
+    through the original OHLCV parser. No partial turnover is ranked or imputed.
+    """
+    try:
+        return _closed_candles(payload, symbol, decision, allow_short=True), False
+    except CensusAbstain as exc:
+        if str(exc) != "kline_missing_open_or_future_hour":
+            raise
+    # The original parser checked response identity, retCode, list and size
+    # before reporting the timestamp discontinuity. Recheck those explicitly
+    # so this path cannot turn a provider/identity failure into a missing bar.
+    result = payload.get("result") if type(payload) is dict else None
+    if (type(payload) is not dict or type(payload.get("retCode")) is not int
+            or payload["retCode"] != 0 or type(result) is not dict
+            or result.get("category") != "linear" or result.get("symbol") != symbol
+            or type(result.get("list")) is not list
+            or not 1 <= len(result["list"]) < 24):
+        raise CensusAbstain("kline_missing_open_or_future_hour")
+    previous = decision
+    for row in result["list"]:
+        if (type(row) is not list or len(row) != 7 or type(row[0]) is not str
+                or not 1 <= len(row[0]) <= 16 or not row[0].isascii()
+                or not row[0].isdecimal() or str(int(row[0])) != row[0]):
+            raise CensusAbstain("kline_missing_open_or_future_hour")
+        opened = int(row[0])
+        if not decision - 24*HOUR_MS <= opened < previous or opened % HOUR_MS:
+            raise CensusAbstain("kline_missing_open_or_future_hour")
+        _closed_candles({**payload, "result": {**result, "list": [row]}},
+                        symbol, opened + HOUR_MS, allow_short=True)
+        previous = opened
+    # Missing observations are NOT zero-volume candles and cannot contribute
+    # even a partial total to the rank. The coverage contract counts this
+    # candidate as incomplete and the remaining catalog is still evaluated.
+    return (), True
 
 
 def research_current_closed24h_once(
@@ -175,7 +219,9 @@ def research_current_closed24h_once(
                     or not decision + MIN_START_AFTER_CLOSE_MS
                     <= receipt <= decision + MAX_END_AFTER_CLOSE_MS):
                 raise DataValidationError("closed kline response crossed deadline")
-            bars = _closed_candles(payload, sym, decision, allow_short=True)
+            bars, gapped = _rank_closed_page(payload, sym, decision)
+            out["validated_kline_candidates"] += 1
+            out["gapped_closed24h_candidates"] += int(gapped)
             turnovers[sym] = tuple(
                 (int(row[0]), _dec(row[-1], field="quote_turnover"))
                 for row in reversed(bars)

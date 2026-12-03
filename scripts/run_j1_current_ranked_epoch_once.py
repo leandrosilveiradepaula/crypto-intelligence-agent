@@ -180,6 +180,9 @@ def capture_and_seal_current_rank_once(
         )
         out["requests_attempted"] = proof.get("requests_attempted", 0)
         out["network_accessed"] = proof.get("network_accessed", False)
+        # Counts only; neither candidate names nor provider payloads leave the rank.
+        for key in ("validated_kline_candidates", "gapped_closed24h_candidates"):
+            out["rank_" + key] = proof.get(key)
         if proof.get("status") != (
             "current_closed24h_provisional_perpetual_rank_research_only"
         ):

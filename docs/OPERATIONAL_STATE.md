@@ -1,5 +1,10 @@
 # Estado operacional — J1 D360 aceita para pesquisa; J2/J3 prospectiva em preparação (15/11/2026 UTC)
 
+## 03/12/2026 15:55 UTC — D592 efetiva; D593 candidato N50
+
+Publicação local D592 confirmada no MCP, commit8afd7e6952ea33312f25c779397ae993cbbb5963/tree14bcaf717af048435d1ca3fb8c91884f1ad48e22, recibo review e57908888f2a52f14ac4e353ffc3c252e703175769741e16790743d3e0872d09. Job owner fef7ae869c4b40d78436c82de7682d56 exit0: effective_mode ready, dataset mark-5m, fora do slot, original state preservado. Timer ativo, primeiro tick16:18:15 UTC ainda não observado. Claims original e reviewed de E02 consumidos e íntegros; pointer antigo preservado. D593 corrige classificação de lacunas válidas no rank, sem atribuir causa à falha 112 GETs. Código candidato, testes/CI e plano de nova recuperação ainda pendentes. PAPER ativo; N2 stale local exit65 sem GET. Sem ordens ou custo. #788/#809.
+
+
 ## 03/12/2026 — D592: 92 velas faltantes não devem bloquear aquisição independente de mark
 
 Leitura real MCP: D591 efetiva (1b2fce0cbd5c564081fa38a9f8349f2cd4603bb5), supervisor halted/no_progress, trade 5.245.706/5.245.798, mark 0/5.587.323, journal último lote sem GET e dois intervalos registrados (92 velas), post-collection waiting_for_history. E02 terminou exit65 após 112 GETs em 03/12 00:05:07 UTC, sem ativar N50, N2 restaurado; motivo específico ausente nessa versão. Não duplicar claim, não impor espera arbitrária nem afirmar rate-limit. D592 candidato: aquisição mark independente com recibo revisado, prova offline de todos os gaps, sem mudar denominadores ou preflight D560. CI/revisão e publicação E01 pendentes; próximo marco é primeiro lote real de mark. #788/#809. Zero ordens e custo adicional.
