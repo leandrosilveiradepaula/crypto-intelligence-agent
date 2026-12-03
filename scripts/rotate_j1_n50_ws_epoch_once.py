@@ -249,6 +249,8 @@ def rotate_n50_ws_owner_epoch_once(
                 clock_ms=clock_ms,
             )
             out["rank_network_requests"]=rank.get("requests_attempted",0)
+            for key in ("rank_validated_kline_candidates", "rank_gapped_closed24h_candidates"):
+                out[key]=rank.get(key)
             if rank.get("status")!="sealed_current_auto_rank_research_scope_only":
                 out["status"]="n50_ws_rotation_rank_abstain_no_retry"
                 for key in ("rank_failure_category","rank_diagnostic_category",

@@ -1,5 +1,10 @@
 # Decisões do produto
 
+## D593 — lacunas genuínas não derrubam ranking provisório N50 (03/12/2026 UTC)
+
+Correção de classificação local em D286: páginas válidas com horas ausentes dentro da janela fechada são incompletas, sem ranking, imputation ou volume zero; demais ativos continuam. Integridade, catálogo, prazos, no-retry do provedor, mínimo 50 completos e contrato D287 mantidos. Preservar contadores sanitizados na cadeia D287/D321. E02 falhou após 112 GETs sem diagnóstico; não atribuir causa retroativa. Claims original e revisado preservados; recuperação adicional requer nova revisão vinculada ao terminal real e saúde atual, não repetir a tentativa consumida. Ver docs/J1_N50_GAP_RESILIENCE_D593.md.
+
+
 ## D592 — aquisição independente de mark após lacunas de trade revisadas (03/12/2026 UTC)
 
 Separar aquisição de mark-5m da conclusão integral das velas de negociação, sem reduzir denominadores ou aprovar replay incompleto. D591 ficou halted/no_progress depois de zero GET e 5.245.706/5.245.798 trade, duas lacunas (92 velas), mark 0/5.587.323. Recibo owner-only vinculado ao SHA do estado e ledger, prova offline de cada intervalo faltante e total, apenas uma transição do terminal exato, mesmas guardas/slots/permit/locks. D560 permanece bloqueado até completude real. Sem retry de trade, ordens, perfil, custo ou mudança de contrato D558. Ver docs/J3_INDEPENDENT_MARK_D592.md. Código candidato; CI/revisão/publicação e progressão real ainda não comprovadas.
