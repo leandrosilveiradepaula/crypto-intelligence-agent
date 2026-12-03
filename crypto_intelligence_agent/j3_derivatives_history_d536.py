@@ -406,7 +406,7 @@ def read_derivatives_window(home,plan,kind,symbol,start,end,*,review_preperiod_m
     """
     plan=decode_plan(plan.encode())
     if (type(review_preperiod_mark) is not bool or
-            (review_preperiod_mark and (kind!="mark-5m" or
+            (review_preperiod_mark and (kind!="mark-5m" or type(start) is not int or
                                          start<plan.cutoff_ms-365*DAY))):
         raise DataValidationError("D597 explicit annual mark read scope")
     if (kind not in KINDS or symbol not in dict(plan.members)
