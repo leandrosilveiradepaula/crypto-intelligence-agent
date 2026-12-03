@@ -166,7 +166,6 @@ class Closed24hCurrentAutoTests(unittest.TestCase):
         self.assertFalse(result["orders_sent"])
 
     def test_internal_or_latest_gap_excludes_only_that_candidate(self):
-        from scripts.run_j1_current_ranked_epoch_once import _rank_closed_page
         extra = "GAPPEDUSDT"
         for index in (0, 9, 23):
             class Gapped(FakeClient):
