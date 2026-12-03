@@ -660,13 +660,13 @@ acquire_profile_lock() {
     cd "$NEW"
     runuser -u "$OWNER" -- env PYTHONPATH="$NEW" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 \
       "$PY" -B -u -c '
-  import sys
-  from pathlib import Path
-  from crypto_intelligence_agent.paper_profile_d487 import _owner_lock,_private_directory
-  with _owner_lock(_private_directory(Path(sys.argv[1]).parent)):
-      print("LOCKED",flush=True)
-      sys.stdin.buffer.read(1)
-  ' "$POLICY"
+import sys
+from pathlib import Path
+from crypto_intelligence_agent.paper_profile_d487 import _owner_lock,_private_directory
+with _owner_lock(_private_directory(Path(sys.argv[1]).parent)):
+    print("LOCKED",flush=True)
+    sys.stdin.buffer.read(1)
+' "$POLICY"
   }
   LOCK_PID="$PROFILE_LOCK_PID"
   LOCK_IN="${PROFILE_LOCK[1]}"
