@@ -118,6 +118,10 @@ class E04ConsolidatedReleaseTests(unittest.TestCase):
             status=200
         class Opener:
             def open(self,url,timeout):
+                # All valid readbacks receive a longer per-request allowance,
+                # while the full snapshot still has its own hard deadline.
+                if not 8 < timeout <= 35:
+                    raise AssertionError("D598 local readback timeout")
                 value=f[url.removeprefix("http://127.0.0.1:8766")]
                 raw=value if isinstance(value,bytes) else json.dumps(value).encode()
                 if isinstance(value,dict) and value.get("status")=="annual_report_unavailable":
@@ -204,6 +208,13 @@ class E04ConsolidatedReleaseTests(unittest.TestCase):
             self.inventory(hidden_pending=True)
         with self.assertRaises(ValueError):
             self.inventory(n=4097)
+
+    def test_bounded_snapshot_and_actionable_endpoint_diagnostic(self):
+        self.assertIn('/usr/bin/timeout --signal=TERM --kill-after=5s 90s',SOURCE)
+        self.assertIn('deadline=time.monotonic()+85',SOURCE)
+        self.assertIn('D598_PANEL_READBACK_FAILED stage=',SOURCE)
+        self.assertIn('PANEL_READY_DEADLINE=$((SECONDS+110))',SOURCE)
+        self.assertIn('for attempt in $(seq 1 3)',SOURCE)
 
     def test_consolidated_pin_and_legacy_guards_retained(self):
         self.assertIn("1b2fce0cbd5c564081fa38a9f8349f2cd4603bb5",SOURCE)

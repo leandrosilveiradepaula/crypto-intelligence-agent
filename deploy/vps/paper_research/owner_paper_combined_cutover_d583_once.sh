@@ -352,20 +352,36 @@ INVENTORY_PY
 panel_snapshot() {
   local inventory=""
   if (( E04==1 )); then inventory="$(owner_intent_inventory)" || return 1; fi
-  "$ROOT_PY" -I -B - "$1" "$inventory" <<'PY'
-import hashlib,json,re,sys
+  # The synchronous local panel is busy while it verifies journal/history
+  # projections. D598 observed a healthy 200 after 10.65s; 8s was too short.
+  # Keep every assertion and bound the ENTIRE HTTP snapshot independently.
+  /usr/bin/timeout --signal=TERM --kill-after=5s 90s "$ROOT_PY" -I -B - "$1" "$inventory" <<'PY'
+import hashlib,json,re,sys,time
 from decimal import Decimal,localcontext
 from urllib.request import build_opener,ProxyHandler
 from urllib.error import HTTPError
 o=build_opener(ProxyHandler({}))
+deadline=time.monotonic()+85
 def get(path,codes=(200,)):
+    remaining=deadline-time.monotonic()
+    if remaining<=0:
+        raise TimeoutError("D598 panel snapshot deadline")
     try:
-        with o.open("http://127.0.0.1:8766"+path,timeout=8) as r:
-            code,raw=r.status,r.read(2_000_001)
-    except HTTPError as e:
-        code,raw=e.code,e.read(2_000_001)
-    if code not in codes or not 1<=len(raw)<=2_000_000:
-        raise ValueError("HTTP contract")
+        try:
+            with o.open("http://127.0.0.1:8766"+path,timeout=min(35,remaining)) as r:
+                code,raw=r.status,r.read(2_000_001)
+        except HTTPError as e:
+            code,raw=e.code,e.read(2_000_001)
+        if code not in codes or not 1<=len(raw)<=2_000_000:
+            raise ValueError("HTTP contract")
+        if time.monotonic()>=deadline:
+            raise TimeoutError("D598 panel snapshot deadline")
+    except (OSError,ValueError) as exc:
+        # No private response body, no new GET retry on invalid evidence.
+        print("D598_PANEL_READBACK_FAILED stage="+sys.argv[1]+
+              " endpoint="+path.split("?")[0]+" error="+type(exc).__name__,
+              file=sys.stderr,flush=True)
+        raise
     return code,raw
 def load(path,codes=(200,)):
     code,raw=get(path,codes)
@@ -591,11 +607,16 @@ test "$(exec_identity "$PANEL")" = "$PANEL_EXEC" &&
 test "$(systemctl show -P MemoryMax "$PANEL")" = 201326592 || die panel_config
 systemctl start "$PANEL"
 READY=0
-for attempt in $(seq 1 10); do
+# A new listener can need a moment to become ready. Do not loop through
+# ten long snapshots or continue across a new acquisition window.
+PANEL_READY_DEADLINE=$((SECONDS+110))
+for attempt in $(seq 1 3); do
+  acquisition_idle || die history_or_annual_active
   if AFTER="$(panel_snapshot after)" && test "$BEFORE" = "$AFTER"; then
     READY=1
     break
   fi
+  (( SECONDS < PANEL_READY_DEADLINE )) || break
   sleep 1
 done
 test "$READY" = 1 || die new_panel_readback
