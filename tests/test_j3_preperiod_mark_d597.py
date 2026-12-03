@@ -14,6 +14,7 @@ from test_j3_mark_campaign_d547 import mark
 DT=300000
 START=1764028800000
 PLAN=SimpleNamespace(cutoff_ms=START+365*d.DAY,digest="a"*64,
+                     source_mode="public_rest_observed_unverified",
                      members=(("MONUSDT",START-2*DT),),encode=lambda:b"fixture")
 BASE=Path("/fixture")
 A=START-2*DT
