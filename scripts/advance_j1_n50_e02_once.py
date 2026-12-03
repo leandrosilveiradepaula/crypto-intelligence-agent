@@ -241,8 +241,11 @@ def initial_units(*, runtime=True):
                     "--value") == "yes", "clock_not_synchronized")
 
 
-def previous_n2_terminal(runner):
+def previous_n2_terminal(runner, *, target_ms=None):
     """Check the previous hour's actual local N2 terminal, not exit 65 alone."""
+    target = TARGET if target_ms is None else target_ms
+    if type(target) is not int or target <= 0 or target % HOUR:
+        return False
     def get(unit, key):
         return runner.command("show", "-P", key, unit)
     timer, service = N2 + ".timer", N2 + ".service"
@@ -255,10 +258,10 @@ def previous_n2_terminal(runner):
         raw = get(timer, "NextElapseUSecRealtime")
         if (get(timer, "TimersCalendar") !=
                 "{ OnCalendar=*-*-* *:02:00 UTC ; next_elapse=" + raw + " }"
-                or runner._utc_systemd_ms(raw) != TARGET + 120_000):
+                or runner._utc_systemd_ms(raw) != target + 120_000):
             return False
         last = runner._utc_systemd_ms(get(timer, "LastTriggerUSec"))
-        if not TARGET-HOUR+120_000 <= last <= TARGET-HOUR+121_000:
+        if not target-HOUR+120_000 <= last <= target-HOUR+121_000:
             return False
         expected = {"User": OWNER, "WorkingDirectory": str(runner.BASE/"repo"),
                     "TimeoutStartUSec": "15min", "ExecMainCode": "1"}
@@ -279,7 +282,7 @@ def previous_n2_terminal(runner):
         if terminal == ("inactive","success","0"):
             return True
         return (terminal == ("failed","exit-code","65")
-                and runner.stale_n2_local_no_get_proven(TARGET-HOUR))
+                and runner.stale_n2_local_no_get_proven(target-HOUR))
     except (OSError, ValueError, OverflowError, subprocess.SubprocessError):
         return False
 

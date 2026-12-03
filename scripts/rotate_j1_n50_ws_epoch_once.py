@@ -31,6 +31,7 @@ from scripts.run_j1_current_ranked_epoch_once import (
 
 _ATTEMPT_PREFIX="rotation-attempt-"
 _RECOVERY_PREFIX="rotation-reviewed-recovery-"
+_SUCCESSOR_PREFIX="rotation-reviewed-successor-"
 _HOUR_MS=3_600_000
 _SHA=re.compile(r"[0-9a-f]{64}\Z")
 _NAME=re.compile(r"j1-n50-ws-(?:manifest|private)-[0-9]{13}\Z")
@@ -85,51 +86,82 @@ def _lock_rotation(state_directory:Path)->Iterator[None]:
         os.close(fd)
 
 
-def _reviewed_prior_claim(marker:Path, *, old:dict, now:int,
-                          expected_sha:str, not_before:int,
-                          terminal_ms:int|None=None)->bool:
-    """A second fresh capture needs a distinct explicit, single-use review.
+def _read_exact_claim(marker: Path, expected_sha: str) -> dict:
+    """Read a canonical immutable owner claim, with its exact reviewed digest."""
+    if type(expected_sha) is not str or _SHA.fullmatch(expected_sha) is None:
+        raise DataValidationError("N50 invalid claim digest")
+    before = _safe_stat(marker, directory=False)
+    if not 1 <= before.st_size <= 1024:
+        raise DataValidationError("N50 claim size")
+    fd = os.open(marker, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                 | getattr(os, "O_CLOEXEC", 0))
+    with os.fdopen(fd, "rb") as stream:
+        inside = os.fstat(stream.fileno())
+        sig = lambda st: (st.st_dev, st.st_ino, st.st_uid, st.st_mode,
+                          st.st_nlink, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+        if (sig(inside) != sig(before) or inside.st_uid != os.geteuid()
+                or inside.st_nlink != 1 or stat.S_IMODE(inside.st_mode) != 0o600):
+            raise DataValidationError("N50 unsafe claim")
+        raw = stream.read(1025)
+        after = os.fstat(stream.fileno())
+        if (len(raw) != before.st_size or sig(after) != sig(inside)
+                or sig(marker.lstat()) != sig(inside)
+                or sha256(raw).hexdigest() != expected_sha):
+            raise DataValidationError("N50 changed claim")
+    data = json.loads(raw.decode("ascii"))
+    if (type(data) is not dict or data.get("status") != "claimed"
+            or type(data.get("started_ms")) is not int
+            or json.dumps(data, sort_keys=True, separators=(",", ":")).encode("ascii") != raw):
+        raise DataValidationError("N50 malformed claim")
+    return data
 
-    Do not erase or rename the failed claim. This is not an automatic retry
-    and never reuses the expired manifest. External orchestration must also
-    check the actual last provider limit, competition and terminal outcome.
-    The reviewed terminal time and actual provider release deadline replace
-    an arbitrary 24h delay. A missing terminal or a future deadline denies.
-    """
-    if (type(expected_sha) is not str or _SHA.fullmatch(expected_sha) is None
-            or type(not_before) is not int
-            or type(terminal_ms) is not int or terminal_ms<=0
-            or now-old["activated_at_ms"]<48*_HOUR_MS
-            or now<not_before):
-        return False
+
+def _reviewed_prior_claim(marker: Path, *, old: dict, now: int,
+                          expected_sha: str, not_before: int,
+                          terminal_ms: int | None = None) -> bool:
+    """Single explicitly reviewed recovery, preserving the original claim."""
     try:
-        before=_safe_stat(marker,directory=False)
-        if not 1<=before.st_size<=512:
+        if (type(now) is not int or type(not_before) is not int
+                or type(terminal_ms) is not int or terminal_ms <= 0
+                or now - old["activated_at_ms"] < 48*_HOUR_MS or now < not_before):
             return False
-        fd=os.open(marker,os.O_RDONLY|getattr(os,"O_NOFOLLOW",0)
-                   |getattr(os,"O_CLOEXEC",0))
-        with os.fdopen(fd,"rb") as stream:
-            inside=os.fstat(stream.fileno())
-            if ((inside.st_dev,inside.st_ino)!=(before.st_dev,before.st_ino)
-                    or inside.st_uid!=os.geteuid() or inside.st_nlink!=1
-                    or stat.S_IMODE(inside.st_mode)!=0o600):
-                return False
-            raw=stream.read(513)
-            after=os.fstat(stream.fileno())
-            if (len(raw)!=before.st_size or
-                    (after.st_size,after.st_mtime_ns,after.st_ctime_ns)!=
-                    (inside.st_size,inside.st_mtime_ns,inside.st_ctime_ns)):
-                return False
-        if sha256(raw).hexdigest()!=expected_sha:
+        data = _read_exact_claim(marker, expected_sha)
+        return (set(data) == {"started_ms", "status"}
+                and old["activated_at_ms"] + MIN_ROTATION_AGE_MS <= data["started_ms"]
+                <= terminal_ms <= not_before <= now)
+    except (OSError, ValueError, TypeError, KeyError, UnicodeError, DataValidationError):
+        return False
+
+
+def _reviewed_previous_recovery(marker: Path, *, old: dict, now: int,
+                                expected_sha: str, original_sha: str,
+                                original_terminal_ms: int, terminal_ms: int,
+                                not_before: int) -> bool:
+    """D594: bind a SINGLE successor to both prior immutable claims.
+
+    Accept the historical D591 claim schema as well as the newer E02 schema.
+    No deletion, arbitrary 24h delay, recurring retry or reused expired scope.
+    The administrative caller must prove both terminal outcomes and actual
+    post-failure provider progress separately, and enforce the live guards.
+    """
+    try:
+        if any(type(x) is not int for x in
+               (now, original_terminal_ms, terminal_ms, not_before)):
             return False
-        data=json.loads(raw.decode("ascii"))
-        if (type(data) is not dict or set(data)!={"started_ms","status"}
-                or data["status"]!="claimed" or type(data["started_ms"]) is not int
-                or json.dumps(data,sort_keys=True,separators=(",",":")).encode("ascii")!=raw):
+        data = _read_exact_claim(marker, expected_sha)
+        legacy = {"started_ms", "status", "prior_claim_sha256",
+                  "prior_pointer_sha256", "not_before_ms"}
+        if set(data) not in (legacy, legacy | {"reviewed_terminal_ms"}):
             return False
-        return (old["activated_at_ms"]+MIN_ROTATION_AGE_MS<=data["started_ms"]
-                and data["started_ms"]<=terminal_ms<=not_before<=now)
-    except (OSError,ValueError,TypeError,KeyError,UnicodeError,DataValidationError):
+        return (data["prior_claim_sha256"] == original_sha
+                and data["prior_pointer_sha256"] == old["pointer_sha256"]
+                and type(data["not_before_ms"]) is int
+                and ("reviewed_terminal_ms" not in data
+                     or (type(data["reviewed_terminal_ms"]) is int
+                         and data["reviewed_terminal_ms"] == original_terminal_ms))
+                and original_terminal_ms <= data["not_before_ms"]
+                <= data["started_ms"] <= terminal_ms < not_before <= now)
+    except (OSError, ValueError, TypeError, KeyError, UnicodeError, DataValidationError):
         return False
 
 
@@ -145,6 +177,9 @@ def rotate_n50_ws_owner_epoch_once(
     recovery_not_before_ms:int|None=None,
     reviewed_recovery_terminal_ms:int|None=None,
     confirm_owner_reviewed_recovery:bool=False,
+    reviewed_previous_recovery_sha256:str|None=None,
+    reviewed_previous_recovery_terminal_ms:int|None=None,
+    confirm_owner_reviewed_successor:bool=False,
 ) -> dict[str,Any]:
     out=_report("owner_optin_required")
     if not all((
@@ -156,7 +191,16 @@ def rotate_n50_ws_owner_epoch_once(
     )):
         return out
     out["status"]="n50_ws_rotation_preflight_abstain"
-    recovery=(reviewed_recovery_claim_sha256 is not None or recovery_not_before_ms is not None
+    successor=(reviewed_previous_recovery_sha256 is not None
+               or reviewed_previous_recovery_terminal_ms is not None
+               or confirm_owner_reviewed_successor is not False)
+    if successor and (confirm_owner_reviewed_successor is not True
+                      or confirm_owner_reviewed_recovery is not True
+                      or type(reviewed_previous_recovery_sha256) is not str
+                      or type(reviewed_previous_recovery_terminal_ms) is not int):
+        out["status"]="n50_ws_reviewed_successor_optin_required"
+        return out
+    recovery=(successor or reviewed_recovery_claim_sha256 is not None or recovery_not_before_ms is not None
               or reviewed_recovery_terminal_ms is not None
               or confirm_owner_reviewed_recovery is not False)
     if recovery and (confirm_owner_reviewed_recovery is not True
@@ -218,6 +262,22 @@ def rotate_n50_ws_owner_epoch_once(
                               "reviewed_terminal_ms":reviewed_recovery_terminal_ms})
                 out["reviewed_recovery"]=True
                 out["prior_rotation_claim_preserved"]=True
+                if successor:
+                    if not _reviewed_previous_recovery(
+                        marker, old=old, now=now,
+                        expected_sha=reviewed_previous_recovery_sha256,
+                        original_sha=reviewed_recovery_claim_sha256,
+                        original_terminal_ms=reviewed_recovery_terminal_ms,
+                        terminal_ms=reviewed_previous_recovery_terminal_ms,
+                        not_before=recovery_not_before_ms,
+                    ):
+                        out["status"]="n50_ws_reviewed_successor_preflight_denied_no_get"
+                        return out
+                    marker=state_directory/(_SUCCESSOR_PREFIX+cohort_id+".claim")
+                    claim.update({"prior_recovery_claim_sha256":reviewed_previous_recovery_sha256,
+                                  "prior_recovery_terminal_ms":reviewed_previous_recovery_terminal_ms})
+                    out["reviewed_successor"]=True
+                    out["prior_recovery_claim_preserved"]=True
             if marker.exists() or marker.is_symlink():
                 out["status"]="n50_ws_rotation_already_attempted_no_get"
                 return out
