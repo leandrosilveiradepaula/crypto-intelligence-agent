@@ -13,7 +13,8 @@ from crypto_intelligence_agent.j3_derivatives_history_d536 import collect_deriva
 from crypto_intelligence_agent.j3_history_campaign_d546 import GETS_PER_BATCH,REQUEST_SPACING_SECONDS
 from crypto_intelligence_agent.j3_long_history_d528 import load_plan
 from crypto_intelligence_agent.j3_acquisition_permit_d551 import permit_for_campaign,permit_evidence
-from crypto_intelligence_agent.j3_mark_campaign_d547 import run_mark_campaign,replay_readiness
+from crypto_intelligence_agent.j3_mark_campaign_d547 import run_mark_campaign
+from crypto_intelligence_agent.j3_reviewed_development_gaps_d595 import reviewed_readiness, READY
 from crypto_intelligence_agent.j4_private_paper_ws_operator_d425 import _private_directory
 from crypto_intelligence_agent.market_data import MarketDataError,DataValidationError
 from scripts.run_j3_long_history_d528 import owner_lock,SAFE_FAILURES
@@ -77,9 +78,9 @@ def main(argv=None):
                             emit=emit,clock=time.monotonic,sleep=time.sleep)
                 code=1 if out["status"]=="campaign_stopped" else 0
             else:
-                out=replay_readiness(digest=plan.digest,trade=trade,mark=mark,
-                                     funding=derivatives("funding"))
-                code=0 if out["status"]=="ready" else 2
+                out=reviewed_readiness(home=home,plan=plan,trade=trade,mark=mark,
+                                       funding=derivatives("funding"))
+                code=0 if out["status"] in ("ready",READY) else 2
         emit(out)
         return code
     except (MarketDataError,J1BybitCaptureError,OSError,ValueError,TypeError,

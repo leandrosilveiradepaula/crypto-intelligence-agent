@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 
 from crypto_intelligence_agent.j3_combination_research_d520 import MAX_MATRIX_BYTES
 from crypto_intelligence_agent.j3_entry_research_d530 import MAX_BYTES as MAX_ENTRY_BYTES
@@ -13,6 +14,9 @@ from crypto_intelligence_agent.j3_exit_research_d531 import MAX_BYTES as MAX_EXI
 from crypto_intelligence_agent.j3_long_history_d528 import load_plan
 from crypto_intelligence_agent.j3_long_replay_d529 import run_long_replay, DEFAULT_STOPS, DEFAULT_HORIZONS
 from crypto_intelligence_agent.market_data import MarketDataError
+from crypto_intelligence_agent.j3_reviewed_development_gaps_d595 import (
+    evidence_applies, reviewed_preflight_from_disk, READY, require as require_review,
+)
 from crypto_intelligence_agent.paper_profile_d487 import snapshot
 from scripts.run_j2_j4_public_paper_resident_d453 import read_owner_paper_policy
 from scripts.run_j3_long_history_d528 import owner_lock
@@ -68,6 +72,21 @@ def main(argv=None):
                 exit_extra=f.read(MAX_EXIT_BYTES+1)
         stage="history_lock"
         with owner_lock(a.directory):
+            reviewed = None
+            # The registered annual financial D547 study only; other exploratory
+            # D529 grids retain their original behavior and cannot inherit a waiver.
+            if (a.days == 365 and a.partition == "development" and a.resolution == "5m"
+                    and a.preserve_recent_90d and a.research_max_horizon_hours == 2160
+                    and tuple(a.horizon_hours) == (48,168,720,1440,2160)
+                    and tuple(a.stop_grid_bps) == (150,)
+                    and a.observed_funding and a.separate_open_mark and a.target_diagnostics
+                    and a.exposure_diagnostics and tuple(a.maintenance_stress_bps) == (50,100,150)
+                    and a.strategy_names is not None and len(a.strategy_names) == 8
+                    and evidence_applies(plan)):
+                stage="reviewed_development_preflight"
+                readiness=reviewed_preflight_from_disk(a.directory,plan,lambda:time.time_ns()//1_000_000)
+                require_review(readiness["status"] in ("ready",READY))
+                reviewed=readiness.get("reviewed_trade_gap_evidence")
             stage="replay"
             report=run_long_replay(home=a.directory,plan=plan,owner_policy=policy,
                 matrix_raw=matrix,days=a.days,partition=a.partition,
@@ -84,6 +103,8 @@ def main(argv=None):
                 maintenance_stress_bps=a.maintenance_stress_bps,
                 progress=lambda n,total:print("D529 symbols processed: %d/%d"%(n,total),
                                              file=sys.stderr,flush=True))
+            if reviewed is not None:
+                report["reviewed_trade_gap_evidence"]=reviewed
         stage="profile_final_check"
         if snapshot(a.policy_file)["revision"]!=rev:
             raise ValueError("profile changed during replay")

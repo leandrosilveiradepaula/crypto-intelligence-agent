@@ -1,5 +1,10 @@
 # Estado operacional — J1 D360 aceita para pesquisa; J2/J3 prospectiva em preparação (15/11/2026 UTC)
 
+## 03/12/2026 — D595: tratar ausências observadas sem falsear cobertura
+
+D594 integrada merge47387b17fed372d58c3055a11e6a872f266e56cb/tree f401bd672ad096212893bf58381e06c2e819920c, CI47147998433/47147998500 SUCCESS; PO armou timer17:01:20 UTC (recibo e systemctl confirmados), execução ainda não observada nesta entrada. D592 publicou e concluiu dois lotes Mark Price: 48.200 e 96.040/5.587.323, 100 GET, trade 5.245.706/5.245.798, zero mark gaps. Job owner529d49b862c54a15bf68e665b7287e91 exit0 verificou1.496.689 negócios em arquivos Bybit LIT/MON e zero dentro dos dois prefixos faltantes; ambos development, ledger preservado. #788 comentário7385687038. D595 candidato mantém denominadores e D558, adiciona preflight revisado apenas para estes intervalos, vínculos relatório/contrato D549 e opt-in administrativo de executor D560 compatível após mark/funding completos. CI/revisão/instalação ainda pendentes; sem alteração de serviços agora. PAPER inventário93 encerradas, net pré-funding -6.23080081245, análise de custos e saídas #809 comentário7385686077, 2 abertas; gate E04 não satisfeito. Sem novas ordens reais/custo. Próximo: terminal D594 e continuidade mark, validação D595.
+
+
 ## 03/12/2026 — recuperação N50 após falha E02
 
 Logs reais da VPS: rotação anterior 02/12 00:01:22 UTC (4 GETs), E02 03/12 00:05:07 UTC (112 GETs), ambos abstention sem ativação; N2 restaurado. Logs de coleta após E02: 03/12 01:29:37 e 01:46:28 UTC, 50 GETs cada, último 5.202.675 rows, prova positiva de acesso posterior (não quota futura). D592 instalada e recibo owner ready/mark verificado; primeiro lote ainda sem confirmação na última leitura. D593 head c8a9f42fe74b069045f3955116fc80102bfc7a9d, suítes dirigidas VPS PASS, Linux e browser SUCCESS, Windows em andamento na leitura inicial. D594 candidato: único sucessor revisado, ambos claims preservados, uso dos helpers administrativos já pinados, staging sem publicar coletor, timer único na próxima janela causal. Sem ordens reais; sem tarefa local até CI e aprovação do pacote exato. #788/#809.
