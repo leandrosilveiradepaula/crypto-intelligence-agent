@@ -26,7 +26,12 @@ from crypto_intelligence_agent.j4_private_paper_ws_operator_d425 import _private
 from crypto_intelligence_agent.market_data import DataValidationError
 from crypto_intelligence_agent.paper_profile_d487 import snapshot
 from scripts.run_j3_frozen_validation_d549 import publish_once, read_private
-from scripts.run_j3_local_supervisor_d558 import read_state, history_lease, BASE, HISTORY
+from scripts.run_j3_local_supervisor_d558 import read_state, history_lease, BASE, HISTORY, STATE
+from scripts.run_j3_long_history_d528 import owner_lock
+from crypto_intelligence_agent.j3_independent_mark_d592 import read_review
+from crypto_intelligence_agent.j3_reviewed_development_gaps_d595 import (
+    evidence_applies, verified_development_gaps,
+)
 
 EXECUTOR = Path("/opt/cia-j3-research")
 PIN = "6c1b0b23cc5bfdd9874b9a13d8fa35a937407eec"
@@ -51,13 +56,30 @@ def require(condition):
         raise DataValidationError("D560 post-collection contract mismatch")
 
 
+def acquisition_eligible(io, state):
+    if state.mode == "complete":
+        require(state.dataset is None and state.coverage.mark_gaps == 0
+                and state.reason == "annual_acquisition_complete")
+        return True
+    # D592 keeps the old complete predicate truthful. Only its exact terminal
+    # after exhausting mark may enter the reviewed D595 path. No generic halt.
+    if (state.mode == "halted" and state.reason == "preflight_incomplete"
+            and state.dataset == "trade-5m" and not state.block_rest
+            and state.coverage.mark_gaps == 0
+            and state.coverage.mark_saved == state.coverage.mark_expected):
+        return io.reviewed_history_ready(state)
+    return False
+
+
 def orchestrate(io):
     """Adapter boundary: no second acquisition or reserved replay is possible."""
     state = io.state()
-    if state.mode != "complete":
+    try:
+        eligible = acquisition_eligible(io, state)
+    except BlockingIOError:
+        return {"status": "deferred_history_lock_busy"}
+    if not eligible:
         return {"status": "waiting_for_history", "acquisition_mode": state.mode}
-    require(state.dataset is None and state.coverage.mark_gaps == 0
-            and state.reason == "annual_acquisition_complete")
     io.verify_pin()
     if io.exists(DONE):
         if io.exists(REGISTRATION):
@@ -81,7 +103,8 @@ def orchestrate(io):
         if code != 0:
             io.publish(FAILURE, {"plan_sha256": state.plan_sha256, "exit_code": code})
             return {"status": "stopped_preflight_requires_review"}
-        io.publish(REPLAY_CLAIM, {"plan_sha256": state.plan_sha256, "executor_sha": PIN})
+        io.publish(REPLAY_CLAIM, {"plan_sha256": state.plan_sha256,
+                                  "executor_sha": getattr(io, "pin", PIN)})
         # Existing D547 task reacquires the history lock, repeats offline
         # readiness and publishes only a validated new report, never replaces.
         code = io.task("replay-annual-5m")
@@ -172,6 +195,37 @@ def execute_reserved(io, digest, comment_id):
 
 
 class Local:
+    def __init__(self, approved_executor_sha=None):
+        # Only a separately reviewed local systemd configuration may opt in to
+        # the new executor. The legacy installation stays on its exact PIN.
+        self.pin = PIN if approved_executor_sha is None else approved_executor_sha
+        require(type(self.pin) is str and re.fullmatch(r"[0-9a-f]{40}", self.pin))
+        self.reviewed_proof = None
+
+    def reviewed_history_ready(self, state):
+        if self.pin == PIN:
+            return False
+        self.verify_pin()
+        with history_lease():
+            require(read_state() == state)
+            home = _private_directory(HISTORY)
+            with owner_lock(home):
+                plan = load_plan(home)
+                require(plan.digest == state.plan_sha256 and evidence_applies(plan))
+                review = read_review(STATE, state)
+                require(review is not None)
+                proof = verified_development_gaps(home, plan)
+                require((proof["trade_saved"], proof["trade_expected"], proof["gap_ledger_sha256"],
+                         proof["reviewed_development_missing_rows"]) ==
+                        (state.coverage.trade_saved, state.coverage.trade_expected,
+                         review.ledger_sha256, review.missing))
+                self.reviewed_proof = proof
+        return True
+
+    def verify_development_review(self, report):
+        if self.reviewed_proof is not None:
+            require(report.get("reviewed_trade_gap_evidence") == self.reviewed_proof)
+
     def state(self):
         return read_state()
 
@@ -184,7 +238,7 @@ class Local:
         git = ["/usr/bin/git", "-c", "safe.directory=" + str(EXECUTOR / "repo"),
                "-C", str(EXECUTOR / "repo")]
         require(subprocess.check_output(git + ["rev-parse", "HEAD"], text=True,
-                                        timeout=10).strip() == PIN)
+                                        timeout=10).strip() == self.pin)
         require(not subprocess.check_output(
             git + ["--no-optional-locks", "status", "--porcelain", "--untracked-files=no"],
             text=True, timeout=30).strip())
@@ -210,6 +264,9 @@ class Local:
 
     def verified_frozen(self, state):
         receipt = self.read_record(DONE)
+        if self.reviewed_proof is not None:
+            self.verify_development_review(decode_json(
+                read_private(self.home, FINE, MAX_REPORT_BYTES), MAX_REPORT_BYTES))
         require(receipt["status"] == "frozen_register_digest_before_validation"
                 and receipt["plan_sha256"] == state.plan_sha256
                 and receipt["scenario_count"] == 240
@@ -220,7 +277,7 @@ class Local:
 
     def register(self, digest, comment_id):
         state = self.state()
-        require(state.mode == "complete" and state.dataset is None and not self.exists(FAILURE))
+        require(acquisition_eligible(self, state) and not self.exists(FAILURE))
         self.verify_pin()
         with history_lease():
             receipt = self.verified_frozen(state)
@@ -295,8 +352,10 @@ class Local:
                               cwd=EXECUTOR / "repo", check=False).returncode
 
     def compare(self, plan_digest):
-        result = compare_annual_reports(
-            self.hourly(), read_private(self.home, FINE, MAX_REPORT_BYTES))
+        fine = read_private(self.home, FINE, MAX_REPORT_BYTES)
+        if self.reviewed_proof is not None:
+            self.verify_development_review(decode_json(fine, MAX_REPORT_BYTES))
+        result = compare_annual_reports(self.hourly(), fine)
         require(result["plan_sha256"] == plan_digest and result["scenario_count"] == 240)
         return {k: result[k] for k in ("plan_sha256", "hourly_report_sha256",
                                       "five_minute_report_sha256", "scenario_count")}
@@ -340,11 +399,12 @@ def main(argv=None):
     parser.add_argument("--register-contract-sha256")
     parser.add_argument("--registered-github-comment-id", type=int)
     parser.add_argument("--confirm-external-registration", action="store_true")
+    parser.add_argument("--approved-executor-sha", help="Separately reviewed local executor publication")
     args = parser.parse_args(argv)
     os.umask(0o077)
     try:
         require(os.getuid() == os.geteuid() != 0)
-        local = Local()
+        local = Local(args.approved_executor_sha)
         if (args.register_contract_sha256 is not None or
                 args.registered_github_comment_id is not None or
                 args.confirm_external_registration):

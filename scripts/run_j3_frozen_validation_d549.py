@@ -23,6 +23,9 @@ from crypto_intelligence_agent.j3_frozen_validation_d549 import (
 )
 from crypto_intelligence_agent.j3_long_history_d528 import load_plan, canonical
 from crypto_intelligence_agent.j3_long_replay_d529 import run_long_replay
+from crypto_intelligence_agent.j3_reviewed_development_gaps_d595 import (
+    evidence_applies, verified_development_gaps,
+)
 from crypto_intelligence_agent.j4_private_paper_ws_operator_d425 import _owner_file, _private_directory
 from crypto_intelligence_agent.market_data import MarketDataError
 from crypto_intelligence_agent.paper_profile_d487 import snapshot
@@ -95,6 +98,15 @@ def run(args):
         policy = read_owner_paper_policy(args.policy_file)
         require(snapshot(args.policy_file)["revision"] == revision)
         source = read_private(reports, DEVELOPMENT_NAME, MAX_REPORT_BYTES)
+        # The original report digest binds the reviewed evidence to D549.
+        # Revalidate only the known development prefixes, never reserved prices.
+        source_obj = decode_json(source, MAX_REPORT_BYTES)
+        if evidence_applies(plan):
+            require(source_obj.get("reviewed_trade_gap_evidence") ==
+                    verified_development_gaps(home, plan))
+        else:
+            require("reviewed_trade_gap_evidence" not in source_obj)
+        del source_obj
         raw = build_contract(source, plan=plan, owner_policy=policy,
             profile_revision=revision, matrix_raw=matrix, entry_raw=entry, exit_raw=exits)
         contract_sha = digest(raw)

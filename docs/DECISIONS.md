@@ -1,5 +1,10 @@
 # Decisões do produto
 
+## D595 — exceção documentada de cobertura no desenvolvimento (03/12/2026)
+
+Os dois prefixos de trade faltantes (92 velas) têm evidência independente de zero negócios nos arquivos públicos examinados (não garantia de arquivo completo), fora das reservas D549. Preservar plano, denominador, dados/ledger, D558 e exclusão causal D529. Somente preflight offline com Mark Price integral, funding query completo e identidade exata da evidência pode autorizar o estudo anual com status distinto; relatório e contrato devem vincular evidência. D560 opt-in por executor aprovado localmente, sem reinterpretar halt genérico. Sem publicação durante aquisição/recuperação ativa, alteração de perfil ou ordens. Ver docs/J3_REVIEWED_DEVELOPMENT_GAPS_D595.md. CI e execução ainda pendentes.
+
+
 ## D594 — recuperação sucessora única após dois terminais revisados (03/12/2026)
 
 Preservar ambos os claims E02 e permitir uma nova captura expressamente revisada, vinculada a ambos e a evidência posterior de aquisição real (50 GETs e 5.202.675 rows às 01:46:28 UTC). Não inferir causa da falha, não impor cooldown fixo de 24h. Usar correção D593, estado efetivo D592, guardas existentes, janela causal real e rollback N2/D384. Admin local arma apenas uma execução, sem publicação do coletor ou alteração de perfil. Ver docs/J1_N50_REVIEWED_SUCCESSOR_D594.md. Código candidato; CI, revisão e execução real pendentes.
