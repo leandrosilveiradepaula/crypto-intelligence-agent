@@ -1,5 +1,15 @@
 # Decisões do produto
 
+## D597 — adendo 04/12: ausência anterior à fronteira D529
+
+Somente o início anual e primeira hora completa de lançamento delimitam a faixa de mark efetivamente lida. In-year ausente só antes dessa fronteira e dentro de prefixo D595 revalidado do mesmo ativo. Não declarar completude canônica, não sintetizar mark. Novas ausências no intervalo requerido continuam bloqueantes.
+
+
+## D597 — separar cobertura arquivística de cobertura anual necessária
+
+As ausências mark observadas (14 velas) precedem integralmente o intervalo anual. Não reduzir denominador, fabricar preços nem repetir GET. Reaproveitar rows D589 somente na leitura anual explicitamente opt-in e somente se todas as ausências da página precedem o ano. Prova offline de todas as páginas, nenhuma outra ausência, funding query completo, relatório/contrato vinculados e terminal D560 revisado. Parametrizar o publisher D596 com SHA/tree exatos para evitar instalação intermediária. Ver docs/J3_PREPERIOD_MARK_D597.md. Código candidato; CI/publicação/replay pendentes.
+
+
 ## D599 — separar publicação de painel e motor PAPER
 
 O instalador D598 corrigiu a latência comprovada, mas o fluxo conjunto ainda acoplava painel, motor e coleta anual. Por solicitação do PO, manter um único comando com transações independentes, rollback e reconhecimento do componente já selecionado. Painel: proteger perfil, catálogo de laboratório e projeções financeiras, sem depender de posição flat, N50 ou relatório anual. Motor: manter flat, intenção terminal e saúde N50, sem depender de leitura HTTP ou coleta anual ociosa; ativar no rollover natural. Não modificar recursos, dados, timers ou sinais. Ver docs/PAPER_ISOLATED_RELEASE_D599.md. Candidato ainda não publicado.

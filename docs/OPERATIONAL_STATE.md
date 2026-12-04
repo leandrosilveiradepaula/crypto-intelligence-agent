@@ -1,5 +1,15 @@
 # Estado operacional — J1 D360 aceita para pesquisa; J2/J3 prospectiva em preparação (15/11/2026 UTC)
 
+## 04/12/2026 — D597: limite efetivo de leitura por ativo
+
+Nova página LIT tem 3 ausências antes da hora completa inicial D529 e contidas no prefixo D595; conservar dados, aplicar somente exceção comprovada de pré-exposição, nunca lacuna no intervalo lido. Ver D597 receipt v2. D599 integrada fce4a286458d6834a8344501512b88bc3f3526c7/tree a08209038f5940ce1d05c83ef7d03ecb50ceb5fd, CI verde, comando isolado entregue, release ainda pendente. Mark2.108.403/5.587.323 (37,74%), N50 11h 50/50, D592 ativa. Jobb354eb94c2944a508725ed654f463ebf comprovou 3 páginas/17 gaps. Sem ordens/custos.
+
+
+## 03/12/2026 20:52 UTC — Mark Price pré-período e atualização PAPER elegível
+
+D596 integrada817498a4989ea8ffaa7313d7df8f8328892ba9d1/tree3177ea11988970f0493b0ffb872a5b7154862420 CI47160765121/47160765316 SUCCESS review6178348718. VPS job2d35b98c264c4e9d8f75a28ebfff6bd0 exit0: mark477565/5587323, duas páginas D589,1986 observações,14 ausências pré-início anual (MON13/PIEVERSE1), ledger trade intacto; PAPER95 CLOSED,0 abertas,95 FILLED+4 CANCELLED, net pré-funding -6.485553402450. Comando E04 local entregue, publicação ainda não confirmada. D597 candidato: critério por período real e reaproveitamento validado das observações D589 somente na leitura anual; não muda coleta/canonical counts, não aceita gaps anuais, funding continua obrigatório. Consolidar publicação offline D596/D597 em uma intervenção após CI. Sem ordens reais/custo.
+
+
 ## 03/12/2026 21:32 UTC — reduzir dependências administrativas E04
 
 E04 anterior abortou panel_initial_readback (8s); D598 integrado f4c1f6fac9f4807d3f442989e3f13274669c4f83, tree 43983b427f6a1261ef20eeec6cd18107da03cf56, CI47205890419/47205890760 SUCCESS; prova real exata job24a64a53387641f09578cd8db3ae5ee4 PASS18.421s, D580/D591 projeções equivalentes. Ambos serviços ainda D580; E04 staged1b2fce0c. Mark525405/5587323, N50 continua. D599 prepara independência das duas publicações e preserva gates próprios, sem esperar aquisição anual ociosa. Não publicar outro script antes de validar; D597 CI corrigida SUCCESS, integração pendente por base alterada. #796/#788. Sem ordens/custo.
