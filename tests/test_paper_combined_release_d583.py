@@ -253,8 +253,52 @@ class E04ConsolidatedReleaseTests(unittest.TestCase):
         self.assertIn('/usr/bin/timeout --signal=TERM --kill-after=5s 90s',SOURCE)
         self.assertIn('deadline=time.monotonic()+85',SOURCE)
         self.assertIn('D598_PANEL_READBACK_FAILED stage=',SOURCE)
-        self.assertIn('PANEL_READY_DEADLINE=$((SECONDS+110))',SOURCE)
-        self.assertIn('for attempt in $(seq 1 3)',SOURCE)
+        self.assertIn('/usr/bin/timeout --signal=TERM --kill-after=5s 65s',SOURCE)
+        self.assertIn('wait_panel_listener || die isolated_panel_listener',SOURCE)
+        self.assertIn('wait_panel_listener || die new_panel_listener',SOURCE)
+        self.assertNotIn('for attempt in $(seq 1 3)',SOURCE)
+
+    def test_listener_waits_through_delayed_start_and_has_bounded_failure(self):
+        import errno
+        block=re.findall(r"<<'PANEL_READY_PY'[^\n]*\n(.*?)\nPANEL_READY_PY(?:\n|$)",SOURCE,re.S)[0]
+        class Clock:
+            now=0.0
+            def monotonic(self):
+                return self.now
+            def sleep(self,seconds):
+                self.now+=seconds
+        class Connected:
+            def __enter__(self):
+                return self
+            def __exit__(self,*args):
+                pass
+        for ready_at in (0,4.6,11,59,None):
+            clock=Clock()
+            attempts=[]
+            def connect(address,timeout):
+                self.assertEqual(address,("127.0.0.1",8766))
+                self.assertGreater(timeout,0)
+                self.assertLessEqual(timeout,1)
+                attempts.append(clock.now)
+                if ready_at is not None and clock.now>=ready_at:
+                    return Connected()
+                raise ConnectionRefusedError(errno.ECONNREFUSED,"not listening")
+            with self.subTest(ready_at=ready_at), \
+                 patch("time.monotonic",clock.monotonic), \
+                 patch("time.sleep",clock.sleep), \
+                 patch("socket.create_connection",side_effect=connect),redirect_stdout(io.StringIO()):
+                if ready_at is None:
+                    with self.assertRaisesRegex(SystemExit,"D600_PANEL_LISTENER_TIMEOUT"):
+                        exec(compile(block,"panel_readiness","exec"),{})
+                    self.assertEqual(clock.now,60)
+                else:
+                    exec(compile(block,"panel_readiness","exec"),{})
+                    self.assertGreaterEqual(clock.now,ready_at)
+                    self.assertLess(clock.now,60)
+                self.assertLessEqual(len(attempts),120)
+        with patch("socket.create_connection",side_effect=PermissionError(errno.EACCES,"denied")):
+            with self.assertRaises(PermissionError):
+                exec(compile(block,"panel_readiness","exec"),{})
 
     def test_consolidated_pin_and_legacy_guards_retained(self):
         self.assertIn("1b2fce0cbd5c564081fa38a9f8349f2cd4603bb5",SOURCE)
