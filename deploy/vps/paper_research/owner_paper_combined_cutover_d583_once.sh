@@ -433,6 +433,29 @@ with _read_database(home/"paper-orders.sqlite",_TABLES,"paper_order_meta",_VERSI
 INVENTORY_PY
   )
 }
+# Type=simple is active before Python binds. Wait for real local readiness.
+wait_panel_listener() {
+  /usr/bin/timeout --signal=TERM --kill-after=5s 65s "$ROOT_PY" -I -B - <<'PANEL_READY_PY' || return 1
+import errno,socket,time
+deadline=time.monotonic()+60
+while True:
+    remaining=deadline-time.monotonic()
+    if remaining<=0:
+        raise SystemExit("D600_PANEL_LISTENER_TIMEOUT")
+    try:
+        with socket.create_connection(("127.0.0.1",8766),timeout=min(1,remaining)):
+            break
+    except OSError as exc:
+        if not isinstance(exc,TimeoutError) and exc.errno not in (errno.ECONNREFUSED,errno.ETIMEDOUT):
+            raise
+    remaining=deadline-time.monotonic()
+    if remaining>0:
+        time.sleep(min(.5,remaining))
+print("D600_PANEL_LISTENER_READY",flush=True)
+PANEL_READY_PY
+  test "$(systemctl is-active "$PANEL")" = active &&
+    test "$(systemctl show -P WorkingDirectory "$PANEL")" = "$NEW"
+}
 panel_snapshot() {
   local inventory="" scope="${2:-combined}"
   if (( E04==1 )) && [ "$scope" != panel ]; then inventory="$(owner_intent_inventory)" || return 1; fi
@@ -690,17 +713,9 @@ if (( ISOLATED_PANEL==1 )); then
     test "$(exec_identity "$PANEL")" = "$PANEL_EXEC" &&
     test "$(systemctl show -P MemoryMax "$PANEL")" = 201326592 || die panel_config
   systemctl start "$PANEL"
-  READY=0
-  PANEL_READY_DEADLINE=$((SECONDS+110))
-  for attempt in $(seq 1 3); do
-    if AFTER="$(panel_snapshot after panel)" && test "$BEFORE" = "$AFTER"; then
-      READY=1
-      break
-    fi
-    (( SECONDS < PANEL_READY_DEADLINE )) || break
-    sleep 1
-  done
-  test "$READY" = 1 && kill -0 "$LOCK_PID" &&
+  wait_panel_listener || die isolated_panel_listener
+  AFTER="$(panel_snapshot after panel)" || die isolated_panel_readback
+  test "$BEFORE" = "$AFTER" && kill -0 "$LOCK_PID" &&
     test "$(systemctl is-active "$PANEL")" = active || die isolated_panel_readback
   RELEASED=1
   echo D599_PANEL_RELEASE=PASS
@@ -783,20 +798,10 @@ test "$(systemctl show -P WorkingDirectory "$PANEL")" = "$NEW" &&
 test "$(exec_identity "$PANEL")" = "$PANEL_EXEC" &&
 test "$(systemctl show -P MemoryMax "$PANEL")" = 201326592 || die panel_config
 systemctl start "$PANEL"
-READY=0
-# A new listener can need a moment to become ready. Do not loop through
-# ten long snapshots or continue across a new acquisition window.
-PANEL_READY_DEADLINE=$((SECONDS+110))
-for attempt in $(seq 1 3); do
-  acquisition_idle || die history_or_annual_active
-  if AFTER="$(panel_snapshot after)" && test "$BEFORE" = "$AFTER"; then
-    READY=1
-    break
-  fi
-  (( SECONDS < PANEL_READY_DEADLINE )) || break
-  sleep 1
-done
-test "$READY" = 1 || die new_panel_readback
+wait_panel_listener || die new_panel_listener
+acquisition_idle || die history_or_annual_active
+AFTER="$(panel_snapshot after)" || die new_panel_readback
+test "$BEFORE" = "$AFTER" || die new_panel_readback
 kill -0 "$LOCK_PID" && motor_same || die motor_transition_or_profile_lock
 test "$(other_config)" = "$OTHER_CONFIG" && timers_ready || die other_units_changed
 test "$(panel_snapshot after)" = "$BEFORE" || die final_paper_changed
