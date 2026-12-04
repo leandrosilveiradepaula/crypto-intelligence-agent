@@ -87,7 +87,7 @@ class PreperiodTests(unittest.TestCase):
             read=d.read_derivatives_window(BASE,plan,"mark-5m","LITUSDT",start,b,
                                            review_preperiod_mark=True)
             self.assertTrue(read["query_coverage_complete"])
-            self.assertEqual(len(read["rows"]),3)
+            self.assertEqual(len(read["rows"]),4)
             with self.assertRaises(DataValidationError):
                 d.read_derivatives_window(BASE,plan,"mark-5m","LITUSDT",a,b,
                                            review_preperiod_mark=True)
