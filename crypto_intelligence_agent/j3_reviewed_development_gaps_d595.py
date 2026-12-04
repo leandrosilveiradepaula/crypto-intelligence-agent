@@ -144,8 +144,9 @@ def reviewed_readiness(*, home, plan, trade, mark, funding):
                  and original["deferred_mark_missing_rows"] == 0)
     # A quarantined page is still excluded from canonical saved_rows. If
     # ALL otherwise unqueried pages are the validated deferred observations
-    # and every missing timestamp is strictly before the annual start, the
-    # requested annual mark interval is covered. Never waive an in-year gap.
+    # and every missing timestamp precedes the actual D529 derivative read
+    # start (in-year absences additionally require the reviewed D595 prefix),
+    # the required mark interval is covered. Never waive an exposure-time gap.
     preperiod = None
     deferred = original["deferred_mark_windows"]
     observed = original["deferred_mark_observed_rows"]

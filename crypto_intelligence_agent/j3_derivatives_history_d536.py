@@ -329,14 +329,24 @@ def collect_derivatives(*,home,plan,days,kind,client=None,wall_ms,budget=MAX_GET
             **permit_evidence(acquisition_permit)}
 
 
-def _reviewed_preperiod_mark_page(home,plan,symbol,start,end):
-    """Return validated D589 rows only if EVERY missing bar precedes the year.
+def _annual_mark_required_start(plan,symbol):
+    # D529 starts its derivative history at max(partition start, launch
+    # rounded up to the next complete hour). Never waive a mark at or after
+    # that boundary, even if a trade bar there is also missing.
+    launch=dict(plan.members)[symbol]
+    return max(plan.cutoff_ms-365*DAY,((launch+HOUR_MS-1)//HOUR_MS)*HOUR_MS)
 
-    Keep the original quarantine file and canonical coverage unchanged. A
-    page may overlap the requested year, but none of its omissions may do so.
+
+def _reviewed_preperiod_mark_page(home,plan,symbol,start,end):
+    """Reuse validated observations, never synthesize missing prices.
+
+    Missing bars may precede the annual start. An in-year missing bar must
+    also precede the D529 derivative read boundary and lie in an independently
+    reviewed, locally absent D595 development trade prefix of the same asset.
     """
     annual_start=plan.cutoff_ms-365*DAY
-    if start>=annual_start:
+    required_start=_annual_mark_required_start(plan,symbol)
+    if start>=required_start:
         return None
     name=_page_name(plan,"mark-5m",symbol,start,end)
     gap_name="d589-gap-"+name
@@ -352,8 +362,25 @@ def _reviewed_preperiod_mark_page(home,plan,symbol,start,end):
         raise DataValidationError("D597 deferred page changed")
     dt=interval_duration_ms("5m")
     missing=sorted(set(range(start,end,dt))-{row[0] for row in rows})
-    if not missing or missing[-1]>=annual_start:
+    if not missing or missing[-1]>=required_start:
         return None
+    inside=[t for t in missing if t>=annual_start]
+    if inside:
+        # Import lazily; the strict D595 evidence revalidates the exact
+        # immutable plan, ledger, development-only prefixes and local bars.
+        from .j3_reviewed_development_gaps_d595 import (
+            evidence_applies, read_evidence, verified_development_gaps,
+        )
+        if not evidence_applies(plan):
+            return None
+        proof=verified_development_gaps(home,plan)
+        evidence,evidence_sha=read_evidence()
+        if proof["evidence_sha256"]!=evidence_sha:
+            raise DataValidationError("D597 reviewed trade evidence changed")
+        prefixes=[(x["start_ms"],x["end_ms"]) for x in evidence["ranges"]
+                  if x["symbol"]==symbol]
+        if not all(any(a<=t and t+dt<=b for a,b in prefixes) for t in inside):
+            return None
     ranges=[]
     for t in missing:
         if ranges and ranges[-1][1]==t:
@@ -363,14 +390,17 @@ def _reviewed_preperiod_mark_page(home,plan,symbol,start,end):
     return rows, {"symbol":symbol,"page_start_ms":start,"page_end_ms":end,
                   "quarantine_sha256":sha256(raw).hexdigest(),
                   "observed_rows":len(rows),"missing_rows":len(missing),
+                  "required_replay_start_ms":required_start,
+                  "missing_inside_annual_rows":len(inside),
                   "missing_ranges_ms":ranges}
 
 
 def verified_preperiod_mark_gaps(home,plan):
     """Evidence for all deferred annual mark pages; no reserved price analysis.
 
-    An unexpected page or any absence in the annual interval remains a hard
-    blocker. Only pages starting before the year are read on this path.
+    An unexpected page, a gap at or after the D529 read boundary, or an
+    in-year gap outside a reviewed development prefix remains a hard blocker.
+    Pages starting at or after the required boundary are not read here.
     """
     plan=decode_plan(plan.encode())
     pending=set(home.glob("d589-gap-d536-*.json"))
@@ -388,12 +418,15 @@ def verified_preperiod_mark_gaps(home,plan):
         pages.append(result[1])
     if pending or not pages:
         raise DataValidationError("D597 unexpected deferred mark page")
-    return {"schema":"d597-preperiod-mark-evidence-v1","plan_sha256":plan.digest,
+    inside=sum(p["missing_inside_annual_rows"] for p in pages)
+    return {"schema":"d597-required-mark-evidence-v2","plan_sha256":plan.digest,
             "annual_start_ms":plan.cutoff_ms-365*DAY,"annual_end_ms":plan.cutoff_ms,
             "deferred_pages":len(pages),
             "observed_rows":sum(p["observed_rows"] for p in pages),
             "missing_rows":sum(p["missing_rows"] for p in pages),
-            "pages":pages,"all_missing_outside_annual":True,
+            "pages":pages,"missing_inside_annual_rows":inside,
+            "all_missing_outside_annual":inside==0,
+            "all_missing_before_required_replay_start":True,
             "canonical_mark_coverage_complete":False,"synthetic_candles":False,
             "public_gets":0,"orders_sent":False}
 
@@ -407,7 +440,8 @@ def read_derivatives_window(home,plan,kind,symbol,start,end,*,review_preperiod_m
     plan=decode_plan(plan.encode())
     if (type(review_preperiod_mark) is not bool or
             (review_preperiod_mark and (kind!="mark-5m" or type(start) is not int or
-                                         start<plan.cutoff_ms-365*DAY))):
+                                         symbol not in dict(plan.members) or
+                                         start<_annual_mark_required_start(plan,symbol)))):
         raise DataValidationError("D597 explicit annual mark read scope")
     if (kind not in KINDS or symbol not in dict(plan.members)
             or type(start) is not int or type(end) is not int

@@ -1,5 +1,10 @@
 # Decisões do produto
 
+## D597 — adendo 04/12: ausência anterior à fronteira D529
+
+Somente o início anual e primeira hora completa de lançamento delimitam a faixa de mark efetivamente lida. In-year ausente só antes dessa fronteira e dentro de prefixo D595 revalidado do mesmo ativo. Não declarar completude canônica, não sintetizar mark. Novas ausências no intervalo requerido continuam bloqueantes.
+
+
 ## D597 — separar cobertura arquivística de cobertura anual necessária
 
 As ausências mark observadas (14 velas) precedem integralmente o intervalo anual. Não reduzir denominador, fabricar preços nem repetir GET. Reaproveitar rows D589 somente na leitura anual explicitamente opt-in e somente se todas as ausências da página precedem o ano. Prova offline de todas as páginas, nenhuma outra ausência, funding query completo, relatório/contrato vinculados e terminal D560 revisado. Parametrizar o publisher D596 com SHA/tree exatos para evitar instalação intermediária. Ver docs/J3_PREPERIOD_MARK_D597.md. Código candidato; CI/publicação/replay pendentes.

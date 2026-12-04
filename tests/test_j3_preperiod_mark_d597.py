@@ -61,6 +61,47 @@ class PreperiodTests(unittest.TestCase):
         self.assertFalse(new["query_coverage_complete"])
         self.assertEqual(new["rows"],())
 
+    def test_in_year_prefix_requires_review_and_precedes_first_hour(self):
+        a=START+DT
+        b=START+15*DT
+        plan=SimpleNamespace(cutoff_ms=PLAN.cutoff_ms,digest="b"*64,
+             source_mode=PLAN.source_mode,members=(("LITUSDT",a-1),),
+             encode=lambda:b"fixture")
+        gap=BASE/("d589-gap-"+d._page_name(plan,"mark-5m","LITUSDT",a,b))
+        rows=[[i,"1","1","1","1"] for i in range(a+3*DT,b,DT)]
+        self.decode_plan.return_value=plan
+        self.jobs.return_value=[("LITUSDT",a,b)]
+        self._read_saved_page.return_value=rows
+        with patch.object(Path,"exists",lambda path:path==gap), \
+             patch.object(Path,"glob",return_value=[gap]), \
+             patch(MOD+".evidence_applies",return_value=True) as applies, \
+             patch(MOD+".verified_development_gaps",return_value={"evidence_sha256":"c"*64}), \
+             patch(MOD+".read_evidence",return_value=({"ranges":[
+                {"symbol":"LITUSDT","start_ms":a,"end_ms":a+3*DT}]},"c"*64)) as evidence:
+            proof=d.verified_preperiod_mark_gaps(BASE,plan)
+            self.assertEqual(proof["missing_inside_annual_rows"],3)
+            self.assertFalse(proof["all_missing_outside_annual"])
+            self.assertTrue(proof["all_missing_before_required_replay_start"])
+            start=START+12*DT
+            self.assertEqual(proof["pages"][0]["required_replay_start_ms"],start)
+            read=d.read_derivatives_window(BASE,plan,"mark-5m","LITUSDT",start,b,
+                                           review_preperiod_mark=True)
+            self.assertTrue(read["query_coverage_complete"])
+            self.assertEqual(len(read["rows"]),3)
+            with self.assertRaises(DataValidationError):
+                d.read_derivatives_window(BASE,plan,"mark-5m","LITUSDT",a,b,
+                                           review_preperiod_mark=True)
+            applies.return_value=False
+            self.assertIsNone(d.verified_preperiod_mark_gaps(BASE,plan))
+            applies.return_value=True
+            evidence.return_value=({"ranges":[{"symbol":"MONUSDT","start_ms":a,
+                                                  "end_ms":b}]},"c"*64)
+            self.assertIsNone(d.verified_preperiod_mark_gaps(BASE,plan))
+            evidence.return_value=({"ranges":[{"symbol":"LITUSDT","start_ms":a,
+                                                  "end_ms":b}]},"c"*64)
+            self._read_saved_page.return_value=[row for row in rows if row[0]!=start]
+            self.assertIsNone(d.verified_preperiod_mark_gaps(BASE,plan))
+
     def test_preflight_requires_all_other_pages_and_funding(self):
         e,plan,ledger=inputs()
         trade=dict(dataset="trade-5m",requested_days=365,public_gets=0,
