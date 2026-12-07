@@ -126,7 +126,9 @@ def run_finite_n50_paper_streams(
     injections = kline_session_factory is not None
     if handoff_evidence is not None:
         from .j4_held_warmup_handoff_d626 import HeldWarmupHandoff
-        if injections or type(handoff_evidence) is not HeldWarmupHandoff or handoff_evidence.main_expected is None:
+        if (injections or type(handoff_evidence) is not HeldWarmupHandoff
+                or handoff_evidence.main_expected is None or handoff_evidence.joined_ms is None
+                or (handoff_evidence.worker is not None and handoff_evidence.worker.is_alive())):
             raise DataValidationError("D626 joined real held handoff required")
     if injections:
         if (not callable(kline_session_factory)
