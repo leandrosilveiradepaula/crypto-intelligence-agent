@@ -505,9 +505,13 @@ def run_dynamic_public_paper_lease_once(
     risk_home=None
     if observe_public_risk_tiers and rest_history is not None:
         from .j4_private_paper_ws_operator_d425 import _private_directory
-        risk_home=_private_directory(private_paper_directory)/"d625-risk-evidence"
-        risk_home.mkdir(mode=0o700,exist_ok=True)
-        _private_directory(risk_home)
+        try:
+            risk_home=_private_directory(private_paper_directory)/"d625-risk-evidence"
+            risk_home.mkdir(mode=0o700,exist_ok=True)
+            _private_directory(risk_home)
+        except (DataValidationError,OSError):
+            # Auxiliary risk evidence must not block the original stop path.
+            risk_home=None
     contract_source = (
         AsyncPublicPaperContractTerms(
             snapshot=pinned.selected,
@@ -545,14 +549,14 @@ def run_dynamic_public_paper_lease_once(
         public_contract_source=contract_source,
         **({"stop_requested": stop_requested} if stop_requested is not None else {}),
     )
-    tier_report=None
+    tier_report={"status":"public_tier_reference_unavailable","orders_sent":False}
     if risk_home is not None:
         try:
             tier_report=risk.inspect_public_tier_reference(risk_home)
         except (DataGapError,DataValidationError,OSError,ValueError,TypeError,ArithmeticError,KeyError):
             tier_report={"status":"public_tier_reference_unavailable","orders_sent":False}
     return {
-        **({"d625_tier_reference_at_lease_end":tier_report} if risk_home is not None else {}),
+        **({"d625_tier_reference_at_lease_end":tier_report} if observe_public_risk_tiers else {}),
         "schema_version": "d450-dynamic-public-n50-paper-lease-v1",
         "status": lease["status"],
         "rolling_volume_selection": pinned.sanitized_report(),

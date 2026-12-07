@@ -528,11 +528,20 @@ def run_resident_paper_observer(
         if type(envelope.get("d625_tier_reference_at_lease_end")) is dict:
             # Only aggregate diagnostic fields, never symbols/position IDs.
             tier=envelope["d625_tier_reference_at_lease_end"]
-            summary["d625_tier_reference"]={k:tier[k] for k in (
-                "status","active_positions","positions_with_threshold","missing_or_stale_mark",
+            tier_summary={k:tier[k] for k in (
+                "status","as_of_ms","active_positions","positions_with_threshold","missing_or_stale_mark",
                 "missing_or_stale_tier","at_or_beyond_conditional_threshold",
                 "complete_active_reference_coverage","minimum_conditional_distance_pct",
                 "account_risk_tier_verified","liquidation_verified","orders_sent") if k in tier}
+            try:
+                _atomic_private_write(home,"paper-last-tier-reference-d625.json",
+                    json.dumps({"schema":"d625-last-paper-tier-reference-v1",
+                        "observed_at_ms":clock_ms(),"reference":tier_summary,
+                        "orders_sent":False,"session_continues_after_return":False},
+                        sort_keys=True,separators=(",",":")).encode("ascii"))
+            except (OSError,DataValidationError):
+                print(json.dumps({"status":"d625_auxiliary_evidence_write_failed",
+                                  "orders_sent":False}),flush=True)
         _atomic_private_write(
             home, _LEASE_DIAGNOSTICS_FILE,
             json.dumps(summary, sort_keys=True, separators=(",", ":")).encode("ascii"),

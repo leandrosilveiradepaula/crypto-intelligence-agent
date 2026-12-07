@@ -200,7 +200,7 @@ def verify_installed_interlock(activation,command,expected_guard,*,current_repo)
     pid=command("show","-P","MainPID",PAPER_SERVICE)
     _require(pid.isdecimal())
     if int(pid)>0:
-        _require(Path("/proc") .joinpath(pid,"cwd").resolve(strict=True)==work)
+        _require(Path("/proc").joinpath(pid,"cwd").resolve(strict=True)==work)
         cmd=Path("/proc").joinpath(pid,"cmdline").read_bytes().split(b"\0")
         _require(b"--serialize-rest-with-history" in cmd)
     else:

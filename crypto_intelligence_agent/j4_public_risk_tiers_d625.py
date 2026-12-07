@@ -161,8 +161,10 @@ def decode_snapshot(raw):
 
 def archive_snapshot(home:Path,snapshot:RiskSnapshot):
     home=_private_directory(home)
+    import shutil
     raw=snapshot.encode()
-    _require(decode_snapshot(raw)==snapshot)
+    _require(decode_snapshot(raw)==snapshot and shutil.disk_usage(home).free>=1024**3)
+    _require(sum(1 for p in home.iterdir() if _NAME.fullmatch(p.name))<MAX_ARCHIVES)
     return _atomic_page(home,snapshot.name,raw)
 
 
