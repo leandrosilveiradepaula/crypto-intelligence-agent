@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## Entrega funcional PAPER — prioridade do PO em 07/12/2026
+
+J1/D602: concluir publicação coordenada do código N50, manter universo e fechar 50/50; evidência real do fechamento 14:00 UTC após D384 já PASS. J5: eliminar latência do painel (23s em /api/paper-session), histórico paginado, manter leitura íntegra, configurar acesso privado autenticado e UX mobile. J2/J4: validar funcionalidade existente por fluxo entrada automática PAPER → posição → stop/alvos/parciais/runner → histórico; não exigir ganho. J6: recuperação/reinício, estado/alertas, demonstração integrada e aceite funcional. J3/J7: novas pesquisas e seleção de estratégias pausadas; resultados preservados. Não reabrir base anual ou D549, não usar live, manter perfil atual e gates de segurança. #796 entrega integrada; #788 estabilidade N50.
+
 ## D576 — J2/J4/J6: recuperar oportunidade ainda válida
 
 Motor D572 efetivamente em execução. D575 integrada e stop isolado comprovado (0,106s, sem mercado). D576 candidato distingue falta transitória de mark e cotação pré-close de veto definitivo, conserva limites, janela e ledgers. Regressão de duas posições com reset de sessão e recuperação de mark, expiração e veto real; CI e revisão. Não publicar antes do primeiro recibo D572. #796.
