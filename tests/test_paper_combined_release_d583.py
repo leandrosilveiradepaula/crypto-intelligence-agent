@@ -300,20 +300,20 @@ class E04ConsolidatedReleaseTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 exec(compile(block,"panel_readiness","exec"),{})
 
-    def test_d610_motor_only_pin_preserves_d604_panel_and_natural_rollover(self):
-        pin = SOURCE.split("  776fd4862960c4ce66518b49f78bc623218c7ae1)",1)[1].split("  *) die unreviewed_product_sha",1)[0]
-        self.assertIn("PRODUCT_TREE=fd16692471f0d2262e8985cd008f1e35c67e424f",pin)
-        self.assertIn('test "$MODE" = --confirm-motor-code-only || die d610_motor_only',pin)
+    def test_d615_motor_only_pin_preserves_d604_panel_and_natural_rollover(self):
+        pin = SOURCE.split("  0b58a6295f2ab83a04385703c9abeb820b616065)",1)[1].split("  *) die unreviewed_product_sha",1)[0]
+        self.assertIn("PRODUCT_TREE=0a0ba7889df064386696db4c67c5fd41ffb24349",pin)
+        self.assertIn('test "$MODE" = --confirm-motor-code-only || die d615_motor_only',pin)
         self.assertIn('test "$2" = srv1319424 || die host',pin)
         self.assertIn("test -t 0 || die local_admin_terminal_required",pin)
-        selection=SOURCE.split("if (( D610==1 )); then",1)[1].split("LOCK=/run/",1)[0]
+        selection=SOURCE.split("if (( D615==1 )); then",1)[1].split("LOCK=/run/",1)[0]
         self.assertIn("OLD_MOTOR_SHA=1b2fce0cbd5c564081fa38a9f8349f2cd4603bb5",selection)
-        self.assertIn('NEW="$ROOT/d609-motor-repo"',selection)
-        self.assertIn('MDROP="$MDIR/99-cia-z-d610-motor.conf"',selection)
+        self.assertIn('NEW="$ROOT/d616-motor-repo"',selection)
+        self.assertIn('MDROP="$MDIR/99-cia-z-d615-motor.conf"',selection)
         self.assertNotIn('PDROP=',selection)
         self.assertIn('old_drops="$old_drops $MDIR/99-cia-e04-combined.conf"',SOURCE)
         motor=SOURCE.split('if (( ISOLATED_MOTOR==1 )); then\n  # No HTTP calls',1)[1].split('owner_preflight || die owner_readback',1)[0]
-        self.assertIn('echo D610_MOTOR_CODE_ONLY_SELECTION=PASS',motor)
+        self.assertIn('echo D615_MOTOR_CODE_ONLY_SELECTION=PASS',motor)
         self.assertIn('D583_MOTOR=NEXT_NATURAL_LEASE',motor)
         self.assertNotIn('panel_snapshot',motor)
         self.assertNotIn('systemctl restart',motor)

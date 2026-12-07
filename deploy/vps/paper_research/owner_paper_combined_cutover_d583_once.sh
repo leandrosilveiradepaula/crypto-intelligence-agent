@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# D583/E04, D604 and D610: reviewed code-only releases; D610 is motor-only.
+# D583/E04, D604 and D615: reviewed code-only releases; D615 is motor-only.
 # E04 adds D584/D585/D586; the original flat/J1/receipt/rollback gates stay intact.
 # No intermediate motor lease required; no stop/restart or forced signal.
 # No change to acquisition, annual research, profile, ledger, credentials or access.
@@ -13,11 +13,12 @@ test "$(id -u)" = 0 && test "$(hostname)" = "$2" || die host
 PRODUCT_SHA="$3"
 [[ "$PRODUCT_SHA" =~ ^[0-9a-f]{40}$ ]] || die product_sha
 # Coordinator must verify the integrated main pin or reviewed maintenance
-# pin against its exact tested tree. D609 applies D608 to D591 only;
+# pin against its exact tested tree. D616 applies D608 and D613 to D591 only;
 # never merge the older maintenance branch wholesale into main.
+# D615 supersedes the uninstalled D610/D609 selection; one combined release.
 E04=0
 D604=0
-D610=0
+D615=0
 case "$PRODUCT_SHA" in
   93b2eb1e7cff01241d63eadf123e1e1cdb69bde5)
     PRODUCT_TREE=49f2e1d360d7f2fccae4090527c87a88f9982375 ;;
@@ -32,11 +33,11 @@ case "$PRODUCT_SHA" in
     D604=1
     test "$MODE" = --confirm-panel-code-only || die d604_panel_only
     test -t 0 || die local_admin_terminal_required ;;
-  776fd4862960c4ce66518b49f78bc623218c7ae1)
-    PRODUCT_TREE=fd16692471f0d2262e8985cd008f1e35c67e424f
+  0b58a6295f2ab83a04385703c9abeb820b616065)
+    PRODUCT_TREE=0a0ba7889df064386696db4c67c5fd41ffb24349
     E04=1
-    D610=1
-    test "$MODE" = --confirm-motor-code-only || die d610_motor_only
+    D615=1
+    test "$MODE" = --confirm-motor-code-only || die d615_motor_only
     test "$2" = srv1319424 || die host
     test -t 0 || die local_admin_terminal_required ;;
   *) die unreviewed_product_sha ;;
@@ -101,13 +102,13 @@ if (( D604==1 )); then
   NEW="$ROOT/d603-panel-repo"
   PDROP="$PDIR/99-cia-z-d604-panel.conf"
 fi
-if (( D610==1 )); then
+if (( D615==1 )); then
   OLD_MOTOR_SHA=1b2fce0cbd5c564081fa38a9f8349f2cd4603bb5
   OLD_PANEL_SHA="$OLD_MOTOR_SHA"
   OLD_PANEL_TREE=e39f4688730f945f74cc86c469158bdf946d94d8
   OLD_PANEL="$ROOT/d591-combined-repo"
-  NEW="$ROOT/d609-motor-repo"
-  MDROP="$MDIR/99-cia-z-d610-motor.conf"
+  NEW="$ROOT/d616-motor-repo"
+  MDROP="$MDIR/99-cia-z-d615-motor.conf"
 fi
 LOCK=/run/cia-paper-d519-cutover.lock
 PANEL_STOPPED=0
@@ -319,7 +320,7 @@ if (( ISOLATED_PANEL==1 || ISOLATED_MOTOR==1 )); then
     unit="$MOTOR"
     drop="$MDROP"
     old_drops="$MDIR/90-cia-d507-pinned.conf $MDIR/91-cia-d515-pinned.conf $MDIR/92-cia-d554-pinned.conf $MDIR/94-cia-d567-code-only.conf $MDIR/95-cia-d569-code-only.conf $MDIR/97-cia-d574-combined.conf $MDIR/98-cia-d581-combined.conf"
-    if (( D610==1 )); then old_drops="$old_drops $MDIR/99-cia-e04-combined.conf"; fi
+    if (( D615==1 )); then old_drops="$old_drops $MDIR/99-cia-e04-combined.conf"; fi
     expected_args="$MOTOR_ARGS"
     memory=671088640
   fi
@@ -797,7 +798,7 @@ if (( ISOLATED_MOTOR==1 )); then
   fi
   RELEASED=1
   echo D599_MOTOR_SELECTION=PASS
-  if (( D610==1 )); then echo D610_MOTOR_CODE_ONLY_SELECTION=PASS; fi
+  if (( D615==1 )); then echo D615_MOTOR_CODE_ONLY_SELECTION=PASS; fi
   echo D583_MOTOR_NOT_RESTARTED_BY_INSTALLER=YES
   echo E04_FUNDING_CAPTURE_RUNTIME_NOT_YET_VERIFIED=YES
   echo D599_ORDERS_SENT=NO

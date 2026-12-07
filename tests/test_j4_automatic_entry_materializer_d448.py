@@ -444,6 +444,107 @@ class D448PaperLifecycleTests(unittest.TestCase):
         self.assertTrue(result["hypothetical_open_fill_written"])
         self.assertEqual(self.orders.load(intent).snapshot.status, PaperOrderStatus.FILLED)
 
+    def test_d613_reopen_same_symbol_after_archive_and_restart(self):
+        from crypto_intelligence_agent.synthetic_order_lifecycle import PaperOrderEvent, PaperOrderEventKind
+        from crypto_intelligence_agent.paper_closed_route_archive_d502 import read_closed_route_archive
+        from crypto_intelligence_agent.j4_automatic_entry_materializer_d448 import _read_plan, _route_position
+        from crypto_intelligence_agent.bybit_closed_stream_cache import SQLiteOfflineClosedStreamJournal
+        from crypto_intelligence_agent.j2_j4_public_paper_cycle_d449 import PublicPaperCycle
+        from test_j2_j4_public_paper_cycle_d449 import scope_and_symbols, SETTINGS, contract, paper_risk
+
+        # Use the active product's zero-residual configuration. AUTO2/AUTO4
+        # health separately requires reconciliation of runner accounting;
+        # the regression concerns historical re-routing, not runner policy.
+        policy=replace(POLICY,tranches=(
+            SyntheticExitTranche(ExitBasis.INITIAL_POSITION,Decimal("30")),
+            SyntheticExitTranche(ExitBasis.INITIAL_POSITION,Decimal("70")),
+        ),runner_floor_percent=Decimal(0))
+        old,args=self.pending()
+        self.arm(old,policy)
+        q=self.fill_quote(args)
+        self.complete(old,q,q.received_at_ms)
+        router=load_private_paper_routes(self.home)
+        pid=router.monitored_position_ids[0]
+        hit=replace(q,exchange_at_ms=q.exchange_at_ms+800,
+                    received_at_ms=q.received_at_ms+800,cross_sequence=q.cross_sequence+1,
+                    mark_price=Decimal("99.3"),last_price=Decimal("99.3"),
+                    bid_price=Decimal("99.2"),ask_price=Decimal("99.4"))
+        router.process(hit)
+        balance=self.positions.load(pid)
+        stop=balance.exit_orders[0]
+        at=hit.received_at_ms+500
+        self.positions.append_exit_events(pid,stop.intent.intent_id,
+            (PaperOrderEvent("fixture_d613_stop_fill",PaperOrderEventKind.FILL,
+                at,balance.initial_confirmed_units,
+                hypothetical_reference_price_quote=Decimal("99.2")),),as_of_ms=at)
+        closed=self.positions.load(pid)
+        self.assertEqual(closed.confirmed_remaining_units,0)
+        # A new actual D447 intent for the same symbol one hour later.
+        a=inputs()
+        delta=3_600_000
+        a["series"]=replace(a["series"],candles=tuple(replace(c,
+            open_time_ms=c.open_time_ms+delta,close_time_ms=c.close_time_ms+delta)
+            for c in a["series"].candles))
+        a["quote"]=replace(a["quote"],exchange_at_ms=a["quote"].exchange_at_ms+delta,
+                          received_at_ms=a["quote"].received_at_ms+delta)
+        a["now_ms"]+=delta
+        a["observation"]=replace(a["observation"],observed_at_ms=a["now_ms"])
+        a["margin"]=replace(a["margin"],contract=replace(a["margin"].contract,
+            observed_at_ms=a["margin"].contract.observed_at_ms+delta))
+        reserved=reserve_observed_paper_entry(**a,journal=self.orders,position_journal_path=self.position_path)
+        self.assertEqual(reserved.status,"paper_open_intent_reserved_only")
+        new=reserved.intent_id
+        self.assertNotEqual(old,new)
+        self.arm(new,policy)
+        later=self.fill_quote(a)
+        # Model capacity rollover with one slot, using the production archive.
+        with patch("crypto_intelligence_agent.j4_automatic_entry_materializer_d448._MAX_POSITIONS",1):
+            self.complete(new,later,later.received_at_ms)
+        archive=read_closed_route_archive(self.home,pid)
+        self.assertIsNotNone(archive)
+        before=(self.home/"paper-routes.json").read_bytes()
+        active=load_private_paper_routes(self.home)
+        self.assertEqual(active.monitored_symbols,frozenset({"BTCUSDT"}))
+        self.assertNotIn(pid,active.monitored_position_ids)
+        new_pid=active.monitored_position_ids[0]
+        active_before=self.positions.load(new_pid)
+        old_entry=self.orders.load(old)
+        result=self.complete(old,None,later.received_at_ms+1)
+        self.assertEqual(result["status"],"paper_closed_position_already_archived")
+        self.assertFalse(result["hypothetical_open_fill_written"])
+        self.assertEqual(result["positions_ready_for_held_worker"],0)
+        plan=_read_plan(self.home,old_entry.intent,self.orders.read_margin_receipt(old))
+        self.assertFalse(_route_position(self.home,plan))
+        scope,_=scope_and_symbols()
+        history=self.home/"fixture-closed.sqlite"
+        SQLiteOfflineClosedStreamJournal.create(history)
+        cycle=PublicPaperCycle(scope=scope,closed_journal_path=history,
+            private_paper_directory=self.home,config=SETTINGS,
+            contract_for_quote=contract,risk_for_quote=paper_risk)
+        self.assertEqual(cycle._router.monitored_position_ids,(new_pid,))
+        self.assertEqual(cycle.sanitized_report()["event_counts"]["recovered_archived_position"],1)
+        self.assertEqual(self.positions.load(pid),closed)
+        self.assertEqual(self.positions.load(new_pid),active_before)
+        self.assertEqual(self.orders.load(old),old_entry)
+        self.assertEqual((self.home/"paper-routes.json").read_bytes(),before)
+        self.assertEqual(read_closed_route_archive(self.home,pid),archive)
+
+        # Even a correctly hashed but altered archive must not become a
+        # terminal exemption from the immutable strategy comparison.
+        from hashlib import sha256
+        path=next(self.home.glob("paper-closed-route-*.json"))
+        original=path.read_bytes()
+        obj=json.loads(original)
+        obj["route"]["stop_mark_price"]="98"
+        obj["sha256"]=sha256(json.dumps(obj["route"],sort_keys=True,
+            ensure_ascii=True,separators=(",",":"),allow_nan=False).encode("ascii")).hexdigest()
+        path.write_bytes(json.dumps(obj).encode("ascii"))
+        with self.assertRaisesRegex(DataValidationError,"archived PAPER route conflicts"):
+            self.complete(old,None,later.received_at_ms+2)
+        self.assertEqual((self.home/"paper-routes.json").read_bytes(),before)
+        self.assertEqual(self.positions.load(new_pid),active_before)
+        path.write_bytes(original)
+
     def test_manifest_routes_still_get_protective_stop_first(self):
         intent, args = self.pending()
         self.arm(intent)
