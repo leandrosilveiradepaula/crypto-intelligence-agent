@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# D583/E04: select either the original D582 pin or the consolidated D591 product.
+# D583/E04 and D604: reviewed code-only releases; D604 is panel-only.
 # E04 adds D584/D585/D586; the original flat/J1/receipt/rollback gates stay intact.
 # No intermediate motor lease required; no stop/restart or forced signal.
 # No change to acquisition, annual research, profile, ledger, credentials or access.
@@ -15,6 +15,7 @@ PRODUCT_SHA="$3"
 # Coordinator must verify PRODUCT_SHA is an ancestor of integrated main and
 # its product bytes equal the exact CI-reviewed head; preserve the merge history.
 E04=0
+D604=0
 case "$PRODUCT_SHA" in
   93b2eb1e7cff01241d63eadf123e1e1cdb69bde5)
     PRODUCT_TREE=49f2e1d360d7f2fccae4090527c87a88f9982375 ;;
@@ -23,6 +24,12 @@ case "$PRODUCT_SHA" in
     E04=1
     # E04 is a reviewed local administrative operation, not a remote queue.
     if [ "$MODE" != --preflight-only ]; then test -t 0 || die local_admin_terminal_required; fi ;;
+  e6b43c39a046c612ff2b0402bdaab5291e249bca)
+    PRODUCT_TREE=ce4b48d810b59a59369d7aa842339470c46b87e7
+    E04=1
+    D604=1
+    test "$MODE" = --confirm-panel-code-only || die d604_panel_only
+    test -t 0 || die local_admin_terminal_required ;;
   *) die unreviewed_product_sha ;;
 esac
 # Independent transactions: panel publication never waits for collectors,
@@ -77,6 +84,13 @@ if (( E04==1 )); then
   for dir in "$MDIR" "$PDIR"; do
     test ! -e "$dir/99-cia-d583-combined.conf" && test ! -L "$dir/99-cia-d583-combined.conf" || die unexpected_prior_d583_override
   done
+fi
+if (( D604==1 )); then
+  OLD_PANEL_SHA=1b2fce0cbd5c564081fa38a9f8349f2cd4603bb5
+  OLD_PANEL_TREE=e39f4688730f945f74cc86c469158bdf946d94d8
+  OLD_PANEL="$ROOT/d591-combined-repo"
+  NEW="$ROOT/d603-panel-repo"
+  PDROP="$PDIR/99-cia-z-d604-panel.conf"
 fi
 LOCK=/run/cia-paper-d519-cutover.lock
 PANEL_STOPPED=0
@@ -281,6 +295,7 @@ if (( ISOLATED_PANEL==1 || ISOLATED_MOTOR==1 )); then
     unit="$PANEL"
     drop="$PDROP"
     old_drops="$PDIR/90-cia-d507-pinned.conf $PDIR/91-cia-d515-pinned.conf $PDIR/92-cia-d554-pinned.conf $PDIR/93-cia-d561-panel-only.conf $PDIR/94-cia-d567-code-only.conf $PDIR/95-cia-d569-code-only.conf $PDIR/97-cia-d574-combined.conf $PDIR/98-cia-d581-combined.conf"
+    if (( D604==1 )); then old_drops="$old_drops $PDIR/99-cia-e04-combined.conf"; fi
     expected_args="$PANEL_ARGS"
     memory=201326592
   else
@@ -462,7 +477,7 @@ panel_snapshot() {
   # The synchronous local panel is busy while it verifies journal/history
   # projections. D598 observed a healthy 200 after 10.65s; 8s was too short.
   # Keep every assertion and bound the ENTIRE HTTP snapshot independently.
-  /usr/bin/timeout --signal=TERM --kill-after=5s 90s "$ROOT_PY" -I -B - "$1" "$inventory" "$scope" <<'PY'
+  /usr/bin/timeout --signal=TERM --kill-after=5s 90s "$ROOT_PY" -I -B - "$1" "$inventory" "$scope" "$D604" <<'PY'
 import hashlib,json,re,sys,time
 from decimal import Decimal,localcontext
 from urllib.request import build_opener,ProxyHandler
@@ -494,7 +509,11 @@ def get(path,codes=(200,)):
 def load(path,codes=(200,)):
     code,raw=get(path,codes)
     return code,json.loads(raw)
+t0=time.monotonic()
 _,s=load("/api/paper-session")
+session_seconds=time.monotonic()-t0
+if len(sys.argv)>4 and sys.argv[4]=="1":
+    print("D604_PANEL_HTTP_"+sys.argv[1].upper()+"_SECONDS="+format(session_seconds,".3f"),file=sys.stderr,flush=True)
 _,p=load("/api/profile")
 _,h=load("/api/paper-history?offset=0&limit=25")
 _,jraw=get("/api/combination-research")
@@ -720,6 +739,7 @@ if (( ISOLATED_PANEL==1 )); then
   RELEASED=1
   echo D599_PANEL_RELEASE=PASS
   echo D599_PANEL_COST_READBACK=PASS
+  if (( D604==1 )); then echo D604_PANEL_CODE_ONLY_RELEASE=PASS; fi
   echo D599_ORDERS_SENT=NO
   exit 0
 fi
