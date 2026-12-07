@@ -279,7 +279,13 @@ class ImmutableRestN50Tests(unittest.TestCase):
                 resume_rate_limited_warmup=True,**self.flags)
         self.assertEqual(len(self.calls),prior)
         cp.write_bytes(raw)
-        later=selected(received=(NOW+HOUR-500,NOW+HOUR-300),at=NOW+HOUR)
+        from test_j2_dynamic_public_n50_d451 import scenario
+        pages,ticks=scenario()
+        for response in (*pages,ticks):
+            response["time"]+=HOUR
+        later=selected(pages=pages,ticks=ticks,
+                       received=(NOW+HOUR-300,NOW+HOUR-200),at=NOW+HOUR)
+        self.assertEqual(later.fingerprint_sha256,self.snapshot.fingerprint_sha256)
         result=capture_rest_n50_24h(snapshot=later,private_j2_directory=self.home,
             client=self.client,wall_ms=lambda:NOW+HOUR+1500,
             resume_rate_limited_warmup=True,**self.flags)
