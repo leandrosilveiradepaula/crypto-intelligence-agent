@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 07/12/2026 — PO prioriza sistema funcional sobre otimização estratégica
+
+Aceite funcional PAPER independente de rentabilidade. Congelar novas baterias exploratórias de estratégias até concluir a entrega operacional; conservar caderno #809, relatórios D549/D601 e perfil atual. Prioridades: (1) coleta e motor resilientes; (2) painel e histórico rápidos, acesso privado autenticado no celular; (3) configuração, entradas, stops, parciais e residual/trailing com persistência e recuperação; (4) fluxo ponta a ponta e homologação funcional. Estudos financeiros necessários para live permanecem, mas não bloqueiam entrega PAPER. Sem relaxar risco, fabricar evidência, enviar ordens, ampliar acesso ou gerar custo. Usar #796 como backlog integrado e evitar trabalho paralelo de pesquisa. D602 merge14fb3e47d4d2b2a376f74d4dc8d129f9fd1dd070, CI e 75 testes aprovados, publicação pendente.
+
 ## D602 — descartar rejeição temporal isolada sem admitir preço (07/12/2026)
 
 Recuperação D384 efetiva; preservar época, coletor e PAPER. Candidato: opt-in apenas owner N50, classificar clock ahead/stale em snapshot inteiramente validado e já recusado pelo parser; máximo três descartes por lease, sem aceitar timestamp inválido ou aumentar orçamento, quarta falha e corrupção abortam. Nenhuma mudança em evidência 50/50, D324, callback, reserva ou estratégia. Ver docs/J1_N50_SERVER_CLOCK_QUARANTINE_D602.md. Código candidato, testes/CI/publicação pendentes.
