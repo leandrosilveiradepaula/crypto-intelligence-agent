@@ -121,8 +121,8 @@ def _read_database(
 
 
 
-def _crosscheck_opening(conn: sqlite3.Connection, record) -> None:
-    """Check AUTO4 opening, events and optional margin receipt in AUTO2."""
+def _crosscheck_opening(conn: sqlite3.Connection, record) -> tuple:
+    """Check AUTO4 opening against AUTO2 and return the checked entry/receipt."""
     entry = SQLitePaperOrderJournal._checked_entry(
         conn, record.opening_intent.intent_id,
     )
@@ -139,6 +139,7 @@ def _crosscheck_opening(conn: sqlite3.Connection, record) -> None:
         margin.verify_intent(entry.intent)
     if record.opening_margin_intent != margin:
         raise DataValidationError("PAPER position margin-intent receipt differs across journals")
+    return entry, margin
 
 
 def inspect_paper_position(
@@ -174,6 +175,18 @@ def inspect_paper_position(
     )
 
 
+def _validate_explicit_position_ids(position_ids: tuple[str, ...]) -> None:
+    if (type(position_ids) is not tuple
+            or not 1 <= len(position_ids) <= 128
+            or any(type(pid) is not str for pid in position_ids)):
+        raise DataValidationError("1-128 explicitly selected PAPER fixture IDs required")
+    if len(set(position_ids)) != len(position_ids):
+        raise DataValidationError("duplicate PAPER position identity is forbidden")
+    for position_id in position_ids:
+        _fixture_id(position_id)
+
+
+
 def inspect_paper_positions(
     position_path: str | Path, position_ids: tuple[str, ...],
     *, opening_order_path: str | Path | None = None,
@@ -187,14 +200,7 @@ def inspect_paper_positions(
 
     The 128-ID limit is solely a local resource bound, NOT a trading cap.
     """
-    if (type(position_ids) is not tuple
-            or not 1 <= len(position_ids) <= 128
-            or any(type(pid) is not str for pid in position_ids)):
-        raise DataValidationError("1-128 explicitly selected PAPER fixture IDs required")
-    if len(set(position_ids)) != len(position_ids):
-        raise DataValidationError("duplicate PAPER position identity is forbidden")
-    for position_id in position_ids:
-        _fixture_id(position_id)
+    _validate_explicit_position_ids(position_ids)
     balances = []
     with _read_database(
         position_path, _POSITION_TABLES, "paper_position_meta", _POSITION_VERSION,
