@@ -51,3 +51,9 @@ conferir navegação, configuração, posições, histórico, estado do motor;
 demonstrar persistência e feedback de configuração em ambiente isolado,
 e conclusão de lease real sem interrupção do fluxo. Não exigir rentabilidade,
 não alterar perfil experimental para obter evidência e não negociar dinheiro real.
+
+## Prontidão após aceite D616 — 07/12, 19:44 UTC
+
+As seis rotas do painel instalado responderam HTTP200: página 0.024s (PT-BR, viewport e CSP), perfil 0.011s, sessão 2.535s, histórico 10 itens 1.491s, operador 0.004s, funil 0.003s. Inventário 216 CLOSED/0 OPEN/220 intents. Motor observing_public_lease, zero ordens reais. Painel running e listener loopback observado (ss com aviso netlink, não prova inventário integral da rede). Evidência #796 comentário7493991241.
+
+O ciclo D616 está aceito. Configuração persistente e QA de layout já homologados; não repetir como novo gate. Única ação de aceite funcional restante: no dispositivo do PO, abrir a página via túnel SSH existente, navegar em posições/histórico e configuração, sem mudar o perfil ativo para efeito de teste. Se não houver acesso autorizado, comunicar a limitação para decisão específica do PO. Funding real e rentabilidade permanecem fora deste aceite funcional.
