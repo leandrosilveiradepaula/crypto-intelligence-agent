@@ -302,7 +302,10 @@ def reference_public_tier_risk(traces,*,witnesses,snapshots,as_of_ms,max_mark_ag
                 counts["at_or_beyond_conditional_threshold"]+=distance<=0
     active=counts["active_positions"]
     return {"schema_version":"d625-public-tier-reference-risk-v1",
-            "source_mode":source_mode,**dict(counts),"positions_with_threshold":len(distances),
+            "source_mode":source_mode,**dict(counts),"active_positions":active,
+            "status":"no_active_positions" if not active else "conditional_reference_complete"
+                     if active==len(distances) else "conditional_reference_incomplete",
+            "positions_with_threshold":len(distances),
             "complete_active_reference_coverage":bool(active) and active==len(distances),
             "minimum_conditional_distance_pct":_v(min(distances)) if distances and active==len(distances) else None,
             "public_schedule_is_historical":False,"account_risk_tier_verified":False,

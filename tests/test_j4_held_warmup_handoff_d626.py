@@ -56,7 +56,9 @@ class HeldWarmupTests(TestCase):
         h.worker.join()
         h.stop_and_join()
         self.assertTrue(h.report()["warmup_failure"])
-        with self.assertRaises(DataValidationError):
-            h.begin_main(frozenset({"ETHUSDT"}))
-        h.begin_main(frozenset())
+        h.begin_main(frozenset({"ETHUSDT"}))
         self.assertEqual(h.report()["held_closed_during_warmup"],1)
+        self.assertEqual(h.report()["recovered_held_without_warmup_scope"],1)
+        self.assertEqual(h.report()["handoff_pairs_missing_witness"],1)
+        with self.assertRaises(DataValidationError):
+            h.begin_main(frozenset())

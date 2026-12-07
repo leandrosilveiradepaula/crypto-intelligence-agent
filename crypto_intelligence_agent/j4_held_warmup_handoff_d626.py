@@ -114,9 +114,9 @@ class HeldWarmupHandoff:
             raise DataValidationError("D626 held writer must stop before primary")
         if type(symbols) is not frozenset or self.main_expected is not None:
             raise DataValidationError("D626 exact main held scope required once")
-        # No opening during REST warmup. A closed held route may disappear.
-        if not symbols<=self.initial:
-            raise DataValidationError("D626 unexpected position opened during held-only warmup")
+        # D449 may recover a previously filled-but-unrouted opening after
+        # the old writer has joined. Record it as missing warmup evidence,
+        # never suppress the recovered position or pretend it was covered.
         self.main_expected=symbols
 
     def witness_primary(self,q):
@@ -143,6 +143,7 @@ class HeldWarmupHandoff:
                 "primary_handoff_started":expected is not None,
                 "held_symbols_remaining_at_handoff":None if expected is None else len(expected),
                 "held_closed_during_warmup":None if expected is None else len(self.initial-expected),
+                "recovered_held_without_warmup_scope":None if expected is None else len(expected-self.initial),
                 "primary_held_symbols_with_fresh_mark":len(self.first_main),
                 "handoff_pairs_with_both_marks":len(pairs),
                 "handoff_pairs_missing_witness":None if expected is None else len(expected)-len(pairs),
