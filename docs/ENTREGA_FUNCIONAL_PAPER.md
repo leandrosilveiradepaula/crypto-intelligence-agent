@@ -54,6 +54,16 @@ com 3142 callbacks e encerramentos naturais; diagnóstico D613 encontrou
 cinco arquivos LTCUSDT fechados conflitantes com a nova posição.
 A correção conserva histórico e não reativa posições antigas.
 
+## 07/12 — primeiro fechamento após D616
+
+Às 19:00 UTC (16h BRT), N50 coletou e persistiu 50/50, 2819 frames,
+zero faltantes/falhas. Motor D616 permaneceu ativo e abriu automaticamente
+uma posição PAPER SHORT às 19:00:15.699 UTC com stop e dois alvos.
+Readback: 216 posições, 215 fechadas, 1 aberta, 220 intents; histórico
+acessível, zero ordens reais. Operador em observing_public_lease, zero
+fallback e heartbeat fresco. Ainda não há resultado terminal da lease D616
+ou confirmação de saída dessa posição. Evidência #796 comentário7493042244.
+
 ## Usar agora
 
 O núcleo PAPER já pode ser utilizado pelo operador com acesso autorizado:
