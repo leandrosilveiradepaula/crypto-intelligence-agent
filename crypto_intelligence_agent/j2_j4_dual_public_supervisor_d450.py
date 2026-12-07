@@ -471,6 +471,7 @@ def run_dynamic_public_paper_lease_once(
             confirm_region_eligible=True,
             confirm_public_data_rights=True,
             client=public_rest_client, wall_ms=public_rest_clock,
+            resume_rate_limited_warmup=True,
             **({"stop_requested": stop_requested} if stop_requested is not None else {}),
         )
     elif rest_warmup_filename is not None:
