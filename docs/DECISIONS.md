@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 07/12/2026 — PO autoriza evolução financeira antes da interface (D619/D620)
+
+Prosseguir em unidades longas J3/J4/J6, sem reabrir entrega funcional ou exigir acesso móvel. Primeira unidade somente leitura: carteira por fills e política congelada, banca explicitamente de referência, margem proporcional, custos e liquidação de cenário, diagnóstico de funding e correlação causal. Não substituir o RiskGate ativo por resultados retrospectivos. Preservar D616, N50, perfis, reserva D549 e D601; sem nova otimização estratégica, alteração de interface, testnet, live, credenciais ou gasto. Finanças e risco continuam distintos do aceite operacional. Próximas unidades: funding publicado/mark recente pelo orçamento existente, risco de carteira causal, winner management e continuidade. Ver docs/J4_PAPER_PORTFOLIO_FINANCE_D619.md.
+
 ## 07/12/2026 — PO prioriza sistema funcional sobre otimização estratégica
 
 Aceite funcional PAPER independente de rentabilidade. Congelar novas baterias exploratórias de estratégias até concluir a entrega operacional; conservar caderno #809, relatórios D549/D601 e perfil atual. Prioridades: (1) coleta e motor resilientes; (2) painel e histórico rápidos, acesso privado autenticado no celular; (3) configuração, entradas, stops, parciais e residual/trailing com persistência e recuperação; (4) fluxo ponta a ponta e homologação funcional. Estudos financeiros necessários para live permanecem, mas não bloqueiam entrega PAPER. Sem relaxar risco, fabricar evidência, enviar ordens, ampliar acesso ou gerar custo. Usar #796 como backlog integrado e evitar trabalho paralelo de pesquisa. D602 merge14fb3e47d4d2b2a376f74d4dc8d129f9fd1dd070, CI e 75 testes aprovados, publicação pendente.
