@@ -396,6 +396,7 @@ def run_dynamic_public_paper_lease_once(
     stop_requested: Callable[[], bool] | None = None,
     primary_progress: PaperPrimaryProgress | None = None,
     serialize_rest_with_history: bool=False,
+    observe_public_risk_tiers: bool=False,
 ) -> dict:
     """Complete D451 -> pinned J2 epoch -> D452 -> D449/D450 finite lease.
 
@@ -418,6 +419,8 @@ def run_dynamic_public_paper_lease_once(
     stage("admission")
     if type(serialize_rest_with_history) is not bool or (serialize_rest_with_history and public_rest_client is not None):
         raise DataValidationError("D624 real-only shared REST flag")
+    if type(observe_public_risk_tiers) is not bool or (observe_public_risk_tiers and not serialize_rest_with_history):
+        raise DataValidationError("D625 coordinated risk observation required")
     shared_rest={"serialize_rest_with_history":True} if serialize_rest_with_history else {}
     flags = (allow_public_network, allow_public_websocket,
              confirm_personal_readonly_research, confirm_region_eligible,
@@ -499,6 +502,12 @@ def run_dynamic_public_paper_lease_once(
     # PAPER symbols emerge, and requires a NEW quote after that GET.
     check_paper_stop(stop_requested)
     stage("contract_source")
+    risk_home=None
+    if observe_public_risk_tiers and rest_history is not None:
+        from .j4_private_paper_ws_operator_d425 import _private_directory
+        risk_home=_private_directory(private_paper_directory)/"d625-risk-evidence"
+        risk_home.mkdir(mode=0o700,exist_ok=True)
+        _private_directory(risk_home)
     contract_source = (
         AsyncPublicPaperContractTerms(
             snapshot=pinned.selected,
@@ -506,6 +515,7 @@ def run_dynamic_public_paper_lease_once(
             enable_public_contract_refresh=True,
             client=public_rest_client, wall_ms=public_rest_clock,
             **shared_rest,
+            **({"risk_evidence_directory":risk_home} if risk_home is not None else {}),
         ) if rest_history is not None else None
     )
     stage("paper_state_load")
@@ -516,6 +526,8 @@ def run_dynamic_public_paper_lease_once(
         config=config, historical_rest_warmup=rest_history,
         public_contract_source=contract_source,
     )
+    if risk_home is not None and contract_source is not None:
+        contract_source.queue_risk_symbols(cycle.monitored_symbols)
     stage("dual_streams")
     lease = run_finite_n50_paper_streams(
         cycle=cycle, scope=pinned.selected.scope,
@@ -533,7 +545,14 @@ def run_dynamic_public_paper_lease_once(
         public_contract_source=contract_source,
         **({"stop_requested": stop_requested} if stop_requested is not None else {}),
     )
+    tier_report=None
+    if risk_home is not None:
+        try:
+            tier_report=risk.inspect_public_tier_reference(risk_home)
+        except (DataGapError,DataValidationError,OSError,ValueError,TypeError,ArithmeticError,KeyError):
+            tier_report={"status":"public_tier_reference_unavailable","orders_sent":False}
     return {
+        **({"d625_tier_reference_at_lease_end":tier_report} if risk_home is not None else {}),
         "schema_version": "d450-dynamic-public-n50-paper-lease-v1",
         "status": lease["status"],
         "rolling_volume_selection": pinned.sanitized_report(),

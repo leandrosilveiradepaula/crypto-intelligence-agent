@@ -14,6 +14,8 @@ import os
 from queue import Empty, Full, Queue
 import threading
 import time
+from pathlib import Path
+from hashlib import sha256
 
 from .bybit_dynamic_contract_shape_d463 import _check_contract_identity
 from .bybit_public_j1_transport import (
@@ -37,6 +39,7 @@ class AsyncPublicPaperContractTerms:
         enable_public_contract_refresh: bool = False,
         client: BoundedBybitPublicClient | None = None,
         wall_ms=None, serialize_rest_with_history: bool=False,
+        risk_evidence_directory: Path | None=None,
     ):
         if (enable_public_contract_refresh is not True
                 or type(snapshot) is not DynamicPublicN50
@@ -44,6 +47,8 @@ class AsyncPublicPaperContractTerms:
                 or not 1 <= max_age_ms <= 60_000):
             raise DataValidationError("D463 explicit bounded PAPER contract refresh required")
         self._injected = client is not None
+        if risk_evidence_directory is not None and not serialize_rest_with_history:
+            raise DataValidationError("D625 risk observations require coordinated real REST")
         if type(serialize_rest_with_history) is not bool or (self._injected and serialize_rest_with_history):
             raise DataValidationError("D624 real-only REST serialization flag")
         if self._injected:
@@ -57,7 +62,8 @@ class AsyncPublicPaperContractTerms:
                     or snapshot.source_mode != "public_rest_observed_unverified"
                     or os.name != "posix" or os.geteuid() == 0):
                 raise DataValidationError("D463 real REST refresh needs nonroot owner clock")
-            client = BoundedBybitPublicClient(serialize_with_history=True) if serialize_rest_with_history else BoundedBybitPublicClient()
+            client = BoundedBybitPublicClient(serialize_with_history=True,
+                allow_risk_tier_research=risk_evidence_directory is not None) if serialize_rest_with_history else BoundedBybitPublicClient()
             wall_ms = lambda: time.time_ns() // 1_000_000
         self._snapshot = snapshot
         self._client = client
@@ -74,6 +80,54 @@ class AsyncPublicPaperContractTerms:
         self._requested = 0
         self._succeeded = 0
         self._rejected = 0
+        self._risk_home = risk_evidence_directory
+        if self._risk_home is not None:
+            from .j4_private_paper_ws_operator_d425 import _private_directory
+            _private_directory(self._risk_home)
+        self._risk_queue=Queue(maxsize=100)
+        self._risk_seen=set()
+        self._risk_saved=0
+        self._risk_rejected=0
+
+    def queue_risk_symbols(self,symbols):
+        """Only held or successfully refreshed symbols, once per lease."""
+        if self._risk_home is None:
+            return
+        from .bybit_public_j1_transport import risk_limit_url
+        with self._lock:
+            for symbol in sorted(symbols):
+                risk_limit_url(symbol)
+                if symbol not in self._risk_seen and len(self._risk_seen)<100:
+                    try:
+                        self._risk_queue.put_nowait(symbol)
+                    except Full:
+                        break
+                    self._risk_seen.add(symbol)
+
+    def _observe_one_risk(self):
+        if self._risk_home is None:
+            return False
+        try:
+            symbol=self._risk_queue.get_nowait()
+        except Empty:
+            return False
+        try:
+            from .bybit_public_j1_transport import risk_limit_url
+            from .j4_public_risk_tiers_d625 import parse_snapshot,archive_snapshot,PUBLIC
+            # No additional queue/worker/REST client: a contract refresh
+            # always takes priority on the existing worker's next iteration.
+            raw,payload=self._client.get(risk_limit_url(symbol))
+            observed=parse_snapshot(payload,symbol=symbol,received_at_ms=self._wall_ms(),
+                                    source_mode=PUBLIC,raw_sha256=sha256(raw).hexdigest())
+            archive_snapshot(self._risk_home,observed)
+            with self._lock:
+                self._risk_saved+=1
+        except (DataGapError,DataValidationError,ValueError,TypeError,OSError,ConnectionError,KeyError,ArithmeticError):
+            with self._lock:
+                self._risk_rejected+=1
+        finally:
+            self._risk_queue.task_done()
+        return True
 
     def __call__(self, quote: BybitTickerQuote) -> PaperLinearContractFixture:
         if type(quote) is not BybitTickerQuote:
@@ -132,6 +186,7 @@ class AsyncPublicPaperContractTerms:
             with self._lock:
                 self._refreshed[symbol] = received
                 self._succeeded += 1
+            self.queue_risk_symbols((symbol,))
         except (DataGapError, DataValidationError, ValueError, TypeError,
                 OSError, ConnectionError, KeyError):
             with self._lock:
@@ -146,7 +201,7 @@ class AsyncPublicPaperContractTerms:
         if not callable(getattr(stop_event, "is_set", None)) or not callable(getattr(stop_event, "wait", None)):
             raise DataValidationError("D463 bounded lifecycle event required")
         while not stop_event.is_set():
-            if not self.refresh_one():
+            if not self.refresh_one() and not self._observe_one_risk():
                 stop_event.wait(0.2)
 
     def sanitized_report(self) -> dict:
@@ -157,6 +212,8 @@ class AsyncPublicPaperContractTerms:
                 "unchanged_rules_refreshed": self._succeeded,
                 "stale_or_changed_contracts_rejected": self._rejected,
                 "pending_refresh": len(self._queued),
+                **({"d625_risk_saved":self._risk_saved,"d625_risk_rejected":self._risk_rejected,
+                    "d625_risk_pending":self._risk_queue.qsize()} if self._risk_home is not None else {}),
                 "rules_verified_for_live_trading": False,
                 "orders_sent": False,
             }

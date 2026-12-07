@@ -278,6 +278,7 @@ def run_resident_paper_observer(
     rest_warmup_filename: str | None = None,
     auto_capture_rest_warmup: bool = False,
     serialize_rest_with_history: bool = False,
+    observe_public_risk_tiers: bool = False,
 ) -> dict:
     """Repeat real D451/D450 + D452 across leases with fail-closed held fallback.
 
@@ -313,6 +314,8 @@ def run_resident_paper_observer(
     progress = PaperPrimaryProgress()
     last_held = held_summary(None)
     offline = primary_lease is not None or held_fallback_lease is not None
+    if (type(observe_public_risk_tiers) is not bool or (observe_public_risk_tiers and not serialize_rest_with_history)):
+        raise DataValidationError("D625 coordinated public risk observation required")
     if type(serialize_rest_with_history) is not bool or (offline and serialize_rest_with_history):
         raise DataValidationError("D624 real-only shared REST flag")
     if offline:
@@ -338,6 +341,7 @@ def run_resident_paper_observer(
             auto_capture_rest_warmup=auto_capture_rest_warmup,
             stop_requested=should_stop, primary_progress=progress,
             **({"serialize_rest_with_history":True} if serialize_rest_with_history else {}),
+            **({"observe_public_risk_tiers":True} if observe_public_risk_tiers else {}),
         )
         held_fallback_lease = lambda: run_held_paper_without_n50(
             private_paper_directory=home,
@@ -521,6 +525,14 @@ def run_resident_paper_observer(
             "real_orders_sent": False,
             "protected_positions_at_venue": False,
         }
+        if type(envelope.get("d625_tier_reference_at_lease_end")) is dict:
+            # Only aggregate diagnostic fields, never symbols/position IDs.
+            tier=envelope["d625_tier_reference_at_lease_end"]
+            summary["d625_tier_reference"]={k:tier[k] for k in (
+                "status","active_positions","positions_with_threshold","missing_or_stale_mark",
+                "missing_or_stale_tier","at_or_beyond_conditional_threshold",
+                "complete_active_reference_coverage","minimum_conditional_distance_pct",
+                "account_risk_tier_verified","liquidation_verified","orders_sent") if k in tier}
         _atomic_private_write(
             home, _LEASE_DIAGNOSTICS_FILE,
             json.dumps(summary, sort_keys=True, separators=(",", ":")).encode("ascii"),

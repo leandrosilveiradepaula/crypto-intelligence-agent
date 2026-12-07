@@ -301,6 +301,35 @@ class DurablePaperRiskSource:
                 raise DataGapError("D452 no current post-ACK public ticker for risk")
             return self._read_local(quote)
 
+    def inspect_public_tier_reference(self, evidence_directory: Path) -> dict:
+        """Lease-end conditional risk using only accepted same-session marks.
+
+        Called outside ticker callbacks, no new GETs or admission policy.
+        Cutoff is the last accepted quote, NOT a claim of a live socket.
+        """
+        from .j4_paper_portfolio_finance_d619 import read_traces, _inventory, _inventory_digest
+        from .j4_paper_protection_finance_d622 import MarkWitness
+        from .j4_public_risk_tiers_d625 import read_latest_snapshots,reference_public_tier_risk
+        with self._lock:
+            if not self._quotes:
+                raise DataGapError("D625 no accepted mark book")
+            now=max(q.received_at_ms for q in self._quotes.values())
+            traces,digest=read_traces(self._home)
+            symbols=frozenset(t.symbol for t in traces if t.remaining)
+            snapshots=read_latest_snapshots(evidence_directory,symbols=symbols,as_of_ms=now)
+            witnesses=tuple(MarkWitness(q.symbol,q.mark_price,q.mark_observed_at_ms,q.received_at_ms)
+                           for q in self._quotes.values() if q.symbol in symbols
+                           and type(q.mark_observed_at_ms) is int
+                           and 0<q.mark_observed_at_ms<=q.exchange_at_ms<=q.received_at_ms<=now)
+            report=reference_public_tier_risk(traces,witnesses=witnesses,snapshots=snapshots,
+                        as_of_ms=now,max_mark_age_ms=min(self._limit,3000))
+            with _read_database(self._position_path,_POSITION_TABLES,"paper_position_meta",
+                                _POSITION_VERSION) as conn:
+                if _inventory_digest(_inventory(conn))!=digest:
+                    raise DataGapError("D625 changed inventory")
+            return {**report,"as_of_ms":now,"position_inventory_sha256":digest,
+                    "accepted_post_ack_quote_book":True,"session_continues_after_return":False}
+
     def inspect_financial_reference(self, quote: BybitTickerQuote, *, bankroll: Decimal,
                                     isolated_scenario_bps=None) -> dict:
         """Explicit auxiliary read, never called by normal admission/ticks."""

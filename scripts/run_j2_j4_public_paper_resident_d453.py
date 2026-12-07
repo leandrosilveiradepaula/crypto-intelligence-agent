@@ -207,6 +207,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--policy-file", required=True, type=Path)
     parser.add_argument("--rest-warmup-filename", type=str)
     parser.add_argument("--auto-capture-rest-warmup", action="store_true")
+    parser.add_argument("--observe-public-risk-tiers",action="store_true",
+                        help="D625 optional public risk evidence using the same coordinated REST worker")
     parser.add_argument("--serialize-rest-with-history",action="store_true",
                         help="D624 reviewed coordinated release only: share existing history REST lease")
     parser.add_argument("--lease-seconds", type=int, default=60)
@@ -285,6 +287,7 @@ def main(argv: list[str] | None = None) -> int:
         rest_warmup_filename=args.rest_warmup_filename,
         auto_capture_rest_warmup=args.auto_capture_rest_warmup,
         **({"serialize_rest_with_history":True} if args.serialize_rest_with_history else {}),
+        **({"observe_public_risk_tiers":True} if args.observe_public_risk_tiers else {}),
     )
     print(json.dumps(report, sort_keys=True, separators=(",", ":")))
     return 0 if (report["status"] == "bounded_run_completed"
