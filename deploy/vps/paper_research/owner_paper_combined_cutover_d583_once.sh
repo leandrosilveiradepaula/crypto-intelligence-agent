@@ -13,7 +13,7 @@ test "$(id -u)" = 0 && test "$(hostname)" = "$2" || die host
 PRODUCT_SHA="$3"
 [[ "$PRODUCT_SHA" =~ ^[0-9a-f]{40}$ ]] || die product_sha
 # Coordinator must verify the integrated main pin or reviewed maintenance
-# pin against its exact tested tree. D614 applies D608 and D613 to D591 only;
+# pin against its exact tested tree. D616 applies D608 and D613 to D591 only;
 # never merge the older maintenance branch wholesale into main.
 # D615 supersedes the uninstalled D610/D609 selection; one combined release.
 E04=0
@@ -33,8 +33,8 @@ case "$PRODUCT_SHA" in
     D604=1
     test "$MODE" = --confirm-panel-code-only || die d604_panel_only
     test -t 0 || die local_admin_terminal_required ;;
-  c5b71d61f327fdb9cc1ff9740988055263f364e0)
-    PRODUCT_TREE=094830723684ed7d4c8177383b692808fa4655ae
+  0b58a6295f2ab83a04385703c9abeb820b616065)
+    PRODUCT_TREE=0a0ba7889df064386696db4c67c5fd41ffb24349
     E04=1
     D615=1
     test "$MODE" = --confirm-motor-code-only || die d615_motor_only
@@ -107,7 +107,7 @@ if (( D615==1 )); then
   OLD_PANEL_SHA="$OLD_MOTOR_SHA"
   OLD_PANEL_TREE=e39f4688730f945f74cc86c469158bdf946d94d8
   OLD_PANEL="$ROOT/d591-combined-repo"
-  NEW="$ROOT/d614-motor-repo"
+  NEW="$ROOT/d616-motor-repo"
   MDROP="$MDIR/99-cia-z-d615-motor.conf"
 fi
 LOCK=/run/cia-paper-d519-cutover.lock
