@@ -218,7 +218,8 @@ def select(before):
 
 def main():
     require(sys.argv[1:] == ["--confirm-n50-code-only", HOST, PIN], "exact_confirmation_required")
-    require(os.getuid() == os.geteuid() == 0 and sys.stdin.isatty(), "local_admin_terminal_required")
+    require(sys.platform == "linux" and os.getuid() == 0
+            and os.geteuid() == 0 and sys.stdin.isatty(), "local_admin_terminal_required")
     require(run("/usr/bin/hostname") == HOST, "host_mismatch")
     os.umask(0o022)
     trusted_dir(LOCK.parent)
