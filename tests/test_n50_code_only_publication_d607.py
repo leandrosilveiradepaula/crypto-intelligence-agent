@@ -12,7 +12,7 @@ spec.loader.exec_module(m)
 
 class D607Tests(unittest.TestCase):
     def test_local_admin_gate(self):
-        with patch.object(m.sys,"argv",["script","--confirm-n50-code-only",m.HOST,m.PIN]), patch.object(m.os,"getuid",return_value=1000),patch.object(m,"run",side_effect=AssertionError("must not run")):
+        with patch.object(m.sys,"argv",["script","--confirm-n50-code-only",m.HOST,m.PIN]), patch.object(m.os,"getuid",return_value=1000,create=True),patch.object(m,"run",side_effect=AssertionError("must not run")):
             with self.assertRaisesRegex(m.Denied,"local_admin_terminal_required"):
                 m.main()
 
@@ -27,6 +27,12 @@ class D607Tests(unittest.TestCase):
                     with self.assertRaisesRegex(m.Denied,reason):m.idle()
                 else:m.idle()
 
+    def test_non_linux_is_denied_before_system_calls(self):
+        with patch.object(m.sys,"argv",["script","--confirm-n50-code-only",m.HOST,m.PIN]), patch.object(m.sys,"platform","win32"), patch.object(m.os,"getuid",side_effect=AssertionError("not Linux"),create=True), patch.object(m,"run",side_effect=AssertionError("must not run")):
+            with self.assertRaisesRegex(m.Denied,"local_admin_terminal_required"):
+                m.main()
+
+    @unittest.skipUnless(m.sys.platform == "linux", "D607 uses Linux ownership and atomic systemd drop-in semantics")
     def test_select_only_drop_and_rollback(self):
         for ok in (True,False):
             with tempfile.TemporaryDirectory() as t:
