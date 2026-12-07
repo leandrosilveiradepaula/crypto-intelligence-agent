@@ -70,10 +70,17 @@ def protective_ratchet(t, *, tick_size: Decimal | None=None):
                 # feasible at any positive price. Keep existing stop.
                 continue
             breakeven=value
+            direction=ROUND_CEILING if t.side=="LONG" else ROUND_FLOOR
             if tick_size is not None:
-                direction=ROUND_CEILING if t.side=="LONG" else ROUND_FLOOR
                 value=(value/tick_size).to_integral_value(rounding=direction)*tick_size
-            if value<=0:
+            # A recurring decimal from an exact ratio must become a bounded
+            # price without overstating protection. Even with a venue tick
+            # the internal representation is bounded; not a venue order.
+            if value.adjusted()>24:
+                continue
+            quantum=Decimal(1).scaleb(max(-18,value.adjusted()-39))
+            value=value.quantize(quantum,rounding=direction).normalize()
+            if value<=0 or value.adjusted()>24:
                 continue
             improved=max(stop,value) if t.side=="LONG" else min(stop,value)
             if improved!=stop:
@@ -94,7 +101,7 @@ def protective_ratchet(t, *, tick_size: Decimal | None=None):
         return {"status":state,"remaining_units":_v(t.remaining),
                 "cashflow_to_date_before_funding_quote":_v(_cash(t)),
                 "initial_stop_mark_price":_v(t.stop),
-                "break_even_execution_price_quote":_v(current),
+                "break_even_execution_price_quote":None if current is None else _v(current.quantize(Decimal(1).scaleb(max(-18,current.adjusted()-39)))),
                 "tightened_reference_stop_price_quote":_v(stop) if t.remaining else None,
                 "partial_checkpoint_tightenings":applied,
                 "conditional_total_at_original_stop_quote":_v(at_original),
@@ -126,6 +133,8 @@ def reference_mark_risk(traces, *, witnesses: tuple[MarkWitness,...],
             or type(max_age_ms) is not int or not 100<=max_age_ms<=3000
             or type(witnesses) is not tuple or len(witnesses)>100):
         raise DataValidationError("D622 invalid mark witness contract")
+    if type(traces) is not tuple or len(traces)>4096:
+        raise DataValidationError("D622 bounded trace inventory required")
     index={}
     for w in witnesses:
         if (type(w) is not MarkWitness or type(w.symbol) is not str
@@ -139,14 +148,18 @@ def reference_mark_risk(traces, *, witnesses: tuple[MarkWitness,...],
             raise DataValidationError("D622 explicit assumed fixed tier")
         for rate in isolated_scenario_bps:
             _rate(rate,"D622 assumed risk rate",signed=False)
-    gross=unrealized=exit_cost=exposure=directional=ZERO
+    unrealized=exit_cost=exposure=directional=ZERO
     cash=bankroll
     active=missing=0
     relation=Counter()
     minimum_distance=None
+    identities=set()
     with localcontext(_EXACT_CONTEXT):
         for t in traces:
             _validate_trace(t)
+            if t.position_id in identities:
+                raise DataValidationError("D622 duplicate position")
+            identities.add(t.position_id)
             if t.checkpoint_ms>as_of_ms:
                 raise DataValidationError("D622 future journal state")
             cash+=_cash(t)

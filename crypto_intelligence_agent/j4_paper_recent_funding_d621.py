@@ -316,6 +316,9 @@ def advance_recent_funding(*, traces, evidence_directory: Path, closed_before_ms
         raise DataValidationError("D621 live data acquisition requires existing supervisor authorization")
     home=_private_directory(evidence_directory)
     import os
+    import shutil
+    if shutil.disk_usage(home).free<1024**3:
+        raise DataValidationError("D621 insufficient free disk")
     lock=exclusive_paper_operator_lock(home)
     before=client.requests_attempted
     try:
@@ -328,6 +331,8 @@ def advance_recent_funding(*, traces, evidence_directory: Path, closed_before_ms
             now=wall_ms()
             if (type(now) is not int or now<req.end or now>=deadline_ms-30_000
                     or guard() is not True):
+                break
+            if client.requests_attempted>=500:
                 break
             raw,payload=client.get(req.url())
             received=wall_ms()

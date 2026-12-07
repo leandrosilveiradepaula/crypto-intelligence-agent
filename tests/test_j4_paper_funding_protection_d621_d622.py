@@ -128,3 +128,38 @@ class RecentFundingTests(TestCase):
             self.assertEqual(len(seen),2)
             with self.assertRaises(DataValidationError):
                 assess_recent_funding((a,b),evidence_directory=home,closed_before_ms=E+2*BAR,source_mode=PUBLIC)
+
+    def test_incomplete_mark_preserved_and_not_retried(self):
+        if os.name!="posix" or not hasattr(os,"geteuid") or os.geteuid()==0:
+            self.skipTest("owner-only archive")
+        from urllib.parse import urlsplit
+        seen=[]
+        a=closed()
+        def transport(url,limit):
+            seen.append(url)
+            rows=[{"symbol":a.symbol,"fundingRateTimestamp":str(E),"fundingRate":"0.001"}] if urlsplit(url).path.endswith("/funding/history") else []
+            return json.dumps({"retCode":0,"result":{"category":"linear","symbol":a.symbol,"list":rows}}).encode()
+        with tempfile.TemporaryDirectory(prefix="cia-d621-gap-") as tmp:
+            home=Path(tmp)
+            home.chmod(0o700)
+            c=BoundedBybitPublicClient(transport=transport,allow_derivatives_history_research=True)
+            args=dict(traces=(a,),evidence_directory=home,closed_before_ms=E+2*BAR,
+                      client=c,max_gets=5,wall_ms=lambda:E+3*BAR,deadline_ms=E+4*BAR,guard=lambda:True)
+            first=advance_recent_funding(**args)
+            self.assertEqual(first["injected_gets"],2)
+            self.assertEqual(first["status_counts"]["incomplete_mark_page_encountered"],1)
+            self.assertIsNone(first["conditional_funding_cost_low_quote"])
+            self.assertEqual(advance_recent_funding(**args)["injected_gets"],0)
+            self.assertEqual(len(seen),2)
+
+    def test_guard_false_prevents_fixture_get(self):
+        if os.name!="posix" or not hasattr(os,"geteuid") or os.geteuid()==0:
+            self.skipTest("owner-only archive")
+        with tempfile.TemporaryDirectory(prefix="cia-d621-guard-") as tmp:
+            c=BoundedBybitPublicClient(transport=lambda url,limit:self.fail("unexpected GET"),
+                                        allow_derivatives_history_research=True)
+            r=advance_recent_funding(traces=(closed(),),evidence_directory=Path(tmp),
+                closed_before_ms=E+2*BAR,client=c,max_gets=1,wall_ms=lambda:E+3*BAR,
+                deadline_ms=E+4*BAR,guard=lambda:False)
+            self.assertEqual(r["injected_gets"],0)
+            self.assertEqual(r["pending_requests"],1)
