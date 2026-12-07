@@ -78,3 +78,10 @@ class MarketContextTests(unittest.TestCase):
         self.assertFalse(r["funding_settlement_verified"])
         with self.assertRaises(DataValidationError):
             schedule_exposure((a,),(),cutoff_ms=A+1)
+
+    def test_open_leg_remains_active_past_last_fill_checkpoint(self):
+        a=replace(trade(opened=A,exits=(),remaining=D(1)),checkpoint_ms=A)
+        b=trade("two",opened=A+500,symbol="ETHUSDT")
+        r=causal_entry_correlation((a,b),(archive(A-1),),returns=3)
+        self.assertEqual(r["overlap_pairs"],1)
+        self.assertEqual(r["evaluated_pairs"],1)

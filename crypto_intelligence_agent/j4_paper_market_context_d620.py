@@ -136,8 +136,13 @@ def read_schedule_exposure(traces, *, paper_directory: Path, cutoff_ms: int):
             if len(names)>MAX_ARCHIVES:
                 raise DataValidationError("D620 archive cap exceeded")
     archives=[]
+    records=0
     for digest in sorted(names):
-        archives.append(read_observation_archive(home,digest))
+        archive=read_observation_archive(home,digest)
+        records+=len(archive["records"])
+        if records>MAX_OBSERVATIONS:
+            raise DataValidationError("D620 archive observation cap exceeded")
+        archives.append(archive)
     return {**schedule_exposure(traces,archives,cutoff_ms=cutoff_ms),
             "archives_checked":len(names),
             "archive_names_sha256":sha256("\n".join(sorted(names)).encode("ascii")).hexdigest(),
@@ -186,6 +191,7 @@ def causal_entry_correlation(traces, archives, *, returns=23,
     archived=sorted((a for a in archives if a.source_mode=="public_rest_observed_unverified"),
                     key=lambda a:(a.captured_at_ms,a.window_end_ms),reverse=True)
     active=[]
+    inventory_cutoff=max((t.checkpoint_ms for t in ordered),default=0)
     counts=Counter()
     vals=[]
     digests=set()
@@ -194,7 +200,7 @@ def causal_entry_correlation(traces, archives, *, returns=23,
             at=t.opened_at_ms
             retained=[]
             for other in active:
-                end=other.checkpoint_ms if other.remaining else other.exits[-1].at_ms
+                end=inventory_cutoff if other.remaining else other.exits[-1].at_ms
                 if end==at and not other.remaining:
                     counts["same_ms_close_open_ambiguous"]+=1
                 if end>at or (other.remaining and end==at):
@@ -231,6 +237,7 @@ def causal_entry_correlation(traces, archives, *, returns=23,
                 "source_archives_used":len(digests),
                 "source_archive_set_sha256":sha256("\n".join(sorted(digests)).encode("ascii")).hexdigest(),
                 "complete_pair_coverage":bool(counts["overlap_pairs"]) and counts["overlap_pairs"]==len(vals),
+                "open_legs_carried_to_inventory_cutoff":True,
                 "mark_correlation_verified":False,"risk_gate_applied":False,
                 "orders_sent":False,"public_gets":0}
 
