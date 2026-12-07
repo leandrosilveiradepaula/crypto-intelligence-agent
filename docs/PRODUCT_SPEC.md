@@ -1,5 +1,9 @@
 # Especificação do produto
 
+## D621–D623 — carteira financeira e gestão de vencedoras
+
+Reconciliação funding recente por janela agrupada de fills fechados; plano privado persistente e revalidação do diário; mark 5m apenas eventos publicados relevantes. Não assumir custo zero com falta de dados. Opção de proteção `paper.protect_partial_profit` para novas posições PAPER, default false, stop mais protetor somente após parcial confirmada e fluxo positivo, conforme taxas/slippage congelados; manter stop original, reconstruir após restart e preservar D388/D395 prioridade. Diagnóstico mark-to-market condicional sobre livro pós-ACK, sem usar marca vencida ou incompleta; cenário de liquidação isolada não é tier atual. Ativação e publicação separadas, sem ordens reais.
+
 ## Prioridade de entrega — versão funcional PAPER (07/12/2026)
 
 Decisão expressa do PO: finalizar o sistema funcional antes de voltar à otimização de estratégias. A versão inicial deve coletar dados, permitir parametrização de indicadores/margem/alavancagem/stops/parciais, abrir/acompanhar/encerrar posições PAPER automaticamente, mostrar estado e histórico com custos, permitir pesquisas posteriores, e oferecer interface PT-BR responsiva, rápida e acessível ao PO por canal privado autenticado. Aceite de software por fluxo causal demonstrado, persistência, recuperação, UX e segurança; lucro, taxa de acerto e descoberta de configuração vencedora não são critérios do aceite funcional. Manter estratégia experimental atual e controles de risco; rentabilidade, liquidação, carteira e validação financeira ficam para fase posterior antes de qualquer live. Não abrir novas pesquisas estratégicas até a entrega. Sem ordens reais/custo adicional. D602 integrada somente em código, publicação sob gate próprio.

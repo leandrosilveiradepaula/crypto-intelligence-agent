@@ -301,6 +301,33 @@ class DurablePaperRiskSource:
                 raise DataGapError("D452 no current post-ACK public ticker for risk")
             return self._read_local(quote)
 
+    def inspect_financial_reference(self, quote: BybitTickerQuote, *, bankroll: Decimal,
+                                    isolated_scenario_bps=None) -> dict:
+        """Explicit auxiliary read, never called by normal admission/ticks."""
+        from .j4_paper_portfolio_finance_d619 import read_traces, _inventory, _inventory_digest
+        from .j4_paper_protection_finance_d622 import MarkWitness, reference_mark_risk
+        _checked_market(quote)
+        with self._lock:
+            if self._quotes.get(quote.symbol)!=quote:
+                raise DataGapError("D622 no accepted post-ACK quote for financial reference")
+            now=quote.received_at_ms
+            traces,digest=read_traces(self._home)
+            witnesses=tuple(MarkWitness(q.symbol,q.mark_price,q.mark_observed_at_ms,q.received_at_ms)
+                            for q in self._quotes.values()
+                            if q.received_at_ms<=now and q.exchange_at_ms<=now
+                            and type(q.mark_observed_at_ms) is int
+                            and 0<q.mark_observed_at_ms<=q.exchange_at_ms)
+            report=reference_mark_risk(traces,witnesses=witnesses,as_of_ms=now,
+                        max_age_ms=self._limit,bankroll=bankroll,
+                        isolated_scenario_bps=isolated_scenario_bps)
+            with _read_database(self._position_path,_POSITION_TABLES,"paper_position_meta",
+                                _POSITION_VERSION) as conn:
+                if _inventory_digest(_inventory(conn))!=digest:
+                    raise DataGapError("D622 journal changed during reference read")
+            return {**report,"position_inventory_sha256":digest,
+                    "accepted_post_ack_quote_book":True,
+                    "cross_database_atomic_snapshot_claimed":False}
+
     def __call__(self, quote: BybitTickerQuote) -> PaperRiskObservation:
         return self._observation(quote, self.inspect(quote))
 

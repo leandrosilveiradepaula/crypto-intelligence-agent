@@ -318,6 +318,56 @@ def _inventory_digest(rows):
     return sha256(json.dumps(rows, ensure_ascii=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def _trace_from_checked(home,orders,positions,pid):
+    record=SQLitePaperPositionJournal._read(positions,pid)
+    view=_balance(record)
+    opening,receipt=_crosscheck_opening(orders,record)
+    if (receipt is None or view.venue is not PaperVenue.BYBIT_V5
+            or receipt.quote_currency!="USDT"):
+        raise DataValidationError("D619 checked USDT PAPER only")
+    pnl=_conditional_pnl_from_checked(home,view,opening,receipt)
+    b=pnl.cost_basis
+    if b is None:
+        raise DataValidationError("D619 unpriced fill; no complete portfolio result")
+    plan=_read_plan(home,opening.intent,receipt)
+    if (plan["position_id"] != pid or plan["symbol"] != view.symbol
+            or plan["side"] != view.side.value or plan["plan_version"] != view.plan_version):
+        raise DataValidationError("D619 plan identity mismatch")
+    fills=tuple(sorted((ExitFill(e.event_at_ms,e.filled_units,e.hypothetical_reference_price_quote)
+        for order in view.exit_orders for e in order.events
+        if e.kind is PaperOrderEventKind.FILL),key=lambda f:f.at_ms))
+    t=PaperTrace(pid,view.symbol,view.side.value,view.opened_at_ms,view.as_of_ms,
+                 view.initial_confirmed_units,b.entry_reference_price_quote,
+                 b.requested_margin_quote,view.leverage_at_intent,
+                 Decimal(plan["stop_mark_price"]),b.entry_fee_bps,b.exit_fee_bps,
+                 b.entry_slippage_bps,b.exit_slippage_bps,fills,
+                 view.confirmed_remaining_units,view.runner_filled_units,
+                 view.protective_filled_units)
+    with localcontext(_EXACT_CONTEXT):
+        _validate_trace(t)
+        net=sum((g-f-s for _,_,g,f,s in _flows(t)),ZERO)
+        if net != pnl.conditional_realized_before_funding_quote-pnl.outstanding_entry_cost_quote:
+            raise DataValidationError("D619 D454 reference cashflow mismatch")
+    return t,plan
+
+
+def read_protected_trace(paper_directory: Path,position_id: str, *, expected_route=None):
+    """Single checked opt-in position, original plan/route cross-checked."""
+    from .j4_automatic_entry_materializer_d448 import _expected_route, _read_policy
+    home=_private_directory(paper_directory)
+    op,pp=home/"paper-orders.sqlite",home/"paper-positions.sqlite"
+    if _checked_path(op)==_checked_path(pp):
+        raise DataValidationError("D622 independent journals required")
+    with _read_database(op,ORDER_TABLES,"paper_order_meta",ORDER_VERSION) as orders, \
+         _read_database(pp,POSITION_TABLES,"paper_position_meta",POSITION_VERSION) as positions:
+        trace,plan=_trace_from_checked(home,orders,positions,position_id)
+    if not _read_policy(plan["policy"]).protect_partial_profit:
+        raise DataValidationError("D622 protection was not frozen at opening")
+    if expected_route is not None and _expected_route(plan)!=expected_route:
+        raise DataValidationError("D622 route differs from original frozen plan")
+    return trace
+
+
 def read_traces(paper_directory: Path):
     """Checked position inventory, reusing D454 and matching its cashflow.
     Independent read-only DB transactions, not a cross-database atomic snapshot.
@@ -331,35 +381,7 @@ def read_traces(paper_directory: Path):
          _read_database(pp,POSITION_TABLES,"paper_position_meta",POSITION_VERSION) as positions:
         inventory=_inventory(positions)
         for pid, _, _ in inventory:
-            record=SQLitePaperPositionJournal._read(positions,pid)
-            view=_balance(record)
-            opening,receipt=_crosscheck_opening(orders,record)
-            if (receipt is None or view.venue is not PaperVenue.BYBIT_V5
-                    or receipt.quote_currency!="USDT"):
-                raise DataValidationError("D619 checked USDT PAPER only")
-            pnl=_conditional_pnl_from_checked(home,view,opening,receipt)
-            b=pnl.cost_basis
-            if b is None:
-                raise DataValidationError("D619 unpriced fill; no complete portfolio result")
-            plan=_read_plan(home,opening.intent,receipt)
-            if (plan["position_id"] != pid or plan["symbol"] != view.symbol
-                    or plan["side"] != view.side.value or plan["plan_version"] != view.plan_version):
-                raise DataValidationError("D619 plan identity mismatch")
-            fills=tuple(sorted((ExitFill(e.event_at_ms,e.filled_units,e.hypothetical_reference_price_quote)
-                for order in view.exit_orders for e in order.events
-                if e.kind is PaperOrderEventKind.FILL),key=lambda f:f.at_ms))
-            t=PaperTrace(pid,view.symbol,view.side.value,view.opened_at_ms,view.as_of_ms,
-                         view.initial_confirmed_units,b.entry_reference_price_quote,
-                         b.requested_margin_quote,view.leverage_at_intent,
-                         Decimal(plan["stop_mark_price"]),b.entry_fee_bps,b.exit_fee_bps,
-                         b.entry_slippage_bps,b.exit_slippage_bps,fills,
-                         view.confirmed_remaining_units,view.runner_filled_units,
-                         view.protective_filled_units)
-            with localcontext(_EXACT_CONTEXT):
-                _validate_trace(t)
-                net=sum((g-f-s for _,_,g,f,s in _flows(t)),ZERO)
-                if net != pnl.conditional_realized_before_funding_quote-pnl.outstanding_entry_cost_quote:
-                    raise DataValidationError("D619 D454 reference cashflow mismatch")
+            t,_=_trace_from_checked(home,orders,positions,pid)
             traces.append(t)
     return tuple(traces),_inventory_digest(inventory)
 
@@ -425,7 +447,10 @@ def funding_coverage(traces, *, paper_directory: Path, history_directory: Path |
 def read_portfolio(*, paper_directory: Path, bankroll: Decimal,
                    history_directory: Path | None = None, resolution="5m",
                    alternate_fee_bps=None, isolated_scenario_bps=None,
-                   audit_funding_capture=False, j2_history_directory: Path | None = None):
+                   audit_funding_capture=False, j2_history_directory: Path | None = None,
+                   recent_funding_cutoff_ms: int | None = None,
+                   recent_funding_directory: Path | None = None,
+                   audit_winners=False):
     home=_private_directory(paper_directory)
     traces,digest=read_traces(home)
     report=replay_portfolio(traces,bankroll=bankroll,alternate_fee_bps=alternate_fee_bps,
@@ -433,6 +458,19 @@ def read_portfolio(*, paper_directory: Path, bankroll: Decimal,
     funding=funding_coverage(traces,paper_directory=home,history_directory=history_directory,
                              resolution=resolution)
     context={}
+    if recent_funding_directory is not None and recent_funding_cutoff_ms is None:
+        raise DataValidationError("D621 explicit recent funding cutoff required")
+    if recent_funding_cutoff_ms is not None and history_directory is not None:
+        raise DataValidationError("D621 select one funding source; do not mix archives")
+    if recent_funding_cutoff_ms is not None:
+        from .j4_paper_recent_funding_d621 import assess_recent_funding
+        recent,_=assess_recent_funding(traces,evidence_directory=recent_funding_directory,
+                            closed_before_ms=recent_funding_cutoff_ms)
+        context["recent_funding"]=recent
+        funding=recent
+    if audit_winners:
+        from .j4_paper_protection_finance_d622 import audit_winner_management
+        context["winner_management"]=audit_winner_management(traces)
     if traces and (audit_funding_capture or j2_history_directory is not None):
         from .j4_paper_market_context_d620 import read_schedule_exposure, read_causal_entry_correlation
         cutoff=max(t.checkpoint_ms for t in traces)

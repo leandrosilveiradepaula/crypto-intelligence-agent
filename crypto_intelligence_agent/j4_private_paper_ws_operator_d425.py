@@ -149,10 +149,11 @@ def load_private_paper_routes(
         runner_names: set[str] = set()
         for item in data["positions"]:
             if (type(item) is not dict
-                    or set(item) != {
+                    or set(item)-{"protect_partial_profit"} != {
                         "position_id", "plan_version", "stop_mark_price",
                         "target_prices", "max_spread_bps", "runner",
-                    } or type(item["position_id"]) is not str
+                    } or ("protect_partial_profit" in item and item["protect_partial_profit"] is not True)
+                    or type(item["position_id"]) is not str
                     or type(item["plan_version"]) is not str
                     or type(item["target_prices"]) is not list
                     or not 1 <= len(item["target_prices"]) <= 64):
@@ -173,6 +174,11 @@ def load_private_paper_routes(
                     or len(balance.tranches) != len(targets.prices)
                     or not _levels_valid(targets.prices, balance.side)):
                 raise DataValidationError("D425 private PAPER position plan mismatch")
+            if item.get("protect_partial_profit") is True:
+                # An opt-in route must match the exact original AUTO2/AUTO4
+                # plan, not a manually inserted manifest flag.
+                from .j4_paper_portfolio_finance_d619 import read_protected_trace
+                read_protected_trace(home,item["position_id"],expected_route=item)
             runner_policy = None
             runner_path = None
             runner = item["runner"]
@@ -208,6 +214,7 @@ def load_private_paper_routes(
             routes.append(PaperQuoteRoute(
                 item["position_id"], stop, targets,
                 runner_policy=runner_policy, runner_path=runner_path,
+                protect_partial_profit=item.get("protect_partial_profit",False),
             ))
         return PaperIntrahourQuoteRouter(
             position_path=journal, routes=tuple(routes),

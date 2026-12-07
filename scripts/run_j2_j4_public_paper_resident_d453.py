@@ -137,7 +137,8 @@ def read_owner_paper_policy(path: Path) -> PaperPublicCycleConfig:
         "min_fill_latency_ms", "max_fill_wait_ms",
     }
     p = root["paper"]
-    if type(p) is not dict or set(p) not in (required_paper, required_paper | {"runner_trailing"}):
+    if (type(p) is not dict or set(p)-{"runner_trailing","protect_partial_profit"} != required_paper
+            or ("protect_partial_profit" in p and type(p["protect_partial_profit"]) is not bool)):
         raise DataValidationError("D453 invalid PAPER policy structure")
     if (type(p["tranches"]) is not list
             or type(p["target_distances_bps"]) is not list
@@ -164,6 +165,7 @@ def read_owner_paper_policy(path: Path) -> PaperPublicCycleConfig:
         max_book_participation_bps=_d(p["max_book_participation_bps"], "book participation"),
         min_fill_latency_ms=p["min_fill_latency_ms"],
         max_fill_wait_ms=p["max_fill_wait_ms"],
+        protect_partial_profit=p.get("protect_partial_profit",False),
     )
     entry = ObservedPaperEntryPolicy(
         target_distance_bps=targets[0],

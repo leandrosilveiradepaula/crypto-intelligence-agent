@@ -42,9 +42,11 @@ class PaperQuoteRoute:
     target_policy: PaperIntrahourTargetPolicy
     runner_policy: PaperRunnerTrailPolicy | None = None
     runner_path: str | Path | None = None
+    protect_partial_profit: bool = False
 
     def __post_init__(self) -> None:
-        if (type(self.position_id) is not str or
+        if (type(self.protect_partial_profit) is not bool or
+                type(self.position_id) is not str or
                 type(self.stop_rule) is not PaperEmergencyStopRule or
                 type(self.target_policy) is not PaperIntrahourTargetPolicy or
                 self.stop_rule.max_quote_age_ms != self.target_policy.max_quote_age_ms):
@@ -126,6 +128,51 @@ class PaperIntrahourQuoteRouter:
         self._decisions: dict[str, int] = {}
         self._runner_decisions: dict[str, int] = {}
         self._fill_decisions: dict[str, int] = {}
+        self._protected_stops = {}
+        self._protected_stop_fallbacks = 0
+
+    def _effective_stop(self, route: PaperQuoteRoute) -> PaperEmergencyStopRule:
+        if not route.protect_partial_profit:
+            return route.stop_rule
+        # The existing journal owns confirmed fills. An unfilled target or
+        # stale ticker cannot change the stop. Recompute only on a new
+        # financial checkpoint; recover the same candidate after restart.
+        balance=inspect_paper_position(self._path,route.position_id).balance
+        if (not balance.confirmed_remaining_units or not balance.filled_exit_units
+                or balance.protective_stop_seen):
+            return route.stop_rule
+        key=(balance.as_of_ms,balance.filled_exit_units)
+        old=self._protected_stops.get(route.position_id)
+        if old is not None and old[0]==key:
+            return old[1]
+        try:
+            from .j4_paper_portfolio_finance_d619 import read_protected_trace
+            from .j4_paper_protection_finance_d622 import protective_ratchet
+            from decimal import Decimal
+            trace=read_protected_trace(self._path.parent,route.position_id)
+            if (trace.checkpoint_ms!=balance.as_of_ms
+                    or trace.stop!=route.stop_rule.stop_mark_price
+                    or trace.symbol!=balance.symbol
+                    or trace.side!=balance.side.value
+                    or trace.remaining!=balance.confirmed_remaining_units):
+                raise DataValidationError("D622 protection checkpoint changed")
+            report=protective_ratchet(trace)
+            price=Decimal(report["tightened_reference_stop_price_quote"])
+            if ((trace.side=="LONG" and price<trace.stop)
+                    or (trace.side=="SHORT" and price>trace.stop)):
+                raise DataValidationError("D622 cannot loosen protective stop")
+            rule=PaperEmergencyStopRule(price,route.stop_rule.max_quote_age_ms)
+            if old is not None:
+                previous=old[1].stop_mark_price
+                if (trace.side=="LONG" and price<previous) or (trace.side=="SHORT" and price>previous):
+                    rule=old[1]
+            self._protected_stops[route.position_id]=(key,rule)
+            return rule
+        except (DataValidationError, DataGapError, OSError, ArithmeticError, ValueError, TypeError, KeyError):
+            # Auxiliary protection must not suppress the original stop.
+            # Retain any already computed tighter stop within this process.
+            self._protected_stop_fallbacks+=1
+            return route.stop_rule if old is None else old[1]
 
     def _apply_later_fill_hypotheses(self, route: PaperQuoteRoute,
                                      quote: BybitTickerQuote) -> None:
@@ -221,6 +268,9 @@ class PaperIntrahourQuoteRouter:
         self._decisions = dict(previous._decisions)
         self._runner_decisions = dict(previous._runner_decisions)
         self._fill_decisions = dict(previous._fill_decisions)
+        self._protected_stops = {pid:value for pid,value in previous._protected_stops.items()
+                                 if pid in self._routes_by_id}
+        self._protected_stop_fallbacks = previous._protected_stop_fallbacks
 
     def begin_new_market_session(self) -> None:
         """Invalidate transport-specific sequence baselines, not PAPER state.
@@ -262,10 +312,11 @@ class PaperIntrahourQuoteRouter:
                 return None
         # No shadow ledger: D389 and RUNNER3 reuse AUTO4 reservations.
         # Existing routes without trailing retain their exact D391 behavior.
+        effective_stop=self._effective_stop(route)
         if route.runner_policy is not None:
             result = step_paper_intrahour_with_runner(
                 self._path, route.runner_path, route.position_id,
-                stop_rule=route.stop_rule, target_policy=route.target_policy,
+                stop_rule=effective_stop, target_policy=route.target_policy,
                 runner_policy=route.runner_policy,
                 quote=quote, as_of_ms=quote.received_at_ms,
             )
@@ -276,7 +327,7 @@ class PaperIntrahourQuoteRouter:
         else:
             result = step_paper_intrahour_coordinated(
                 self._path, route.position_id,
-                stop_rule=route.stop_rule, target_policy=route.target_policy,
+                stop_rule=effective_stop, target_policy=route.target_policy,
                 quote=quote, as_of_ms=quote.received_at_ms,
             )
         self._apply_later_fill_hypotheses(route, quote)
@@ -296,6 +347,9 @@ class PaperIntrahourQuoteRouter:
             "other_symbols_ignored": self._ignored,
             "decision_counts": dict(sorted(self._decisions.items())),
             "runner_decision_counts": dict(sorted(self._runner_decisions.items())),
+            **({"partial_profit_protection_routes":sum(r.protect_partial_profit for r in self._by_symbol.values()),
+                "partial_profit_protection_fallbacks":self._protected_stop_fallbacks}
+               if any(r.protect_partial_profit for r in self._routes_by_id.values()) else {}),
             "feed_authenticated": False,
             "marketwide_top50_verified": False,
             "native_stop_verified": False,
