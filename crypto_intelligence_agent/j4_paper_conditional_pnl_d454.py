@@ -18,7 +18,14 @@ from .paper_margin_receipt import META_PREFIX, PaperMarginIntentReceipt
 from .paper_order_store import (
     SQLitePaperOrderJournal, _TABLES as _ORDER_TABLES, _VERSION as _ORDER_VERSION,
 )
-from .paper_position_inspection import _read_database, inspect_paper_position
+from .paper_position_inspection import (
+    _checked_path, _crosscheck_opening, _read_database,
+    _validate_explicit_position_ids, inspect_paper_position,
+)
+from .paper_position_reservations import (
+    SQLitePaperPositionJournal, _balance, _TABLES as _POSITION_TABLES,
+    _VERSION as _POSITION_VERSION,
+)
 from .synthetic_cost_scenarios import (
     BPS_DENOMINATOR, SyntheticCostScenario, evaluate_synthetic_costs,
 )
@@ -180,6 +187,48 @@ def conditional_paper_pnl_from_existing_fills(
             raise DataValidationError("D454 missing original PAPER margin receipt")
         receipt = PaperMarginIntentReceipt.deserialize(row["value"])
         receipt.verify_intent(opening.intent)
+    return _conditional_pnl_from_checked(home, view, opening, receipt)
+
+
+def conditional_paper_pnls_from_existing_fills(
+    *, private_paper_directory: Path, position_ids: tuple[str, ...],
+) -> tuple[ConditionalPaperPnL, ...]:
+    """Bounded read-only batch: validate each journal once per snapshot.
+
+    All selected AUTO4 records and their AUTO2 openings/receipts are checked
+    exactly as in the single-position reader. No persistent cache or skipped
+    schema checks. The two databases are not an atomic cross-file snapshot.
+    Every returned result has the original checked balance/checkpoint.
+    """
+    _validate_explicit_position_ids(position_ids)
+    home = _private_directory(private_paper_directory)
+    order_path = home / "paper-orders.sqlite"
+    position_path = home / _JOURNAL
+    if _checked_path(order_path) == _checked_path(position_path):
+        raise DataValidationError("order and position journals must be independent")
+    checked = []
+    with _read_database(
+        order_path, _ORDER_TABLES, "paper_order_meta", _ORDER_VERSION,
+    ) as orders, _read_database(
+        position_path, _POSITION_TABLES, "paper_position_meta", _POSITION_VERSION,
+    ) as positions:
+        for pid in position_ids:
+            record = SQLitePaperPositionJournal._read(positions, pid)
+            view = _balance(record)
+            if view.venue is not PaperVenue.BYBIT_V5:
+                raise DataValidationError("D454 expects existing Bybit PAPER position only")
+            opening, receipt = _crosscheck_opening(orders, record)
+            if receipt is None:
+                raise DataValidationError("D454 missing original PAPER margin receipt")
+            checked.append((view, opening, receipt))
+    return tuple(
+        _conditional_pnl_from_checked(home, view, opening, receipt)
+        for view, opening, receipt in checked
+    )
+
+
+def _conditional_pnl_from_checked(home, view, opening, receipt) -> ConditionalPaperPnL:
+    """Identical D454 arithmetic for single and batch checked snapshots."""
     planned = _read_plan(home, opening.intent, receipt)
     policy = _read_policy(planned["policy"])
     entrance = [event for event in opening.events
