@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## D602 — descartar rejeição temporal isolada sem admitir preço (07/12/2026)
+
+Recuperação D384 efetiva; preservar época, coletor e PAPER. Candidato: opt-in apenas owner N50, classificar clock ahead/stale em snapshot inteiramente validado e já recusado pelo parser; máximo três descartes por lease, sem aceitar timestamp inválido ou aumentar orçamento, quarta falha e corrupção abortam. Nenhuma mudança em evidência 50/50, D324, callback, reserva ou estratégia. Ver docs/J1_N50_SERVER_CLOCK_QUARANTINE_D602.md. Código candidato, testes/CI/publicação pendentes.
+
 ## D597 — adendo 04/12: ausência anterior à fronteira D529
 
 Somente o início anual e primeira hora completa de lançamento delimitam a faixa de mark efetivamente lida. In-year ausente só antes dessa fronteira e dentro de prefixo D595 revalidado do mesmo ativo. Não declarar completude canônica, não sintetizar mark. Novas ausências no intervalo requerido continuam bloqueantes.
