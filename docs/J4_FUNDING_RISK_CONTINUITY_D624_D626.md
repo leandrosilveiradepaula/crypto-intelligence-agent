@@ -23,3 +23,7 @@ A versão atual D616 não tem os novos flags. D558 stable selector usa pin root 
 ## Aceite
 
 Testar claims/resume/guard/corrupção/lock e no-GET, endpoint risk-limit e parse/arquivo/causalidade, faixas/dedução/mark stale, thread join/falha/recovered, regressões D558/D450/D451/D461/D463/D452/D453/D470 e CLI. Primeiro teste novo 11/11 PASS; mock legado D558 corrigido. Job de regressão cf241d0... em andamento na última leitura. CI e revisão no SHA exato antes de merge. Release executor ausente (cia_release_status), não contornar gate. Custo adicional zero.
+
+## Evidências finais de código — 07/12
+
+Regressão integrada concluída: job01b27e446eac42558a0cb004160a6bdc exit0, 116/116 PASS sem skips no SHA cf241d0c3fc56df1bc475187d96cdb2d58d2496e, incluindo D450 16. Revisão final SHA4ac815bf0c5a1719b0c223390cf93b7423ad8bea job9e83ba8b4293465984e5c11e94f1b6b5 exit0, 62/62 PASS sem skips (D626 2, D624/D625 11, D621/D622 12, D558 13, D579 3, D453 14, CLI7), guard deadline rechecado, recuperação D449 preservada. Último commit somente docs; CI e revisão do head exato antes de merge. D616 ativo e supervisor/N50 Result=success; publicação executor não instalado. Automação de continuidade solicitada pelo PO criada com rodadas horárias limitadas; próxima rodada deve verificar jobs/PR/estado e executar trabalho elegível, sem duplicações ou prometer gate de produção automático. Nenhum GET Bybit novo e nenhuma alteração de serviço/perfil/ordem. Custo adicional zero.
