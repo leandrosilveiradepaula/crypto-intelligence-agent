@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 07/12/2026 — proteção de resultado após parcial e funding direcionado (D621–D623)
+
+Implementar proteção opcional para novas posições PAPER, congelada no plano: somente após fill parcial confirmado e fluxo acumulado positivo, preço de break-even antes de funding com custos originais, stop monotônico e STOP FIRST. Default false; perfil atual preservado, nenhum retrofit de posições. Erro auxiliar não suprime stop original; candidato mais protetor conhecido é mantido em memória; recuperar por replay dos fills após restart, sem garantia de proteção na lacuna ou preço efetivo de saída. D621 congelar coorte encerrada e reutilizar páginas de funding/marks; zero nova coleta até integração ao guard/claim existente. D452 diagnóstico auxiliar com marks pós-ACK sem alterar admissão. Risk tiers, conta, funding efetivo, rentabilidade e proteção contínua ainda não validados. Sem live/testnet/UI/gasto. Ver docs/J4_PAPER_FUNDING_PROTECTION_D621_D622.md.
+
 ## 07/12/2026 — PO autoriza evolução financeira antes da interface (D619/D620)
 
 Prosseguir em unidades longas J3/J4/J6, sem reabrir entrega funcional ou exigir acesso móvel. Primeira unidade somente leitura: carteira por fills e política congelada, banca explicitamente de referência, margem proporcional, custos e liquidação de cenário, diagnóstico de funding e correlação causal. Não substituir o RiskGate ativo por resultados retrospectivos. Preservar D616, N50, perfis, reserva D549 e D601; sem nova otimização estratégica, alteração de interface, testnet, live, credenciais ou gasto. Finanças e risco continuam distintos do aceite operacional. Próximas unidades: funding publicado/mark recente pelo orçamento existente, risco de carteira causal, winner management e continuidade. Ver docs/J4_PAPER_PORTFOLIO_FINANCE_D619.md.
