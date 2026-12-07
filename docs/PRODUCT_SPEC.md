@@ -1,5 +1,9 @@
 # Especificação do produto
 
+## Prioridade de entrega — versão funcional PAPER (07/12/2026)
+
+Decisão expressa do PO: finalizar o sistema funcional antes de voltar à otimização de estratégias. A versão inicial deve coletar dados, permitir parametrização de indicadores/margem/alavancagem/stops/parciais, abrir/acompanhar/encerrar posições PAPER automaticamente, mostrar estado e histórico com custos, permitir pesquisas posteriores, e oferecer interface PT-BR responsiva, rápida e acessível ao PO por canal privado autenticado. Aceite de software por fluxo causal demonstrado, persistência, recuperação, UX e segurança; lucro, taxa de acerto e descoberta de configuração vencedora não são critérios do aceite funcional. Manter estratégia experimental atual e controles de risco; rentabilidade, liquidação, carteira e validação financeira ficam para fase posterior antes de qualquer live. Não abrir novas pesquisas estratégicas até a entrega. Sem ordens reais/custo adicional. D602 integrada somente em código, publicação sob gate próprio.
+
 ## D586 — funding observado e reconciliação por fills
 
 Capturar agenda/taxa indicativa e marcas de referência na conexão pública existente, com identidade de sessão, relógio, limite e evidência privada. Reconciliar posições encerradas por quantidade restante e eventos de funding publicados, tratar incerteza temporal e ausência de dados explicitamente, sem inventar settlement ou modificar PnL/risco. Ver docs/J4_PAPER_FUNDING_EVIDENCE_D586.md.
