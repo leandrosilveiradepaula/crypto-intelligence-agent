@@ -6,7 +6,6 @@ The old checkout remains intact; rollback removes only this release's drop-in.
 """
 from __future__ import annotations
 
-import datetime as dt
 import hashlib
 import json
 import os
@@ -43,7 +42,7 @@ HASHES = {
     ROT: "a0d746f7807652a6eac9f590719268676983c422faaa43b23a586ac73b71730b",
     TIMERS[1]: "80007a5a156b1d45d97e559f30c95521acf042c6cdea3b2c3077bcbe80f08ba0",
 }
-SERVICE_FIELDS = ("User", "Type", "ExecStartPre", "OnFailure", "TimeoutStartUSec",
+SERVICE_FIELDS = ("User", "Type", "ExecStartPre", "ExecStart", "OnFailure", "TimeoutStartUSec",
                   "NoNewPrivileges", "ProtectHome", "ProtectSystem",
                   "ReadWritePaths", "RestrictAddressFamilies", "FragmentPath")
 ENV = {"PATH": "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC",
@@ -132,26 +131,34 @@ def baseline():
 
 def stage():
     trusted_dir(NEW.parent)
-    require(absent(NEW), "release_checkout_exists")
-    p = Path(tempfile.mkdtemp(prefix=".cia-n50-d605-", dir=NEW.parent))
-    try:
-        # All staged code is root-owned and read-only to the service user.
-        git(p,"init","--quiet")
-        git(p,"-c","http.sslVerify=true","fetch","--quiet","--depth","1","--no-tags",
-            "https://github.com/leandrosilveiradepaula/crypto-intelligence-agent.git",PIN)
-        git(p,"checkout","--quiet","--detach","FETCH_HEAD")
-        require(git(p,"rev-parse","HEAD","HEAD^{tree}").splitlines() == [PIN,TREE]
-                and not git(p,"status","--porcelain"), "candidate_pin")
-        # Checkout inherits the process umask (022); the staging root starts 0700.
-        p.chmod(0o755)
-        require(absent(NEW), "release_checkout_exists")
-        p.rename(NEW)
-    finally:
-        if p.exists():
-            shutil.rmtree(p)
+    if absent(NEW):
+        p = Path(tempfile.mkdtemp(prefix=".cia-n50-d605-", dir=NEW.parent))
+        try:
+            # All staged code is root-owned and read-only to the service user.
+            git(p,"init","--quiet")
+            git(p,"-c","http.sslVerify=true","fetch","--quiet","--depth","1","--no-tags",
+                "https://github.com/leandrosilveiradepaula/crypto-intelligence-agent.git",PIN)
+            git(p,"checkout","--quiet","--detach","FETCH_HEAD")
+            require(git(p,"rev-parse","HEAD","HEAD^{tree}").splitlines() == [PIN,TREE]
+                    and not git(p,"status","--porcelain"), "candidate_pin")
+            # Checkout inherits the process umask (022); the staging root starts 0700.
+            p.chmod(0o755)
+            require(absent(NEW), "release_checkout_exists")
+            p.rename(NEW)
+        finally:
+            if p.exists():
+                shutil.rmtree(p)
+    # A previously staged exact, clean tree can be reused after a transient
+    # slot refusal, but never overwrite an existing path or accept drift.
     trusted_dir(NEW)
-    require(git(NEW,"rev-parse","HEAD","HEAD^{tree}").splitlines() == [PIN,TREE],
-            "published_checkout_pin")
+    for root, dirs, files in os.walk(NEW, followlinks=False):
+        for name in dirs+files:
+            st = (Path(root)/name).lstat()
+            require(st.st_uid == 0 and not st.st_mode & 0o022
+                    and (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode)),
+                    "unsafe_staged_code")
+    require(git(NEW,"rev-parse","HEAD","HEAD^{tree}").splitlines() == [PIN,TREE]
+            and not git(NEW,"status","--porcelain"), "published_checkout_pin")
     p = json.loads(owner_run(NEW,"-m","scripts.preflight_j1_n50_ws_systemd",
                              "--require-old-collectors-quiesced"))
     require(p["status"] == "old_collectors_quiesced_preflight_only"
@@ -176,12 +183,17 @@ def select(before):
         trusted_dir(DROP_DIR.parent)
         DROP_DIR.mkdir(mode=0o755)
         created_dir = True
-        fd = os.open(DROP, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
-        created_drop = True
-        with os.fdopen(fd,"wb") as f:
-            f.write(DROP_BYTES)
-            f.flush()
-            os.fsync(f.fileno())
+        fd, tmp = tempfile.mkstemp(prefix=".d607-",dir=DROP_DIR)
+        try:
+            with os.fdopen(fd,"wb") as f:
+                os.fchmod(f.fileno(),0o644)
+                f.write(DROP_BYTES)
+                f.flush()
+                os.fsync(f.fileno())
+            os.link(tmp,DROP)
+            created_drop = True
+        finally:
+            os.unlink(tmp)
         run("/usr/bin/systemctl","daemon-reload",timeout=30)
         require(prop(UNIT,"WorkingDirectory") == str(NEW)
                 and prop(UNIT,"DropInPaths") == str(DROP)
