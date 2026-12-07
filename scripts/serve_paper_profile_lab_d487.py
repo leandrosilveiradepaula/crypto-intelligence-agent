@@ -286,15 +286,17 @@ def _project_positions(*, directory: Path,
         )
         original = multi_paper_snapshot(records)
         from crypto_intelligence_agent.j4_paper_conditional_pnl_d454 import (
-            conditional_paper_pnl_from_existing_fills,
+            conditional_paper_pnls_from_existing_fills,
         )
+        priced = tuple(p["position_id"] for p in original["positions"]
+                       if p["position_id"].startswith("fixture_d448_pos_"))
+        projections = dict(zip(priced, conditional_paper_pnls_from_existing_fills(
+            private_paper_directory=directory, position_ids=priced,
+        ), strict=True)) if priced else {}
         for position in original["positions"]:
-            if position["position_id"].startswith("fixture_d448_pos_"):
-                outcome = conditional_paper_pnl_from_existing_fills(
-                    private_paper_directory=directory,
-                    position_id=position["position_id"],
-                )
-                position["conditional_paper_pnl"] = outcome.sanitized_report()
+            pid = position["position_id"]
+            if pid in projections:
+                position["conditional_paper_pnl"] = projections[pid].sanitized_report()
             else:
                 position["conditional_paper_pnl"] = {
                     "status": "legacy_paper_position_without_priced_strategy",
@@ -304,6 +306,16 @@ def _project_positions(*, directory: Path,
         raise DataValidationError("PAPER-only snapshot required")
     router = load_private_paper_routes(directory)
     projected = []
+    # Check the entire selected balance snapshot once after projecting costs.
+    # Retain the existing per-position checkpoint/quantity consistency checks.
+    selected_ids = tuple(p["position_id"] for p in original["positions"])
+    checked_balances = {x.balance.position_id: x.balance for x in inspect_paper_positions(
+        directory / "paper-positions.sqlite", selected_ids,
+    )} if selected_ids else {}
+    if position_ids is not None and any(
+        checked_balances[x.balance.position_id] != x.balance for x in records
+    ):
+        raise DataGapError("PAPER journal changed across readback")
     for position in original["positions"]:
         symbol = position["symbol_fixture"]
         route = router.route_for_position(position["position_id"])
@@ -314,9 +326,7 @@ def _project_positions(*, directory: Path,
             )
             if archived is None:
                 raise DataValidationError("PAPER route missing from manifest and archive")
-        b = inspect_paper_position(
-            directory / "paper-positions.sqlite", position["position_id"],
-        ).balance
+        b = checked_balances[position["position_id"]]
         if (b.symbol != symbol or b.side.value != position["side"]
                 or str(b.initial_confirmed_units) != position["initial_confirmed_units"]
                 or str(b.confirmed_remaining_units) != position["confirmed_remaining_units"]

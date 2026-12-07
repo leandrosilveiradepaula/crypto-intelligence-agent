@@ -75,6 +75,49 @@ class D570AdmissionTests(unittest.TestCase):
         pid=self.arm(self.reserve(a))
         self.assertEqual(self.fill(pid,a)["status"],"paper_position_routed_for_continuous_held_monitor")
 
+    def test_d603_batch_financial_read_matches_single_with_one_schema_check(self):
+        from unittest.mock import patch
+        from crypto_intelligence_agent.j4_paper_conditional_pnl_d454 import (
+            conditional_paper_pnl_from_existing_fills,
+            conditional_paper_pnls_from_existing_fills,
+        )
+        from crypto_intelligence_agent.paper_open_health import _verify_locked_order_schema
+        from crypto_intelligence_agent.market_data import DataValidationError
+        from scripts.serve_paper_profile_lab_d487 import _project_positions
+        self.first()
+        a = self.args("ETHUSDT", 1000)
+        pid = self.arm(self.reserve(a))
+        self.assertEqual(self.fill(pid, a)["status"],
+                         "paper_position_routed_for_continuous_held_monitor")
+        ids = tuple(load_private_paper_routes(self.home).monitored_position_ids)
+        self.assertEqual(len(ids), 2)
+        expected = tuple(conditional_paper_pnl_from_existing_fills(
+            private_paper_directory=self.home, position_id=pid,
+        ) for pid in ids)
+        with patch("crypto_intelligence_agent.paper_open_health._verify_locked_order_schema",
+                   wraps=_verify_locked_order_schema) as verify:
+            actual = conditional_paper_pnls_from_existing_fills(
+                private_paper_directory=self.home, position_ids=ids,
+            )
+        self.assertEqual(verify.call_count, 1)
+        self.assertEqual(actual, expected)
+        projected = _project_positions(directory=self.home, position_ids=ids)
+        self.assertEqual([x["cost_breakdown"] for x in projected],
+                         [x.sanitized_report()["cost_breakdown"] for x in expected])
+        with self.assertRaises(DataValidationError):
+            conditional_paper_pnls_from_existing_fills(
+                private_paper_directory=self.home, position_ids=(ids[0], ids[0]),
+            )
+        # A malformed unselected receipt must still prevent a batch result.
+        import sqlite3
+        with sqlite3.connect(self.orders.path) as conn:
+            conn.execute("INSERT INTO paper_order_meta(key,value) VALUES (?,?)",
+                         ("unknown_d603_fixture_key", "invalid"))
+        with self.assertRaises(DataValidationError):
+            conditional_paper_pnls_from_existing_fills(
+                private_paper_directory=self.home, position_ids=(ids[0],),
+            )
+
     def test_legacy_still_blocks_and_local_requires_exact_route(self):
         self.first()
         a=self.args("ETHUSDT",1000)
