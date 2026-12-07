@@ -100,5 +100,18 @@ class FinanceTests(unittest.TestCase):
         self.assertFalse(f["funding_settlement_verified"])
         self.assertTrue(f["all_filled_positions_conditionally_covered"])
 
+    def test_empty_funding_does_not_claim_coverage(self):
+        f=funding_coverage((),paper_directory=Path("."),history_directory=None,resolution="5m")
+        self.assertIsNone(f["conditional_funding_cost_low_quote"])
+        self.assertFalse(f["all_filled_positions_conditionally_covered"])
+
+    def test_bound_and_finite_amount_checks(self):
+        a=trade()
+        for candidate in (replace(a,checkpoint_ms=253402300800000),
+                          replace(a,runner_filled=D("1e100")),
+                          replace(a,remaining=D("NaN"))):
+            with self.subTest(candidate=candidate),self.assertRaises(DataValidationError):
+                replay_portfolio((candidate,),bankroll=D(200))
+
 if __name__=="__main__":
     unittest.main()

@@ -38,6 +38,7 @@ from .synthetic_order_lifecycle import PaperOrderEventKind, PaperVenue
 
 MAX_POSITIONS = 4096
 MAX_FILLS = 100_000
+MAX_UTC_MS = 253_402_300_799_999
 ZERO = Decimal(0)
 
 
@@ -85,7 +86,7 @@ def _validate_trace(t):
             or t.side not in ("LONG", "SHORT")
             or type(t.leverage) is not int or not 1 <= t.leverage <= 200
             or type(t.opened_at_ms) is not int or type(t.checkpoint_ms) is not int
-            or not 2 * GUARD_MS < t.opened_at_ms <= t.checkpoint_ms
+            or not 2 * GUARD_MS < t.opened_at_ms <= t.checkpoint_ms <= MAX_UTC_MS
             or type(t.exits) is not tuple or len(t.exits) > MAX_FILLS):
         raise DataValidationError("D619 invalid checked trace")
     for v in (t.units, t.entry_price, t.margin, t.stop):
@@ -94,6 +95,10 @@ def _validate_trace(t):
         _rate(v, "D619 assumed basis points", signed=False)
     for v in (t.remaining, t.runner_filled, t.stop_filled):
         if type(v) is not Decimal or not v.is_finite() or v < 0:
+            raise DataValidationError("D619 invalid remaining or exit quantity")
+        if v:
+            _amount(v, "D619 bounded remaining/exit quantity")
+        if v > t.units:
             raise DataValidationError("D619 invalid remaining or exit quantity")
     prior = t.opened_at_ms
     total = ZERO
@@ -362,13 +367,13 @@ def read_traces(paper_directory: Path):
 def funding_coverage(traces, *, paper_directory: Path, history_directory: Path | None,
                      resolution: str):
     """Use D586 published-rate bounds where available; plan only uncovered windows."""
-    duration=interval_duration_ms(resolution)
     if resolution not in ("1h","5m"):
         raise DataValidationError("D619 unsupported mark resolution")
+    duration=interval_duration_ms(resolution)
     statuses=Counter()
     gaps=defaultdict(list)
     lo=hi=ZERO
-    complete=True
+    complete=bool(traces)
     with localcontext(_EXACT_CONTEXT):
         for t in traces:
             last=t.checkpoint_ms if t.remaining else t.exits[-1].at_ms
