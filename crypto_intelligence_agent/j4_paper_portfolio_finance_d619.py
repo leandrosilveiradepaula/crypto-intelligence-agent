@@ -425,7 +425,10 @@ def funding_coverage(traces, *, paper_directory: Path, history_directory: Path |
 def read_portfolio(*, paper_directory: Path, bankroll: Decimal,
                    history_directory: Path | None = None, resolution="5m",
                    alternate_fee_bps=None, isolated_scenario_bps=None,
-                   audit_funding_capture=False, j2_history_directory: Path | None = None):
+                   audit_funding_capture=False, j2_history_directory: Path | None = None,
+                   recent_funding_cutoff_ms: int | None = None,
+                   recent_funding_directory: Path | None = None,
+                   audit_winners=False):
     home=_private_directory(paper_directory)
     traces,digest=read_traces(home)
     report=replay_portfolio(traces,bankroll=bankroll,alternate_fee_bps=alternate_fee_bps,
@@ -433,6 +436,14 @@ def read_portfolio(*, paper_directory: Path, bankroll: Decimal,
     funding=funding_coverage(traces,paper_directory=home,history_directory=history_directory,
                              resolution=resolution)
     context={}
+    if recent_funding_cutoff_ms is not None:
+        from .j4_paper_recent_funding_d621 import assess_recent_funding
+        recent,_=assess_recent_funding(traces,evidence_directory=recent_funding_directory,
+                            closed_before_ms=recent_funding_cutoff_ms)
+        context["recent_funding"]=recent
+    if audit_winners:
+        from .j4_paper_protection_finance_d622 import audit_winner_management
+        context["winner_management"]=audit_winner_management(traces)
     if traces and (audit_funding_capture or j2_history_directory is not None):
         from .j4_paper_market_context_d620 import read_schedule_exposure, read_causal_entry_correlation
         cutoff=max(t.checkpoint_ms for t in traces)
