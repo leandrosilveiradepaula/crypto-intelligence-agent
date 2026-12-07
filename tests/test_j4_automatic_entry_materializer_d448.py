@@ -452,8 +452,15 @@ class D448PaperLifecycleTests(unittest.TestCase):
         from crypto_intelligence_agent.j2_j4_public_paper_cycle_d449 import PublicPaperCycle
         from test_j2_j4_public_paper_cycle_d449 import scope_and_symbols, SETTINGS, contract, paper_risk
 
+        # Use the active product's zero-residual configuration. AUTO2/AUTO4
+        # health separately requires reconciliation of runner accounting;
+        # the regression concerns historical re-routing, not runner policy.
+        policy=replace(POLICY,tranches=(
+            SyntheticExitTranche(ExitBasis.INITIAL_POSITION,Decimal("30")),
+            SyntheticExitTranche(ExitBasis.INITIAL_POSITION,Decimal("70")),
+        ),runner_floor_percent=Decimal(0))
         old,args=self.pending()
-        self.arm(old)
+        self.arm(old,policy)
         q=self.fill_quote(args)
         self.complete(old,q,q.received_at_ms)
         router=load_private_paper_routes(self.home)
@@ -488,7 +495,7 @@ class D448PaperLifecycleTests(unittest.TestCase):
         self.assertEqual(reserved.status,"paper_open_intent_reserved_only")
         new=reserved.intent_id
         self.assertNotEqual(old,new)
-        self.arm(new)
+        self.arm(new,policy)
         later=self.fill_quote(a)
         # Model capacity rollover with one slot, using the production archive.
         with patch("crypto_intelligence_agent.j4_automatic_entry_materializer_d448._MAX_POSITIONS",1):
