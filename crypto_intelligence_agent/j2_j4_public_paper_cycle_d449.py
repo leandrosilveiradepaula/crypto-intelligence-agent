@@ -302,6 +302,10 @@ class PublicPaperCycle:
                 elif result["status"] == "paper_position_routed_for_continuous_held_monitor":
                     self._reload_held()
                     self._count("recovered_position")
+                elif result["status"] == "paper_closed_position_already_archived":
+                    # Immutable history is not a held position. In particular
+                    # do not reload/re-add an old symbol during recovery.
+                    self._count("recovered_archived_position")
                 elif result["status"] == "paper_open_expired_cancelled":
                     self._count("recovered_expired_paper_open")
                     if result.get("plan_absent") is True:
