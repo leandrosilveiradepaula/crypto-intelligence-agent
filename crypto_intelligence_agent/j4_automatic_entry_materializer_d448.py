@@ -23,7 +23,7 @@ from .j4_private_paper_ws_operator_d425 import (
     exclusive_paper_operator_lock, load_private_paper_routes,
 )
 from .market_data import DataGapError, DataValidationError
-from .paper_closed_route_archive_d502 import archive_closed_route
+from .paper_closed_route_archive_d502 import archive_closed_route, read_closed_route_archive
 from .paper_position_inspection import inspect_paper_position
 from .paper_runner_trailing import (
     PaperRunnerTrailPolicy, continuous_runner_policy_payload, parse_continuous_runner_policy,
@@ -460,7 +460,8 @@ def _net_target_and_stop_buffer(
         return net_first, stop_buffer
 
 
-def _read_routes(home: Path) -> list[dict]:
+def _read_route_manifest(home: Path) -> list[dict]:
+    """Read the bounded manifest envelope, not an authorization to route."""
     target = home / _MANIFEST
     if not target.exists() and not target.is_symlink():
         return []
@@ -471,10 +472,18 @@ def _read_routes(home: Path) -> list[dict]:
             or type(data["positions"]) is not list
             or not 1 <= len(data["positions"]) <= _MAX_POSITIONS):
         raise DataValidationError("D448 existing route manifest invalid")
-    # Reuse the exact D425 loader before any mutation; validates each
-    # position and security-relevant manifest field.
-    load_private_paper_routes(home)
+    if any(type(item) is not dict or type(item.get("position_id")) is not str
+           for item in data["positions"]):
+        raise DataValidationError("D448 existing route manifest invalid")
     return data["positions"]
+
+
+def _read_routes(home: Path) -> list[dict]:
+    routes = _read_route_manifest(home)
+    # Reuse the exact D425 loader before any active route mutation.
+    if routes:
+        load_private_paper_routes(home)
+    return routes
 
 
 def _expected_route(planned: dict) -> dict:
@@ -497,7 +506,30 @@ def _expected_route(planned: dict) -> dict:
     return route
 
 
-def _route_position(home: Path, planned: dict) -> None:
+def _closed_archive_matches_plan(home: Path, planned: dict) -> bool:
+    """Recognize terminal D502 custody; never resurrect a historical route.
+
+    D502 checks the archive digest, owner and reconciled AUTO4 closure.
+    D448 compares the complete immutable route (including stop, targets and
+    runner). A matching leftover manifest row is allowed during rollover;
+    a conflicting row still fails closed. Unrelated active routes are
+    validated by D425 when loaded or changed, not reloaded per archive.
+    """
+    archived = read_closed_route_archive(home, planned["position_id"])
+    if archived is None:
+        return False
+    if archived != _expected_route(planned):
+        raise DataValidationError("D613 archived PAPER route conflicts with saved plan")
+    named = [x for x in _read_route_manifest(home)
+             if x["position_id"] == planned["position_id"]]
+    if named and (len(named) != 1 or named[0] != archived):
+        raise DataValidationError("D613 manifest conflicts with closed archive")
+    return True
+
+
+def _route_position(home: Path, planned: dict) -> bool:
+    if _closed_archive_matches_plan(home, planned):
+        return False
     existing = _read_routes(home)
     route = _expected_route(planned)
     named = [x for x in existing if x["position_id"] == planned["position_id"]]
@@ -540,6 +572,7 @@ def _route_position(home: Path, planned: dict) -> None:
     loaded = load_private_paper_routes(home)
     if planned["position_id"] not in loaded.monitored_position_ids:
         raise DataValidationError("D448 route was not visible to held worker")
+    return True
 
 
 def _preflight_new_route(home: Path, planned: dict) -> bool:
@@ -734,6 +767,9 @@ def materialize_observed_paper_entry(
             return _pending_expiry(home, position_path, entry, receipt, now=now,
                                    planned=None, apply=True, orders=orders)
         policy = _read_policy(planned["policy"])
+        archived = _closed_archive_matches_plan(home, planned)
+        if archived and entry.snapshot.status is not PaperOrderStatus.FILLED:
+            raise DataValidationError("D613 closed archive requires original filled OPEN")
         if entry.intent.effect is not PaperOrderEffect.OPEN:
             raise DataValidationError("D448 only OPEN can materialize")
         saved = entry
@@ -876,7 +912,18 @@ def materialize_observed_paper_entry(
                 or view.requested_margin_quote != receipt.requested_margin_quote
                 or view.plan_version != planned["plan_version"]):
             raise DataValidationError("D448 position receipt or plan does not match")
-        _route_position(home, planned)
+        if archived:
+            # create_position above verified immutable AUTO2/AUTO4 registration
+            # on replay; D502 already proved the existing position is flat.
+            # Neither reopen it nor reroute it against a newer same-symbol OPEN.
+            if (view.confirmed_remaining_units != 0
+                    or view.reserved_unfilled_units != 0
+                    or view.filled_exit_units != view.initial_confirmed_units
+                    or wrote_fill):
+                raise DataValidationError("D613 archived PAPER closure changed")
+            return _report("paper_closed_position_already_archived")
+        if not _route_position(home, planned):
+            return _report("paper_closed_position_already_archived")
         return _report(
             "paper_position_routed_for_continuous_held_monitor",
             position_count=1, wrote_fill=wrote_fill,
