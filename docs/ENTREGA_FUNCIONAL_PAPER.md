@@ -20,7 +20,7 @@ em #796, #788, #809 e docs/OPERATIONAL_STATE.md.
 | Residual/trailing | Homologado isoladamente | D606 job 8b4e30abdd6740f5bbd8587995397d23 exit0 61 testes. Perfil vigente sem residual; não alegar execução de trailing em mercado. |
 | Painel e custos | Publicado | D604, produto e6b43c39a046c612ff2b0402bdaab5291e249bca, HTTP20.557s→2.723s, D612 custos reconciliados em 214/214. Funding real e PnL de mercado não verificados. |
 | Laboratório/backtests | Disponível | Estudos existentes consultáveis e arquivos preservados. Novas grades suspensas. |
-| Recuperação de warmup | Código aprovado, publicação pendente | D608 integrada; D609 exato 65 testes PASS; D610 instalador 14 testes PASS e CI Linux/Windows/browser. Gate flat impede instalação no momento. |
+| Recuperação do motor | Código final em validação; publicação pendente | D608 + D613, reconhecimento de stop terminal com residual. Versão combinada D616, 55 regressões PASS e instalador D615 14 PASS; CI final pendente. D609/D610 não foram publicados e estão supersedidos. |
 | Interface móvel privada | Acesso do dispositivo pendente | Loopback e SSH existente, validação de layout na CI. Ver docs/ACESSO_PRIVADO_PAPER.md. Não expor porta pública. |
 
 ## Recibo D612
@@ -42,6 +42,18 @@ A última lease finalizada antes dessa leitura ainda tinha abstenção por
 limite REST; a sessão em curso gerou entradas novas. Não confundir esses
 fatos com a aprovação terminal da sessão atual.
 
+## Atualização operacional — 07/12, 15h BRT
+
+N50 D605 fechou 18:00 UTC com 50/50, zero faltantes e zero falhas,
+evidence 6626c8fb77a73e8e2f0e5848a3a44873156f53f792d2cefb508733012fb0376c.
+Motor D591 completou a última lease sem fallback, uma primary lease
+concluída (journal command b4179382928b5570fc6faac82a3b216748ac74855e4380b1fdc7396e962d6155).
+Readback 215 posições encerradas/0 abertas, 219 intents, sem ordens.
+Antes disso, uma falha paper_state_load foi seguida de fallback held-only
+com 3142 callbacks e encerramentos naturais; diagnóstico D613 encontrou
+cinco arquivos LTCUSDT fechados conflitantes com a nova posição.
+A correção conserva histórico e não reativa posições antigas.
+
 ## Usar agora
 
 O núcleo PAPER já pode ser utilizado pelo operador com acesso autorizado:
@@ -55,13 +67,14 @@ uma conexão SSH autorizada que permita encaminhamento local.
 
 Restam somente as ações concretas do aceite funcional:
 
-1. D610: quando o diário estiver flat, sem intents incompatíveis e o
-   preflight N50 estiver válido, disparo administrativo local do instalador
-   em e5b5f4ef12af7abf2483a385bef6cc52cd91e7c8, blob
-   ef26360ca82fc1c40b944ae7dc0d6441e8431a31, modo
-   --confirm-motor-code-only srv1319424
-   776fd4862960c4ce66518b49f78bc623218c7ae1. Confirmar seleção e execução
-   real após rollover natural. Não parar posições ou enfraquecer gate.
+1. D615/D616: substituir o plano D610/D609, ainda não publicado.
+   Após CI, revisão e integração do head exato, confirmar novamente gate
+   flat, intents e preflight N50; disparo administrativo local com script
+   pinado ao merge aprovado, modo --confirm-motor-code-only srv1319424,
+   produto 0b58a6295f2ab83a04385703c9abeb820b616065 / tree
+   0a0ba7889df064386696db4c67c5fd41ffb24349. Não executar o instalador
+   anterior. Confirmar seleção e execução real após rollover natural.
+   Não parar posições, enfraquecer gate ou instalar antes da CI.
 2. Comprovar sessão concluída e estado explícito do motor após publicação.
    D608 não elimina limites do provedor, nem atravessa janelas/coortes.
 3. PO comprovar abertura do painel no dispositivo por túnel privado
