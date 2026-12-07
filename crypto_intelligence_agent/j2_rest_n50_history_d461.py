@@ -24,7 +24,7 @@ import tempfile
 
 from .bybit_linear_candle_research import stage_bybit_linear_kline
 from .bybit_public_j1_transport import (
-    BoundedBybitPublicClient, kline_url, HOUR_MS,
+    BoundedBybitPublicClient, J1BybitCaptureError, kline_url, HOUR_MS,
 )
 from .j2_dynamic_public_n50_d451 import DynamicPublicN50
 from .j4_private_paper_ws_operator_d425 import _private_directory
@@ -40,6 +40,8 @@ _WINDOW = 24
 _MAX_WARMUP_HOURS = 122
 _MAX_BYTES = 2_000_000
 _DIGEST = re.compile(r"[a-f0-9]{64}\Z")
+_PROGRESS = "rest-warmup-d608-rate-limit.json"
+_PROGRESS_SCHEMA = "d608-rate-limited-rest-warmup-progress-v1"
 
 
 def _canonical(value: dict) -> bytes:
@@ -224,6 +226,98 @@ def fetch_closed_rest_rows(
     return list(reversed(ascending))
 
 
+def _progress_identity(snapshot, end_ms, hours):
+    return {
+        "cohort_sha256": snapshot.fingerprint_sha256,
+        "window_end_ms": end_ms,
+        "history_hours": hours,
+        "member_symbols": sorted(snapshot.symbols),
+        "source_mode": snapshot.source_mode,
+    }
+
+
+def _load_rate_limited_progress(home, identity, started):
+    """Only exact same-hour, scope, source and horizon may resume.
+
+    A checkpoint is not a D461 snapshot, never opens a causal WS join,
+    and cannot supply an incomplete cohort. Each retained row is checked
+    with its ORIGINAL completed-at and contract-observation timestamps.
+    """
+    path = home / _PROGRESS
+    if not path.exists() and not path.is_symlink():
+        return {}
+    e = json.loads(_read_owner_bytes(home, _PROGRESS, _MAX_BYTES),
+                   object_pairs_hook=_unique)
+    if (type(e) is not dict or set(e) != {"schema","payload","sha256"}
+            or e["schema"] != _PROGRESS_SCHEMA
+            or type(e["payload"]) is not dict
+            or sha256(_canonical(e["payload"])).hexdigest() != e["sha256"]):
+        raise DataGapError("D608 invalid warmup checkpoint")
+    p = e["payload"]
+    if set(p) != {"identity","records"} or type(p["identity"]) is not dict:
+        raise DataGapError("D608 invalid checkpoint identity")
+    if p["identity"] != identity:
+        return {}
+    records = p["records"]
+    end = identity["window_end_ms"]
+    hours = identity["history_hours"]
+    if (type(records) is not dict or not 1 <= len(records) < 50
+            or not set(records) <= set(identity["member_symbols"])):
+        raise DataGapError("D608 invalid incomplete cohort")
+    for symbol, record in records.items():
+        if (type(record) is not dict
+                or set(record) != {"rows","completed_at_ms","contract_observed_at_ms"}):
+            raise DataGapError("D608 invalid checkpoint record")
+        raw = record["rows"]
+        completed, observed = record["completed_at_ms"], record["contract_observed_at_ms"]
+        if (type(completed) is not int or type(observed) is not int
+                or not end <= completed < end + HOUR_MS or completed > started
+                or not 0 < observed <= completed
+                or completed - observed > 86_400_000
+                or type(raw) is not list or len(raw) != hours
+                or any(type(row) is not list or len(row) != 7
+                       or any(type(x) is not str for x in row) for row in raw)):
+            raise DataGapError("D608 invalid original observation")
+        stage_bybit_linear_kline(
+            {"retCode":0,"result":{"category":"linear","symbol":symbol,"list":raw}},
+            symbol=symbol,quote_currency="USDT",contract_type="LinearPerpetual",
+            contract_status="Trading",contract_observed_at_ms=observed,
+            observed_at_ms=completed,max_contract_age_ms=86_400_000,
+            interval="1h",start_open_ms=end-hours*HOUR_MS,end_open_ms=end,
+            max_candles=hours,
+        )
+    return records
+
+
+def _save_rate_limited_progress(home, identity, records):
+    """One bounded owner-only sidecar; final D461 archive stays exclusive."""
+    if not 1 <= len(records) < 50:
+        return
+    payload = {"identity":identity,"records":records}
+    raw = _canonical({"schema":_PROGRESS_SCHEMA,"payload":payload,
+                      "sha256":sha256(_canonical(payload)).hexdigest()})
+    if len(raw) > _MAX_BYTES:
+        raise DataValidationError("D608 checkpoint size exceeded")
+    target = home / _PROGRESS
+    if target.exists() or target.is_symlink():
+        _read_owner_bytes(home, _PROGRESS, _MAX_BYTES)
+    fd, tmp = tempfile.mkstemp(prefix=".d608-staged-",dir=home)
+    try:
+        with os.fdopen(fd,"wb") as f:
+            f.write(raw)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp,target)
+        dirfd = os.open(home,os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(dirfd)
+        finally:
+            os.close(dirfd)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
 def capture_rest_n50_24h(
     *, snapshot: DynamicPublicN50, private_j2_directory: Path,
     allow_public_network: bool = False,
@@ -232,6 +326,7 @@ def capture_rest_n50_24h(
     confirm_public_data_rights: bool = False,
     client: BoundedBybitPublicClient | None = None,
     wall_ms=None, history_hours: int = 24, stop_requested=None,
+    resume_rate_limited_warmup: bool = False,
 ) -> RestN50History:
     """Capture 50 complete rows in one UTC window with atomic all-or-none write.
 
@@ -242,6 +337,8 @@ def capture_rest_n50_24h(
              confirm_region_eligible, confirm_public_data_rights)
     if any(type(v) is not bool for v in flags) or not all(flags):
         raise DataValidationError("D461 four explicit public research opt-ins required")
+    if type(resume_rate_limited_warmup) is not bool:
+        raise DataValidationError("D608 explicit warmup resume flag required")
     if type(history_hours) is not int or not 24 <= history_hours <= _MAX_WARMUP_HOURS:
         raise DataValidationError("D503 causal REST history horizon must be 24..122 hours")
     if (type(snapshot) is not DynamicPublicN50
@@ -289,19 +386,40 @@ def capture_rest_n50_24h(
                 or frozen.history_hours != history_hours):
             raise DataGapError("D461 frozen cohort cannot be relabelled")
         return frozen
-    rows = {}
-    for symbol in sorted(snapshot.symbols):
-        rows[symbol] = fetch_closed_rest_rows(
-            client=client, symbol=symbol,
-            start_ms=end_ms-history_hours*HOUR_MS, end_ms=end_ms,
-            contract_observed_at_ms=snapshot.scope.observed_at_ms,
-            wall_ms=wall_ms, max_contract_age_ms=86_400_000,
-            not_before_ms=started, not_after_ms=end_ms+HOUR_MS,
-            **({"stop_requested": stop_requested} if stop_requested is not None else {}),
-        )
+    identity = _progress_identity(snapshot, end_ms, history_hours)
+    records = (_load_rate_limited_progress(home, identity, started)
+               if resume_rate_limited_warmup else {})
+    rows = {symbol: record["rows"] for symbol, record in records.items()}
+    try:
+        for symbol in sorted(snapshot.symbols):
+            check_paper_stop(stop_requested)
+            if symbol in rows:
+                continue
+            rows[symbol] = fetch_closed_rest_rows(
+                client=client, symbol=symbol,
+                start_ms=end_ms-history_hours*HOUR_MS, end_ms=end_ms,
+                contract_observed_at_ms=snapshot.scope.observed_at_ms,
+                wall_ms=wall_ms, max_contract_age_ms=86_400_000,
+                not_before_ms=started, not_after_ms=end_ms+HOUR_MS,
+                **({"stop_requested": stop_requested} if stop_requested is not None else {}),
+            )
+            if resume_rate_limited_warmup:
+                completed = wall_ms()
+                if type(completed) is not int or not started <= completed < end_ms+HOUR_MS:
+                    raise DataGapError("D461 REST retrieval outside permitted clock window")
+                records[symbol] = {"rows":rows[symbol],"completed_at_ms":completed,
+                                   "contract_observed_at_ms":snapshot.scope.observed_at_ms}
+    except J1BybitCaptureError as exc:
+        # Do not retry the provider. Resume only on a later, otherwise
+        # eligible lease, with the same exact historical cohort and hour.
+        if resume_rate_limited_warmup and exc.args == ("provider_rate_limit_no_retry",):
+            check_paper_stop(stop_requested)
+            _save_rate_limited_progress(home, identity, records)
+        raise
     check_paper_stop(stop_requested)
     last = wall_ms()
-    if type(last) is not int or last >= end_ms + HOUR_MS:
+    if (type(last) is not int or not started <= last < end_ms + HOUR_MS
+            or any(r["completed_at_ms"] > last for r in records.values())):
         raise DataGapError("D461 cohort REST capture crossed UTC window")
     p = {"cohort_sha256": snapshot.fingerprint_sha256,
          "window_end_ms": end_ms, "captured_at_ms": last,
