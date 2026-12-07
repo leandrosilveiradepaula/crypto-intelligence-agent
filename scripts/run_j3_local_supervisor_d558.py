@@ -477,6 +477,19 @@ def tick():
                 save_state(state)
                 emit(status=state.mode,reason=state.reason,public_gets=0)
                 return 0
+            if action in ("halted","complete"):
+                from crypto_intelligence_agent.j4_recent_funding_supervision_d624 import (
+                    read_activation,tick_recent,verify_installed_interlock,
+                )
+                activation=read_activation()
+                if activation is not None:
+                    return tick_recent(activation=activation,annual_state=state,
+                        state_home=STATE,evidence_home=BASE/"d621-recent-paper-funding",
+                        paper_home=BASE/"d487-profile-20261123/paper_live",
+                        now_ms=now_ms,j1_gate=j1_quiescent_and_healthy,emit=emit,
+                        interlock_verified=lambda:verify_installed_interlock(
+                            activation,command,EXPECTED_ROTATION_GUARD,
+                            current_repo=Path(__file__).resolve().parents[1]))
             if action in ("halted","complete","cooldown","outside_slot"):
                 emit(status=action,reason=state.reason,not_before_ms=state.not_before_ms,
                      coverage=asdict(state.coverage),public_gets=0)
@@ -585,6 +598,11 @@ def main(argv=None):
             return 0
         if a.mode=="rest-gate":
             allowed=rest_allowed(read_state(),now_ms())
+            if allowed:
+                from crypto_intelligence_agent.j4_recent_funding_supervision_d624 import (
+                    read_activation,rest_guard_allows,
+                )
+                allowed=rest_guard_allows(STATE,read_activation(),now_ms())
             emit(status="rest_allowed" if allowed else "rest_deferred",public_gets=0)
             return 0 if allowed else 1
         if a.mode=="inspect":

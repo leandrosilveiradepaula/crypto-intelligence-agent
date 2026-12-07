@@ -395,6 +395,7 @@ def run_dynamic_public_paper_lease_once(
     auto_capture_rest_warmup: bool = False,
     stop_requested: Callable[[], bool] | None = None,
     primary_progress: PaperPrimaryProgress | None = None,
+    serialize_rest_with_history: bool=False,
 ) -> dict:
     """Complete D451 -> pinned J2 epoch -> D452 -> D449/D450 finite lease.
 
@@ -415,6 +416,9 @@ def run_dynamic_public_paper_lease_once(
         if primary_progress is not None:
             primary_progress.enter(name)
     stage("admission")
+    if type(serialize_rest_with_history) is not bool or (serialize_rest_with_history and public_rest_client is not None):
+        raise DataValidationError("D624 real-only shared REST flag")
+    shared_rest={"serialize_rest_with_history":True} if serialize_rest_with_history else {}
     flags = (allow_public_network, allow_public_websocket,
              confirm_personal_readonly_research, confirm_region_eligible,
              confirm_public_data_rights, enable_hypothetical_paper_cycle)
@@ -437,6 +441,7 @@ def run_dynamic_public_paper_lease_once(
         confirm_region_eligible=True,
         confirm_public_data_rights=True,
         client=public_rest_client, wall_ms=public_rest_clock,
+        **shared_rest,
         **({"stop_requested": stop_requested} if stop_requested is not None else {}),
     )
     check_paper_stop(stop_requested)
@@ -472,6 +477,7 @@ def run_dynamic_public_paper_lease_once(
             confirm_public_data_rights=True,
             client=public_rest_client, wall_ms=public_rest_clock,
             resume_rate_limited_warmup=True,
+            **shared_rest,
             **({"stop_requested": stop_requested} if stop_requested is not None else {}),
         )
     elif rest_warmup_filename is not None:
@@ -499,6 +505,7 @@ def run_dynamic_public_paper_lease_once(
             max_age_ms=config.max_contract_age_ms,
             enable_public_contract_refresh=True,
             client=public_rest_client, wall_ms=public_rest_clock,
+            **shared_rest,
         ) if rest_history is not None else None
     )
     stage("paper_state_load")

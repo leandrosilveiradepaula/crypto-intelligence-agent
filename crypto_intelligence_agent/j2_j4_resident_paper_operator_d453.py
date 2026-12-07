@@ -277,6 +277,7 @@ def run_resident_paper_observer(
     should_stop: Callable | None = None,
     rest_warmup_filename: str | None = None,
     auto_capture_rest_warmup: bool = False,
+    serialize_rest_with_history: bool = False,
 ) -> dict:
     """Repeat real D451/D450 + D452 across leases with fail-closed held fallback.
 
@@ -312,6 +313,8 @@ def run_resident_paper_observer(
     progress = PaperPrimaryProgress()
     last_held = held_summary(None)
     offline = primary_lease is not None or held_fallback_lease is not None
+    if type(serialize_rest_with_history) is not bool or (offline and serialize_rest_with_history):
+        raise DataValidationError("D624 real-only shared REST flag")
     if offline:
         if (not callable(primary_lease) or not callable(held_fallback_lease)
                 or not all(callable(x) for x in (sleep, clock_ms, should_stop))
@@ -334,6 +337,7 @@ def run_resident_paper_observer(
             rest_warmup_filename=rest_warmup_filename,
             auto_capture_rest_warmup=auto_capture_rest_warmup,
             stop_requested=should_stop, primary_progress=progress,
+            **({"serialize_rest_with_history":True} if serialize_rest_with_history else {}),
         )
         held_fallback_lease = lambda: run_held_paper_without_n50(
             private_paper_directory=home,

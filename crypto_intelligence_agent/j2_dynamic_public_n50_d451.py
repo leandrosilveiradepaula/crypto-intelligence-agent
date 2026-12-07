@@ -294,7 +294,7 @@ def capture_dynamic_public_n50(
     confirm_region_eligible: bool = False,
     confirm_public_data_rights: bool = False,
     client: BoundedBybitPublicClient | None = None,
-    wall_ms=None, stop_requested=None,
+    wall_ms=None, stop_requested=None, serialize_rest_with_history: bool=False,
 ) -> DynamicPublicN50:
     """A single bounded live-or-injected REST capture; no ambient network."""
     flags = (allow_public_network, confirm_personal_readonly_research,
@@ -303,6 +303,8 @@ def capture_dynamic_public_n50(
         raise DataValidationError("D451 four explicit public research authorizations required")
     check_paper_stop(stop_requested)
     injected = client is not None
+    if type(serialize_rest_with_history) is not bool or (injected and serialize_rest_with_history):
+        raise DataValidationError("D624 real-only REST serialization flag")
     if injected and (type(client) is not BoundedBybitPublicClient
                      or client.transport is None or not callable(wall_ms)):
         raise DataValidationError("D451 injected capture needs explicit bounded transport/clock")
@@ -310,7 +312,7 @@ def capture_dynamic_public_n50(
         if (wall_ms is not None or os.name != "posix" or not hasattr(os, "geteuid")
                 or os.geteuid() == 0):
             raise DataValidationError("D451 real public capture requires nonroot owner with real clock")
-        client = BoundedBybitPublicClient()
+        client = BoundedBybitPublicClient(serialize_with_history=True) if serialize_rest_with_history else BoundedBybitPublicClient()
         wall_ms = lambda: time.time_ns() // 1_000_000
     pages = []
     timestamps = []

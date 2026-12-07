@@ -36,7 +36,7 @@ class AsyncPublicPaperContractTerms:
         self, *, snapshot: DynamicPublicN50, max_age_ms: int,
         enable_public_contract_refresh: bool = False,
         client: BoundedBybitPublicClient | None = None,
-        wall_ms=None,
+        wall_ms=None, serialize_rest_with_history: bool=False,
     ):
         if (enable_public_contract_refresh is not True
                 or type(snapshot) is not DynamicPublicN50
@@ -44,6 +44,8 @@ class AsyncPublicPaperContractTerms:
                 or not 1 <= max_age_ms <= 60_000):
             raise DataValidationError("D463 explicit bounded PAPER contract refresh required")
         self._injected = client is not None
+        if type(serialize_rest_with_history) is not bool or (self._injected and serialize_rest_with_history):
+            raise DataValidationError("D624 real-only REST serialization flag")
         if self._injected:
             if (type(client) is not BoundedBybitPublicClient
                     or client.transport is None
@@ -55,7 +57,7 @@ class AsyncPublicPaperContractTerms:
                     or snapshot.source_mode != "public_rest_observed_unverified"
                     or os.name != "posix" or os.geteuid() == 0):
                 raise DataValidationError("D463 real REST refresh needs nonroot owner clock")
-            client = BoundedBybitPublicClient()
+            client = BoundedBybitPublicClient(serialize_with_history=True) if serialize_rest_with_history else BoundedBybitPublicClient()
             wall_ms = lambda: time.time_ns() // 1_000_000
         self._snapshot = snapshot
         self._client = client
