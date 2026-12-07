@@ -227,6 +227,44 @@ class PaperOpenHealthTests(unittest.TestCase):
         self.assertFalse(final.native_stop_verified)
         self.assertFalse(final.approved_for_live_use)
 
+    def test_d613_full_protective_stop_consumes_residual_without_runner_fill(self):
+        entry=replace(opening(),venue=PaperVenue.BYBIT_V5)
+        self.orders.reserve(entry)
+        self.orders.append_events(entry.intent_id,(fill(),),as_of_ms=T+1)
+        pid="fixture_health_position"
+        self.positions.create_position(
+            position_id=pid,opening_intent=entry,opening_events=(fill(),),
+            exit_plan=SyntheticExitPlan(D(2),(
+                SyntheticExitTranche(ExitBasis.INITIAL_POSITION,D(50)),
+            ),D(50)),plan_version="fixture-d613-residual-stop-v1",
+            synthetic_lot_step_units=D(1),as_of_ms=T+1)
+        stop=PaperOrderIntent(
+            "fixture_d613_full_stop","fixture_d613_stop_signal",PaperVenue.BYBIT_V5,
+            "BTCUSDT",SyntheticSide.LONG,PaperOrderSide.SELL,
+            PaperOrderEffect.REDUCE_ONLY,D(2),T+2,D(2))
+        self.positions.reserve_exit(pid,-1,stop,as_of_ms=T+2)
+        self.assertFalse(audit_paper_open_health(self.orders_path,self.positions_path).new_open_allowed)
+        self.positions.append_exit_events(pid,stop.intent_id,(
+            PaperOrderEvent("fixture_d613_partial_stop",PaperOrderEventKind.FILL,T+3,D(1)),
+        ),as_of_ms=T+3)
+        partial=audit_paper_open_health(self.orders_path,self.positions_path)
+        self.assertFalse(partial.new_open_allowed)
+        self.assertEqual(partial.fills[0].protection_state,PaperProtectionState.UNKNOWN)
+        self.positions.append_exit_events(pid,stop.intent_id,(
+            PaperOrderEvent("fixture_d613_remaining_stop",PaperOrderEventKind.FILL,T+4,D(1)),
+        ),as_of_ms=T+4)
+        b=self.positions.load(pid)
+        self.assertEqual(b.confirmed_remaining_units,D(0))
+        self.assertEqual(b.runner_floor_units,D(1))
+        self.assertEqual(b.runner_filled_units,D(0))
+        self.assertEqual(b.protective_filled_units,D(2))
+        final=audit_paper_open_health(self.orders_path,self.positions_path)
+        self.assertTrue(final.closed_flat_paper_only)
+        self.assertTrue(final.new_open_allowed)
+        self.assertEqual(final.fills[0].protection_state,PaperProtectionState.CLOSED_FLAT_HYPOTHETICAL_ONLY)
+        self.assertFalse(final.native_stop_verified)
+        self.assertFalse(final.approved_for_live_use)
+
     def test_runner_floor_cannot_be_fully_consumed(self):
         self._position_with_exit(units=D(1), filled=D(1), floor=D(50))
         h = audit_paper_open_health(self.orders_path, self.positions_path)
