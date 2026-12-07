@@ -118,6 +118,22 @@ class CachedOwnerN50WSRunnerTests(unittest.TestCase):
         self.assertTrue(session.closed)
         self.check_sanitized(r)
 
+    def test_d602_discarded_clock_frame_then_fifty_valid_closes(self):
+        rejected = candle(SYMS[0])
+        rejected["ts"] = DECISION + 2500
+        r, session = self.run_it(
+            [rejected] + [candle(s) for s in SYMS],
+            allow_temporal_discard=True, allow_server_clock_discard=True,
+        )
+        self.assertEqual(r["status"], "ws_owner_hour_50_observed_local_only", r)
+        self.assertEqual(r["confirmed_contracts"], 50)
+        self.assertEqual(r["closed_events_appended_to_ws_journal"], 50)
+        self.assertEqual(r["discarded_server_clock_ahead"], 1)
+        self.assertEqual(r["discarded_server_clock_stale"], 0)
+        self.assertEqual(self.factory_count, 1)
+        self.assertTrue(session.closed)
+        self.check_sanitized(r)
+
     def test_ten_second_preclose_start_is_bounded_before_receipt_expires(self):
         # A 150s default lease starting only 11s before close would otherwise
         # finish 139s after the boundary, outside D313 receipt safety.
