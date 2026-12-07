@@ -1,5 +1,9 @@
 # Crypto Intelligence Agent — regras para agentes
 
+## Prioridade vigente — entrega funcional PAPER (PO, 07/12/2026)
+
+Concluir primeiro o produto utilizável, de ponta a ponta, em PAPER. Resultados negativos ou ausência de estratégia vencedora NÃO bloqueiam o aceite funcional. Suspender novas grades, otimização de indicadores, ML e seleção de estratégias até a entrega funcional e posterior retomada pelo PO; preservar evidências #809, D549, D601 e configurações atuais. Priorizar continuidade N50/feed e supervisão intrahorária, configuração persistente, entradas e saídas automáticas PAPER, posições simultâneas, stops/parciais/runner, histórico, painel rápido e acessível ao celular por canal privado autenticado, alertas/estado explícito e recuperação de falhas. Reutilizar componentes existentes; não refazer jornadas concluídas. Não confundir aceite funcional com aprovação financeira: controles de risco existentes permanecem, nenhuma ordem real, credencial nova ou exposição externa sem gate. #796 concentra a entrega; registrar próximos passos no estado operacional.
+
 ## Responsabilidades
 O Product Owner decide o produto. ChatGPT coordena engenharia, backlog, GitHub, revisão, testes e continuidade. Codex é executor preferencial de implementações complexas. Factory passa a ter configuração de projeto versionada em `.factory/` (D473), com um Droid especializado em entregar o primeiro ciclo PAPER funcional. A presença de arquivos Factory **não** significa que a CLI esteja instalada/autenticada ou que uma missão foi executada; nenhuma cobrança adicional é autorizada.
 
