@@ -83,6 +83,7 @@ def run_finite_n50_paper_streams(
     risk_source: DurablePaperRiskSource | None = None,
     public_contract_source: AsyncPublicPaperContractTerms | None = None,
     stop_requested: Callable[[], bool] | None = None,
+    handoff_evidence=None,
 ) -> dict:
     """Finite public-data + PAPER event loop, with testable socket injection.
 
@@ -123,6 +124,10 @@ def run_finite_n50_paper_streams(
         raise DataValidationError("D463 recent contract source not bound to exact PAPER cycle")
     receive_buffers = []
     injections = kline_session_factory is not None
+    if handoff_evidence is not None:
+        from .j4_held_warmup_handoff_d626 import HeldWarmupHandoff
+        if injections or type(handoff_evidence) is not HeldWarmupHandoff or handoff_evidence.main_expected is None:
+            raise DataValidationError("D626 joined real held handoff required")
     if injections:
         if (not callable(kline_session_factory)
                 or not callable(ticker_session_factory)
@@ -211,6 +216,8 @@ def run_finite_n50_paper_streams(
         funding_capture.observe(quote)
         try:
             cycle.on_public_quote(quote)
+            if handoff_evidence is not None:
+                handoff_evidence.witness_primary(quote)
         except Exception as exc:
             # Propagate rather than retry/ignore an unknown financial error.
             # Only fixed stage labels reach status/Console, never error text.
@@ -397,6 +404,7 @@ def run_dynamic_public_paper_lease_once(
     primary_progress: PaperPrimaryProgress | None = None,
     serialize_rest_with_history: bool=False,
     observe_public_risk_tiers: bool=False,
+    observe_held_during_warmup: bool=False,
 ) -> dict:
     """Complete D451 -> pinned J2 epoch -> D452 -> D449/D450 finite lease.
 
@@ -417,6 +425,9 @@ def run_dynamic_public_paper_lease_once(
         if primary_progress is not None:
             primary_progress.enter(name)
     stage("admission")
+    if type(observe_held_during_warmup) is not bool or (observe_held_during_warmup and
+            (public_rest_client is not None or kline_session_factory is not None or ticker_session_factory is not None)):
+        raise DataValidationError("D626 real-only held warmup observer")
     if type(serialize_rest_with_history) is not bool or (serialize_rest_with_history and public_rest_client is not None):
         raise DataValidationError("D624 real-only shared REST flag")
     if type(observe_public_risk_tiers) is not bool or (observe_public_risk_tiers and not serialize_rest_with_history):
@@ -437,91 +448,102 @@ def run_dynamic_public_paper_lease_once(
             or (auto_capture_rest_warmup and rest_warmup_filename is not None)):
         raise DataValidationError("D450 typed durable N50 PAPER run inputs required")
     check_paper_stop(stop_requested)
-    stage("n50_capture")
-    snapshot = capture_dynamic_public_n50(
-        allow_public_network=True,
-        confirm_personal_readonly_research=True,
-        confirm_region_eligible=True,
-        confirm_public_data_rights=True,
-        client=public_rest_client, wall_ms=public_rest_clock,
-        **shared_rest,
-        **({"stop_requested": stop_requested} if stop_requested is not None else {}),
-    )
-    check_paper_stop(stop_requested)
-    stage("epoch_pin")
-    pinned = pin_dynamic_public_n50_epoch(
-        snapshot=snapshot, private_j2_directory=private_j2_directory,
-    )
-    # The historical source must be independently captured and frozen
-    # BEFORE the latest WebSocket-confirmed candle, not fetched on demand
-    # during a time-critical PAPER decision.
-    stage("rest_warmup")
-    rest_history = None
-    if auto_capture_rest_warmup:
-        from .j2_rest_n50_history_d461 import capture_rest_n50_24h
-        if (snapshot.ticker_received_ms % 3_600_000
-                > 3_600_000 - 180_000):
-            raise DataGapError("D462 too late to prepare safe REST warmup before WS close")
-        if config.research.entry_mode == "indicator_combo":
-            history_hours = config.research.indicators.minimum_closed_bars(
-                config.research.features.quote_volume_period)
-        else:
-            history_hours = (
-                max(24, config.research.ema_cross_periods[-1] + 2,
-                    config.research.features.quote_volume_period + 1)
-                if config.research.entry_mode == "ema_cross" else 24
-            )
-        rest_history = capture_rest_n50_24h(
-            snapshot=snapshot, private_j2_directory=private_j2_directory,
-            history_hours=history_hours,
+    handoff=None
+    if observe_held_during_warmup:
+        from .j4_held_warmup_handoff_d626 import start_held_warmup,persist_handoff
+        handoff=start_held_warmup(paper_directory=private_paper_directory,
+                                  ticker_budget=budget.ticker,parent_stop=stop_requested)
+    try:
+        stage("n50_capture")
+        snapshot = capture_dynamic_public_n50(
             allow_public_network=True,
             confirm_personal_readonly_research=True,
             confirm_region_eligible=True,
             confirm_public_data_rights=True,
             client=public_rest_client, wall_ms=public_rest_clock,
-            resume_rate_limited_warmup=True,
             **shared_rest,
             **({"stop_requested": stop_requested} if stop_requested is not None else {}),
         )
-    elif rest_warmup_filename is not None:
-        from .j2_rest_n50_history_d461 import (
-            reopen_frozen_rest_n50_for_research,
+        check_paper_stop(stop_requested)
+        stage("epoch_pin")
+        pinned = pin_dynamic_public_n50_epoch(
+            snapshot=snapshot, private_j2_directory=private_j2_directory,
         )
-        rest_history = reopen_frozen_rest_n50_for_research(
-            private_j2_directory=private_j2_directory,
-            filename=rest_warmup_filename,
+        # The historical source must be independently captured and frozen
+        # BEFORE the latest WebSocket-confirmed candle, not fetched on demand
+        # during a time-critical PAPER decision.
+        stage("rest_warmup")
+        rest_history = None
+        if auto_capture_rest_warmup:
+            from .j2_rest_n50_history_d461 import capture_rest_n50_24h
+            if (snapshot.ticker_received_ms % 3_600_000
+                    > 3_600_000 - 180_000):
+                raise DataGapError("D462 too late to prepare safe REST warmup before WS close")
+            if config.research.entry_mode == "indicator_combo":
+                history_hours = config.research.indicators.minimum_closed_bars(
+                    config.research.features.quote_volume_period)
+            else:
+                history_hours = (
+                    max(24, config.research.ema_cross_periods[-1] + 2,
+                        config.research.features.quote_volume_period + 1)
+                    if config.research.entry_mode == "ema_cross" else 24
+                )
+            rest_history = capture_rest_n50_24h(
+                snapshot=snapshot, private_j2_directory=private_j2_directory,
+                history_hours=history_hours,
+                allow_public_network=True,
+                confirm_personal_readonly_research=True,
+                confirm_region_eligible=True,
+                confirm_public_data_rights=True,
+                client=public_rest_client, wall_ms=public_rest_clock,
+                resume_rate_limited_warmup=True,
+                **shared_rest,
+                **({"stop_requested": stop_requested} if stop_requested is not None else {}),
+            )
+        elif rest_warmup_filename is not None:
+            from .j2_rest_n50_history_d461 import (
+                reopen_frozen_rest_n50_for_research,
+            )
+            rest_history = reopen_frozen_rest_n50_for_research(
+                private_j2_directory=private_j2_directory,
+                filename=rest_warmup_filename,
+            )
+            if (rest_history.scope_sha256 != pinned.selected.fingerprint_sha256
+                    or rest_history.source_mode != pinned.selected.source_mode
+                    or rest_history.window_end_ms !=
+                       pinned.selected.ticker_received_ms // 3_600_000 * 3_600_000):
+                raise DataValidationError("D462 frozen REST cohort does not match current WS research epoch")
+        # The N50 REST snapshot may be 100s old after historical warmup.
+        # Its contract fixture cannot be relabelled as recent. D463 refreshes
+        # contract terms in a separate bounded GET worker only when candidate
+        # PAPER symbols emerge, and requires a NEW quote after that GET.
+        check_paper_stop(stop_requested)
+        stage("contract_source")
+        risk_home=None
+        if observe_public_risk_tiers and rest_history is not None:
+            from .j4_private_paper_ws_operator_d425 import _private_directory
+            try:
+                risk_home=_private_directory(private_paper_directory)/"d625-risk-evidence"
+                risk_home.mkdir(mode=0o700,exist_ok=True)
+                _private_directory(risk_home)
+            except (DataValidationError,OSError):
+                # Auxiliary risk evidence must not block the original stop path.
+                risk_home=None
+        contract_source = (
+            AsyncPublicPaperContractTerms(
+                snapshot=pinned.selected,
+                max_age_ms=config.max_contract_age_ms,
+                enable_public_contract_refresh=True,
+                client=public_rest_client, wall_ms=public_rest_clock,
+                **shared_rest,
+                **({"risk_evidence_directory":risk_home} if risk_home is not None else {}),
+            ) if rest_history is not None else None
         )
-        if (rest_history.scope_sha256 != pinned.selected.fingerprint_sha256
-                or rest_history.source_mode != pinned.selected.source_mode
-                or rest_history.window_end_ms !=
-                   pinned.selected.ticker_received_ms // 3_600_000 * 3_600_000):
-            raise DataValidationError("D462 frozen REST cohort does not match current WS research epoch")
-    # The N50 REST snapshot may be 100s old after historical warmup.
-    # Its contract fixture cannot be relabelled as recent. D463 refreshes
-    # contract terms in a separate bounded GET worker only when candidate
-    # PAPER symbols emerge, and requires a NEW quote after that GET.
+    finally:
+        if handoff is not None:
+            handoff.stop_and_join()
+            persist_handoff(private_paper_directory,handoff)
     check_paper_stop(stop_requested)
-    stage("contract_source")
-    risk_home=None
-    if observe_public_risk_tiers and rest_history is not None:
-        from .j4_private_paper_ws_operator_d425 import _private_directory
-        try:
-            risk_home=_private_directory(private_paper_directory)/"d625-risk-evidence"
-            risk_home.mkdir(mode=0o700,exist_ok=True)
-            _private_directory(risk_home)
-        except (DataValidationError,OSError):
-            # Auxiliary risk evidence must not block the original stop path.
-            risk_home=None
-    contract_source = (
-        AsyncPublicPaperContractTerms(
-            snapshot=pinned.selected,
-            max_age_ms=config.max_contract_age_ms,
-            enable_public_contract_refresh=True,
-            client=public_rest_client, wall_ms=public_rest_clock,
-            **shared_rest,
-            **({"risk_evidence_directory":risk_home} if risk_home is not None else {}),
-        ) if rest_history is not None else None
-    )
     stage("paper_state_load")
     cycle, risk = build_dynamic_public_paper_cycle(
         snapshot=pinned.selected,
@@ -532,6 +554,8 @@ def run_dynamic_public_paper_lease_once(
     )
     if risk_home is not None and contract_source is not None:
         contract_source.queue_risk_symbols(cycle.monitored_symbols)
+    if handoff is not None:
+        handoff.begin_main(cycle.monitored_symbols)
     stage("dual_streams")
     lease = run_finite_n50_paper_streams(
         cycle=cycle, scope=pinned.selected.scope,
@@ -547,8 +571,11 @@ def run_dynamic_public_paper_lease_once(
         ticker_clock_args=ticker_clock_args,
         risk_source=risk,
         public_contract_source=contract_source,
+        **({"handoff_evidence":handoff} if handoff is not None else {}),
         **({"stop_requested": stop_requested} if stop_requested is not None else {}),
     )
+    if handoff is not None:
+        persist_handoff(private_paper_directory,handoff)
     tier_report={"status":"public_tier_reference_unavailable","orders_sent":False}
     if risk_home is not None:
         try:
@@ -557,6 +584,7 @@ def run_dynamic_public_paper_lease_once(
             tier_report={"status":"public_tier_reference_unavailable","orders_sent":False}
     return {
         **({"d625_tier_reference_at_lease_end":tier_report} if observe_public_risk_tiers else {}),
+        **({"d626_held_warmup_handoff":handoff.report()} if handoff is not None else {}),
         "schema_version": "d450-dynamic-public-n50-paper-lease-v1",
         "status": lease["status"],
         "rolling_volume_selection": pinned.sanitized_report(),

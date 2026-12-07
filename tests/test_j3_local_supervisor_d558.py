@@ -134,6 +134,8 @@ class RunnerTests(unittest.TestCase):
         with patch.object(runner,"history_lease",return_value=nullcontext()), \
              patch.object(runner,"owner_lock",return_value=nullcontext()), \
              patch.object(runner,"read_state",return_value=state), \
+             patch.object(runner,"read_review",return_value=None), \
+             patch("crypto_intelligence_agent.j4_recent_funding_supervision_d624.read_activation",return_value=None), \
              patch.object(runner,"save_state",side_effect=saved.append), \
              patch.object(runner,"now_ms",return_value=START), \
              patch.object(runner,"j1_quiescent_and_healthy",return_value=healthy), \
