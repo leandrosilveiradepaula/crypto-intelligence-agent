@@ -14,10 +14,13 @@ def main():
     p.add_argument("--resolution",choices=("1h","5m"),default="5m")
     p.add_argument("--alternate-fee-bps",type=Decimal,nargs=2,metavar=("ENTRY","EXIT"))
     p.add_argument("--isolated-scenario-bps",type=Decimal,nargs=2,metavar=("MMR","TAKER"))
+    p.add_argument("--audit-funding-capture",action="store_true")
+    p.add_argument("--j2-history-directory",type=Path)
     p.add_argument("--confirm-owner-readonly",action="store_true",required=True)
     a=p.parse_args()
     print(json.dumps(read_portfolio(
         paper_directory=a.paper_directory,bankroll=a.reference_bankroll,
+        audit_funding_capture=a.audit_funding_capture,j2_history_directory=a.j2_history_directory,
         history_directory=a.history_directory,resolution=a.resolution,
         alternate_fee_bps=None if a.alternate_fee_bps is None else tuple(a.alternate_fee_bps),
         isolated_scenario_bps=None if a.isolated_scenario_bps is None else tuple(a.isolated_scenario_bps),

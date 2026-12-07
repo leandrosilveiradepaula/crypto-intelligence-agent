@@ -424,13 +424,24 @@ def funding_coverage(traces, *, paper_directory: Path, history_directory: Path |
 
 def read_portfolio(*, paper_directory: Path, bankroll: Decimal,
                    history_directory: Path | None = None, resolution="5m",
-                   alternate_fee_bps=None, isolated_scenario_bps=None):
+                   alternate_fee_bps=None, isolated_scenario_bps=None,
+                   audit_funding_capture=False, j2_history_directory: Path | None = None):
     home=_private_directory(paper_directory)
     traces,digest=read_traces(home)
     report=replay_portfolio(traces,bankroll=bankroll,alternate_fee_bps=alternate_fee_bps,
                             isolated_scenario_bps=isolated_scenario_bps)
     funding=funding_coverage(traces,paper_directory=home,history_directory=history_directory,
                              resolution=resolution)
+    context={}
+    if traces and (audit_funding_capture or j2_history_directory is not None):
+        from .j4_paper_market_context_d620 import read_schedule_exposure, read_causal_entry_correlation
+        cutoff=max(t.checkpoint_ms for t in traces)
+        if audit_funding_capture:
+            context["funding_schedule_evidence"]=read_schedule_exposure(
+                traces,paper_directory=home,cutoff_ms=cutoff)
+        if j2_history_directory is not None:
+            context["causal_entry_correlation"]=read_causal_entry_correlation(
+                traces,history_directory=j2_history_directory,cutoff_ms=cutoff)
     with _read_database(home/"paper-positions.sqlite",POSITION_TABLES,
                         "paper_position_meta",POSITION_VERSION) as conn:
         if _inventory_digest(_inventory(conn)) != digest:
@@ -441,7 +452,7 @@ def read_portfolio(*, paper_directory: Path, bankroll: Decimal,
         high=funding["conditional_funding_cost_high_quote"]
         after={"conditional_cashflow_after_funding_low_quote":None if high is None else _v(net-Decimal(high)),
                "conditional_cashflow_after_funding_high_quote":None if low is None else _v(net-Decimal(low))}
-    return {**report,**after,"funding":funding,"position_inventory_sha256":digest,
+    return {**report,**after,**context,"funding":funding,"position_inventory_sha256":digest,
             "position_inventory_stable_on_readback":True,
             "cross_database_atomic_snapshot_claimed":False,
             "profile_modified":False,"public_gets":0}
