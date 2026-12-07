@@ -1,0 +1,53 @@
+# Acesso privado e aceite funcional do painel PAPER — 07/12/2026
+
+A versão D603 do painel está publicada por D604. A VPS escuta exclusivamente em
+127.0.0.1:8766; não abrir essa porta no firewall nem alterar o bind. O painel
+não tem autenticação própria para acesso público. A autenticação deve ocorrer
+no túnel SSH existente, usando somente uma conta já autorizada e preferencialmente
+não-root. Não criar usuários, distribuir chaves ou ampliar permissões nesta etapa.
+
+## Acesso do dispositivo do PO
+
+Em um cliente SSH que suporte encaminhamento local, usar o mesmo endereço,
+porta e método de autenticação SSH que o PO já utiliza. Configurar:
+
+- Bind local: 127.0.0.1, porta 8766.
+- Destino remoto: 127.0.0.1, porta 8766.
+- Manter o túnel ativo e abrir http://127.0.0.1:8766/ no navegador do dispositivo.
+
+Equivalente em um terminal local com OpenSSH (substituir apenas os placeholders):
+```sh
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8766:127.0.0.1:8766 USUARIO_JA_AUTORIZADO@ENDERECO_SSH_EXISTENTE
+```
+
+Não executar esse comando na VPS para acesso do celular. Não usar
+StrictHostKeyChecking=no, não copiar chaves privadas para o chat ou GitHub,
+não usar GatewayPorts=yes. Se o acesso existente não for adequado, obter
+autorização específica para um acesso dedicado mínimo, sem improvisar outro
+canal. O SSH global observado permite encaminhamento; regras específicas de
+usuário e conectividade do dispositivo ainda não foram comprovadas.
+
+## Evidência e aceite funcional
+
+- HTTP real pós-publicação: sessão 3,165s; histórico de 10 registros 1,102s;
+  perfil 0,002s; página HTML 0,005s com idioma PT, viewport e CSP. Consulta
+  anual 5m disponível em 10,363s (pesquisa existente, não novo cálculo).
+- 211 posições encerradas, nenhuma aberta, 215 intents no readback.
+- Host externo inválido e POST com origem inválida recusados HTTP403;
+  paginação malformada HTTP400. Nenhuma mutação de perfil. O primeiro
+  script de leitura confundiu flags do endpoint de operador; a segunda
+  leitura confirmou real_orders_sent=false e HTTP200.
+- Operador HTTP200, heartbeat fresco observing_public_lease; última lease
+  concluída abstida em rest_warmup por provider_rate_limit_no_retry.
+  Isso não comprova interrupção persistente; coletor anual estava sem GETs.
+  Manter proteção, não repetir requisições contra rate limit. Confirmar
+  resultado da próxima lease e corrigir recuperação se recorrente.
+- CI do painel D603 inclui Chrome offline com seis tamanhos de tela,
+  recuperação, app funcional, pesquisa e saídas mistas. Isso não substitui
+  a comprovação de acesso no dispositivo do PO.
+
+Aceite restante: abrir painel no dispositivo real pelo túnel existente,
+conferir navegação, configuração, posições, histórico, estado do motor;
+demonstrar persistência e feedback de configuração em ambiente isolado,
+e conclusão de lease real sem interrupção do fluxo. Não exigir rentabilidade,
+não alterar perfil experimental para obter evidência e não negociar dinheiro real.
