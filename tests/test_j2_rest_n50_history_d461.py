@@ -216,6 +216,76 @@ class ImmutableRestN50Tests(unittest.TestCase):
         self.assertEqual(len(self.calls),first_calls)
         self.assertEqual(len(tuple(self.home.glob("rest-history-d461-*.json"))),1)
 
+    def test_d608_rate_limit_resumes_only_missing_symbols_without_retry(self):
+        from crypto_intelligence_agent.bybit_public_j1_transport import J1BybitCaptureError
+        original = self.client.transport
+        attempts = []
+        def limited(url, limit):
+            attempts.append(url)
+            if len(attempts) == 13:
+                return b'{"retCode":10006,"retMsg":"rate limited"}'
+            return original(url, limit)
+        with self.assertRaisesRegex(J1BybitCaptureError,"provider_rate_limit_no_retry"):
+            capture_rest_n50_24h(
+                snapshot=self.snapshot,private_j2_directory=self.home,
+                client=BoundedBybitPublicClient(transport=limited),
+                wall_ms=lambda:NOW+1500,resume_rate_limited_warmup=True,**self.flags)
+        self.assertEqual(len(attempts),13)
+        self.assertFalse(list(self.home.glob("rest-history-d461-*.json")))
+        checkpoint=self.home/"rest-warmup-d608-rate-limit.json"
+        self.assertEqual(checkpoint.stat().st_mode & 0o777,0o600)
+        before=checkpoint.read_bytes()
+        records=json.loads(before)["payload"]["records"]
+        self.assertEqual(len(records),12)
+        self.assertTrue(all(x["completed_at_ms"]==NOW+1500 for x in records.values()))
+        refreshed=selected(received=(NOW+9500,NOW+9700),at=NOW+10000)
+        self.assertEqual(refreshed.fingerprint_sha256,self.snapshot.fingerprint_sha256)
+        remaining=[]
+        def resumed(url,limit):
+            remaining.append(url)
+            return original(url,limit)
+        result=capture_rest_n50_24h(
+            snapshot=refreshed,private_j2_directory=self.home,
+            client=BoundedBybitPublicClient(transport=resumed),
+            wall_ms=lambda:NOW+10050,resume_rate_limited_warmup=True,**self.flags)
+        self.assertEqual(len(remaining),38)
+        self.assertTrue(set(remaining).isdisjoint(attempts[:12]))
+        self.assertEqual(result.sanitized_report()["validated_closed_candles"],1200)
+        self.assertEqual(result.captured_at_ms,NOW+10050)
+        self.assertEqual(checkpoint.read_bytes(),before)
+        self.assertEqual(reopen_frozen_rest_n50_for_research(
+            private_j2_directory=self.home,filename=result.snapshot_file.name),result)
+
+    def test_d608_checkpoint_tamper_and_other_window_cannot_supply_rows(self):
+        from crypto_intelligence_agent.bybit_public_j1_transport import J1BybitCaptureError
+        original=self.client.transport
+        attempts=[]
+        def limited(url,limit):
+            attempts.append(url)
+            if len(attempts)==3:
+                return b'{"retCode":10006,"retMsg":"rate limited"}'
+            return original(url,limit)
+        with self.assertRaises(J1BybitCaptureError):
+            capture_rest_n50_24h(snapshot=self.snapshot,private_j2_directory=self.home,
+                client=BoundedBybitPublicClient(transport=limited),
+                wall_ms=lambda:NOW+1500,resume_rate_limited_warmup=True,**self.flags)
+        cp=self.home/"rest-warmup-d608-rate-limit.json"
+        raw=cp.read_bytes()
+        cp.write_bytes(raw.replace(b'"schema":',b'"schema_bad":'))
+        prior=len(self.calls)
+        with self.assertRaises(DataGapError):
+            capture_rest_n50_24h(snapshot=self.snapshot,private_j2_directory=self.home,
+                client=self.client,wall_ms=lambda:NOW+1500,
+                resume_rate_limited_warmup=True,**self.flags)
+        self.assertEqual(len(self.calls),prior)
+        cp.write_bytes(raw)
+        later=selected(received=(NOW+HOUR-500,NOW+HOUR-300),at=NOW+HOUR)
+        result=capture_rest_n50_24h(snapshot=later,private_j2_directory=self.home,
+            client=self.client,wall_ms=lambda:NOW+HOUR+1500,
+            resume_rate_limited_warmup=True,**self.flags)
+        self.assertEqual(len(self.calls)-prior,50)
+        self.assertEqual(result.window_end_ms,END+HOUR)
+
     def test_malformed_symbol_fails_all_or_none_without_snapshot(self):
         self.broken_symbol = "ALT25USDT"
         with self.assertRaises(DataGapError):
