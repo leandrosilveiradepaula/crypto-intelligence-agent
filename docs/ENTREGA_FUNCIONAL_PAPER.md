@@ -20,7 +20,7 @@ em #796, #788, #809 e docs/OPERATIONAL_STATE.md.
 | Residual/trailing | Homologado isoladamente | D606 job 8b4e30abdd6740f5bbd8587995397d23 exit0 61 testes. Perfil vigente sem residual; não alegar execução de trailing em mercado. |
 | Painel e custos | Publicado | D604, produto e6b43c39a046c612ff2b0402bdaab5291e249bca, HTTP20.557s→2.723s, D612 custos reconciliados em 214/214. Funding real e PnL de mercado não verificados. |
 | Laboratório/backtests | Disponível | Estudos existentes consultáveis e arquivos preservados. Novas grades suspensas. |
-| Recuperação do motor | Código final em validação; publicação pendente | D608 + D613, reconhecimento de stop terminal com residual. Versão combinada D616, 55 regressões PASS e instalador D615 14 PASS; CI final pendente. D609/D610 não foram publicados e estão supersedidos. |
+| Recuperação do motor | Integrada e liberada para publicação | D616: recuperação REST, histórico e stop terminal; 55 regressões e 14 installer PASS; D617 recuperou 215/215 registros reais em 27,607s sem alterar a cópia; D618 preflight flat/terminal PASS. CI Linux/Windows/browser aprovada. D609/D610 supersedidos. |
 | Interface móvel privada | Acesso do dispositivo pendente | Loopback e SSH existente, validação de layout na CI. Ver docs/ACESSO_PRIVADO_PAPER.md. Não expor porta pública. |
 
 ## Recibo D612
@@ -67,14 +67,16 @@ uma conexão SSH autorizada que permita encaminhamento local.
 
 Restam somente as ações concretas do aceite funcional:
 
-1. D615/D616: substituir o plano D610/D609, ainda não publicado.
-   Após CI, revisão e integração do head exato, confirmar novamente gate
-   flat, intents e preflight N50; disparo administrativo local com script
-   pinado ao merge aprovado, modo --confirm-motor-code-only srv1319424,
-   produto 0b58a6295f2ab83a04385703c9abeb820b616065 / tree
-   0a0ba7889df064386696db4c67c5fd41ffb24349. Não executar o instalador
-   anterior. Confirmar seleção e execução real após rollover natural.
-   Não parar posições, enfraquecer gate ou instalar antes da CI.
+1. D615/D616 integrado em 4ed10fca28239f3dabbb6bdb9b86806120cfbb59, instalador
+   deploy/vps/paper_research/owner_paper_combined_cutover_d583_once.sh,
+   blob 3cf94be4171769d3801b8f495d1a2a4d6b2a9148.
+   D618 e readback recente confirmaram 0 abertas, 215 FILLED/4 CANCELLED e
+   N50 50/50 da hora. Executar localmente root/TTY (gate remoto indisponível)
+   com --confirm-motor-code-only srv1319424
+   0b58a6295f2ab83a04385703c9abeb820b616065 (tree
+   0a0ba7889df064386696db4c67c5fd41ffb24349). Revalidar gates no instante,
+   não usar instalador anterior nem fechar posições para liberar.
+   Confirmar D615_MOTOR_CODE_ONLY_SELECTION=PASS e cwd real após rollover.
 2. Comprovar sessão concluída e estado explícito do motor após publicação.
    D608 não elimina limites do provedor, nem atravessa janelas/coortes.
 3. PO comprovar abertura do painel no dispositivo por túnel privado
