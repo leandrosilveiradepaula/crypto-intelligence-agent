@@ -73,18 +73,20 @@ def read_owner_paper_positions(
             raise DataValidationError("D446 viewer contract invalid")
         if include_conditional_pnl:
             from .j4_paper_conditional_pnl_d454 import (
-                conditional_paper_pnl_from_existing_fills,
+                conditional_paper_pnls_from_existing_fills,
             )
             # Only D448 observed PAPER positions possess a D448 immutable
             # fee/stop plan. Legacy positions retain their ordinary J5
             # view with an explicit unsupported/not-priced indicator.
+            priced = tuple(p["position_id"] for p in report["positions"]
+                           if p["position_id"].startswith("fixture_d448_pos_"))
+            projections = dict(zip(priced, conditional_paper_pnls_from_existing_fills(
+                private_paper_directory=home, position_ids=priced,
+            ), strict=True)) if priced else {}
             for position in report["positions"]:
                 pid = position["position_id"]
-                if pid.startswith("fixture_d448_pos_"):
-                    projection = conditional_paper_pnl_from_existing_fills(
-                        private_paper_directory=home, position_id=pid,
-                    )
-                    position["conditional_paper_pnl"] = projection.sanitized_report()
+                if pid in projections:
+                    position["conditional_paper_pnl"] = projections[pid].sanitized_report()
                 else:
                     position["conditional_paper_pnl"] = {
                         "status": "legacy_paper_position_without_priced_strategy",
