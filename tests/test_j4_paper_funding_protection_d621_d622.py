@@ -163,3 +163,21 @@ class RecentFundingTests(TestCase):
                 deadline_ms=E+4*BAR,guard=lambda:False)
             self.assertEqual(r["injected_gets"],0)
             self.assertEqual(r["pending_requests"],1)
+
+
+    def test_frozen_plan_resume_and_tamper_detection(self):
+        from crypto_intelligence_agent.j4_paper_recent_funding_d621 import (
+            frozen_plan,decode_frozen_plan,confirm_frozen_inventory,
+        )
+        a=closed()
+        b=replace(active(),position_id="active")
+        raw=frozen_plan((a,b),inventory_sha256="a"*64,closed_before_ms=E+2*BAR)
+        traces,cutoff,digest,inventory=decode_frozen_plan(raw)
+        self.assertEqual(traces,(a,))
+        self.assertEqual(cutoff,E+2*BAR)
+        self.assertEqual(inventory,"a"*64)
+        self.assertTrue(confirm_frozen_inventory(traces,(a,b)))
+        with self.assertRaises(DataValidationError):
+            confirm_frozen_inventory(traces,(replace(a,entry_price=D(101)),b))
+        with self.assertRaises(DataValidationError):
+            decode_frozen_plan(raw.replace(b'"100"',b'"101"',1))

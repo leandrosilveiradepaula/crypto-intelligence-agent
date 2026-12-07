@@ -25,7 +25,7 @@ from .j3_funding_replay_d537 import ObservedFundingHistory
 from .j3_long_history_d528 import canonical
 from .j4_automatic_entry_materializer_d448 import _read_owner_bytes
 from .j4_paper_funding_reconciliation_d586 import GUARD_MS, closed_fill_funding_bounds
-from .j4_paper_portfolio_finance_d619 import _validate_trace, _EXACT_CONTEXT
+from .j4_paper_portfolio_finance_d619 import PaperTrace, ExitFill, _validate_trace, _EXACT_CONTEXT
 from .j4_private_paper_ws_operator_d425 import _private_directory, exclusive_paper_operator_lock
 from .market_data import DataValidationError
 
@@ -349,3 +349,86 @@ def advance_recent_funding(*, traces, evidence_directory: Path, closed_before_ms
                 "injected_gets":client.requests_attempted-before if source==FIXTURE else 0}
     finally:
         os.close(lock)
+
+
+# Keep a frozen cohort across slots and new fills. These are private
+# evidence manifests, not a new financial ledger or trading configuration.
+PLAN_SCHEMA="d621-closed-funding-plan-v1"
+PLAN_MAX_BYTES=4_000_000
+
+
+def _trace_payload(t):
+    return {"position_id":t.position_id,"symbol":t.symbol,"side":t.side,
+            "opened_at_ms":t.opened_at_ms,"checkpoint_ms":t.checkpoint_ms,
+            **{k:format(getattr(t,k),"f") for k in ("units","entry_price","margin","stop",
+               "entry_fee_bps","exit_fee_bps","entry_slip_bps","exit_slip_bps","remaining",
+               "runner_filled","stop_filled")},
+            "leverage":t.leverage,
+            "exits":[[f.at_ms,format(f.units,"f"),format(f.price,"f")] for f in t.exits]}
+
+
+def _trace_from_payload(p):
+    names=("units","entry_price","margin","stop","entry_fee_bps","exit_fee_bps",
+           "entry_slip_bps","exit_slip_bps","remaining","runner_filled","stop_filled")
+    try:
+        if (type(p) is not dict or any(type(p[k]) is not str or len(p[k])>80 for k in names)
+                or type(p["exits"]) is not list or len(p["exits"])>2048):
+            raise ValueError("trace shape")
+        exits=tuple(ExitFill(t,Decimal(q),Decimal(price)) for t,q,price in p["exits"]
+                    if type(q) is str and type(price) is str and len(q)<=80 and len(price)<=80)
+        trace=PaperTrace(position_id=p["position_id"],symbol=p["symbol"],side=p["side"],
+                  opened_at_ms=p["opened_at_ms"],checkpoint_ms=p["checkpoint_ms"],leverage=p["leverage"],
+                  exits=exits,**{k:Decimal(p[k]) for k in names})
+        with localcontext(_EXACT_CONTEXT):
+            _validate_trace(trace)
+        if trace.remaining or _trace_payload(trace)!=p:
+            raise ValueError("noncanonical or active trace")
+        return trace
+    except (ValueError,TypeError,KeyError,ArithmeticError) as exc:
+        raise DataValidationError("D621 invalid frozen trace") from exc
+
+
+def frozen_plan(traces, *, inventory_sha256, closed_before_ms):
+    if type(inventory_sha256) is not str or not _SHA.fullmatch(inventory_sha256):
+        raise DataValidationError("D621 exact inventory digest required")
+    selected=tuple(sorted((t for t in _closed(traces) if _window(t)[1]<=closed_before_ms),
+                         key=lambda t:t.position_id))
+    if not selected:
+        raise DataValidationError("D621 no closed positions eligible")
+    requests=build_funding_plan(selected,closed_before_ms=closed_before_ms)
+    payload={"inventory_sha256":inventory_sha256,"closed_before_ms":closed_before_ms,
+             "positions":[_trace_payload(t) for t in selected],
+             "requests":[x.identity() for x in requests]}
+    envelope={"schema":PLAN_SCHEMA,"payload":payload,"sha256":sha256(canonical(payload)).hexdigest()}
+    raw=canonical(envelope)
+    if len(raw)>PLAN_MAX_BYTES:
+        raise DataValidationError("D621 frozen plan size cap exceeded")
+    return raw
+
+
+def decode_frozen_plan(raw):
+    if type(raw) is not bytes or not 0<len(raw)<=PLAN_MAX_BYTES:
+        raise DataValidationError("D621 frozen plan size invalid")
+    try:
+        env=json.loads(raw)
+        p=env["payload"]
+        if (env["schema"]!=PLAN_SCHEMA or type(p["positions"]) is not list
+                or not 1<=len(p["positions"])<=MAX_POSITIONS
+                or type(p["closed_before_ms"]) is not int):
+            raise ValueError("plan schema")
+        traces=tuple(_trace_from_payload(x) for x in p["positions"])
+        if raw!=frozen_plan(traces,inventory_sha256=p["inventory_sha256"],
+                            closed_before_ms=p["closed_before_ms"]):
+            raise ValueError("noncanonical plan")
+        return traces,p["closed_before_ms"],env["sha256"],p["inventory_sha256"]
+    except (ValueError,KeyError,TypeError,ArithmeticError,UnicodeError,RecursionError) as exc:
+        raise DataValidationError("D621 frozen plan integrity invalid") from exc
+
+
+def confirm_frozen_inventory(frozen, current):
+    """Historical closed traces must still match the checked current ledger."""
+    existing={t.position_id:t for t in _closed(current)}
+    for old in frozen:
+        if existing.get(old.position_id)!=old:
+            raise DataValidationError("D621 frozen closed fill changed or disappeared")
+    return True

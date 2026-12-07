@@ -61,6 +61,7 @@ class PartialProtectionLifecycleTests(unittest.TestCase):
                 pid=router.monitored_position_ids[0]
                 route=router.route_for_position(pid)
                 self.assertTrue(route.protect_partial_profit)
+                self.assertEqual(router.sanitized_report()["partial_profit_protection_routes"],1)
                 self.assertEqual(router._effective_stop(route),route.stop_rule)
                 target=D("102.4" if side=="LONG" else "97.6")
                 q=replace(fill,exchange_at_ms=fill.exchange_at_ms+1200,

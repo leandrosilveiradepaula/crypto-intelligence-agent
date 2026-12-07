@@ -347,8 +347,9 @@ class PaperIntrahourQuoteRouter:
             "other_symbols_ignored": self._ignored,
             "decision_counts": dict(sorted(self._decisions.items())),
             "runner_decision_counts": dict(sorted(self._runner_decisions.items())),
-            "partial_profit_protection_routes":sum(r.protect_partial_profit for r in self._by_symbol.values()),
-            "partial_profit_protection_fallbacks":self._protected_stop_fallbacks,
+            **({"partial_profit_protection_routes":sum(r.protect_partial_profit for r in self._by_symbol.values()),
+                "partial_profit_protection_fallbacks":self._protected_stop_fallbacks}
+               if any(r.protect_partial_profit for r in self._routes_by_id.values()) else {}),
             "feed_authenticated": False,
             "marketwide_top50_verified": False,
             "native_stop_verified": False,
