@@ -50,10 +50,11 @@ def _unique(pairs):
 
 
 def _verified_closed(home: Path, route: dict) -> None:
-    if (type(route) is not dict or set(route) != {
+    if (type(route) is not dict or set(route)-{"protect_partial_profit"} != {
             "position_id", "plan_version", "stop_mark_price",
             "target_prices", "max_spread_bps", "runner",
-        } or type(route["plan_version"]) is not str
+        } or ("protect_partial_profit" in route and route["protect_partial_profit"] is not True)
+            or type(route["plan_version"]) is not str
             or not 1 <= len(route["plan_version"]) <= 100
             or type(route["target_prices"]) is not list
             or not 1 <= len(route["target_prices"]) <= 64
@@ -73,6 +74,9 @@ def _verified_closed(home: Path, route: dict) -> None:
             or balance.reserved_unfilled_units != 0
             or balance.filled_exit_units != balance.initial_confirmed_units):
         raise DataValidationError("D502 only reconciled CLOSED positions can be archived")
+    if route.get("protect_partial_profit") is True:
+        from .j4_paper_portfolio_finance_d619 import read_protected_trace
+        read_protected_trace(home,route["position_id"],expected_route=route)
 
 
 def read_closed_route_archive(home: Path, position_id: str) -> dict | None:

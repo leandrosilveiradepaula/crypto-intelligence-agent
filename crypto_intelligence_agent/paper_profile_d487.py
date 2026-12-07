@@ -41,7 +41,7 @@ PAPER_LISTS = frozenset(("target_distances_bps", "tranches"))
 ALLOWED = {
     "research": RESEARCH_INTS | RESEARCH_DECIMALS |
                 RESEARCH_STRATEGY | {"experimental_paper_relaxation"},
-    "paper": PAPER_DECIMALS | PAPER_INTS | PAPER_LISTS | {"runner_trailing"},
+    "paper": PAPER_DECIMALS | PAPER_INTS | PAPER_LISTS | {"runner_trailing","protect_partial_profit"},
 }
 
 
@@ -100,7 +100,7 @@ def snapshot(path: Path) -> dict:
             key: data["paper"][key] for key in
             ("leverage", "margin_quote", "stop_distance_bps",
              "target_distances_bps", "tranches", "runner_floor_percent")
-             + (("runner_trailing",) if "runner_trailing" in data["paper"] else ())
+             + tuple(key for key in ("runner_trailing","protect_partial_profit") if key in data["paper"])
         },
         "applies_to": "future_paper_sessions_only",
         "orders_sent": False,
@@ -159,6 +159,13 @@ def _apply(document: dict, edits: dict) -> dict:
                 doc[section][key] = _valid_int(value, key)
             elif key in PAPER_DECIMALS:
                 doc[section][key] = _valid_decimal(value, key)
+            elif key == "protect_partial_profit":
+                if type(value) is not bool:
+                    raise DataValidationError("PAPER partial-profit protection requires boolean")
+                if value:
+                    doc[section][key] = True
+                else:
+                    doc[section].pop(key,None)
             elif key == "runner_trailing":
                 if value is None:
                     doc[section].pop(key, None)

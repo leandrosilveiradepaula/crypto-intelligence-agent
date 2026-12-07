@@ -100,9 +100,11 @@ class PaperEntryExitPolicy:
     max_book_participation_bps: Decimal = Decimal("2500")
     min_fill_latency_ms: int = 150
     max_fill_wait_ms: int = 60_000
+    protect_partial_profit: bool = False
 
     def __post_init__(self) -> None:
-        if (type(self.target_distances_bps) is not tuple
+        if (type(self.protect_partial_profit) is not bool
+                or type(self.target_distances_bps) is not tuple
                 or not 1 <= len(self.target_distances_bps) <= 8
                 or type(self.tranches) is not tuple
                 or len(self.tranches) != len(self.target_distances_bps)
@@ -156,6 +158,7 @@ def _policy_payload(policy: PaperEntryExitPolicy) -> dict:
         "max_book_participation_bps": str(policy.max_book_participation_bps),
         "min_fill_latency_ms": policy.min_fill_latency_ms,
         "max_fill_wait_ms": policy.max_fill_wait_ms,
+        **({"protect_partial_profit": True} if policy.protect_partial_profit else {}),
     }
 
 
@@ -167,7 +170,8 @@ def _read_policy(value: object) -> PaperEntryExitPolicy:
         "exit_adverse_slippage_bps", "max_book_participation_bps",
         "min_fill_latency_ms", "max_fill_wait_ms",
     }
-    if type(value) is not dict or set(value) != required:
+    if (type(value) is not dict or set(value)-{"protect_partial_profit"} != required
+            or ("protect_partial_profit" in value and value["protect_partial_profit"] is not True)):
         raise DataValidationError("D448 immutable entry policy schema invalid")
     def d(raw: object) -> Decimal:
         if type(raw) is not str or len(raw) > 44:
@@ -202,6 +206,7 @@ def _read_policy(value: object) -> PaperEntryExitPolicy:
             max_book_participation_bps=d(value["max_book_participation_bps"]),
             min_fill_latency_ms=value["min_fill_latency_ms"],
             max_fill_wait_ms=value["max_fill_wait_ms"],
+            protect_partial_profit=value.get("protect_partial_profit",False),
         )
         if _policy_payload(policy) != value:
             raise DataValidationError("D448 noncanonical policy decimal encoding")
@@ -495,6 +500,7 @@ def _expected_route(planned: dict) -> dict:
         "target_prices": planned["target_prices"],
         "max_spread_bps": str(policy.max_spread_bps),
         "runner": None,
+        **({"protect_partial_profit": True} if policy.protect_partial_profit else {}),
     }
     if "runner_trailing" in planned:
         runner = parse_continuous_runner_policy(planned["runner_trailing"])
