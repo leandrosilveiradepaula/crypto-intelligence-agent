@@ -181,3 +181,25 @@ class RecentFundingTests(TestCase):
             confirm_frozen_inventory(traces,(replace(a,entry_price=D(101)),b))
         with self.assertRaises(DataValidationError):
             decode_frozen_plan(raw.replace(b'"100"',b'"101"',1))
+
+
+    def test_immutable_private_plan_resume(self):
+        if os.name!="posix" or not hasattr(os,"geteuid") or os.geteuid()==0:
+            self.skipTest("owner-only plan")
+        from crypto_intelligence_agent.j4_paper_recent_funding_d621 import (
+            frozen_plan,persist_frozen_plan,read_frozen_plan,
+        )
+        a=closed()
+        raw=frozen_plan((a,),inventory_sha256="a"*64,closed_before_ms=E+2*BAR)
+        with tempfile.TemporaryDirectory(prefix="cia-d621-plan-") as tmp:
+            home=Path(tmp)
+            digest,written=persist_frozen_plan(home,raw)
+            self.assertTrue(written)
+            self.assertEqual(read_frozen_plan(home,digest)[0],(a,))
+            self.assertEqual(persist_frozen_plan(home,raw),(digest,False))
+
+    def test_losing_partial_does_not_tighten_winner_stop(self):
+        a=replace(active(),exits=(ExitFill(E-10000,D(".5"),D(95)),))
+        result=protective_ratchet(a)
+        self.assertEqual(result["partial_checkpoint_tightenings"],0)
+        self.assertEqual(D(result["tightened_reference_stop_price_quote"]),a.stop)

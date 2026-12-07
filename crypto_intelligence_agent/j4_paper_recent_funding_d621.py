@@ -391,6 +391,8 @@ def _trace_from_payload(p):
 def frozen_plan(traces, *, inventory_sha256, closed_before_ms):
     if type(inventory_sha256) is not str or not _SHA.fullmatch(inventory_sha256):
         raise DataValidationError("D621 exact inventory digest required")
+    if type(closed_before_ms) is not int or not 0<closed_before_ms<=4_000_000_000_000:
+        raise DataValidationError("D621 explicit frozen cutoff required")
     selected=tuple(sorted((t for t in _closed(traces) if _window(t)[1]<=closed_before_ms),
                          key=lambda t:t.position_id))
     if not selected:
@@ -432,3 +434,46 @@ def confirm_frozen_inventory(frozen, current):
         if existing.get(old.position_id)!=old:
             raise DataValidationError("D621 frozen closed fill changed or disappeared")
     return True
+
+
+def persist_frozen_plan(evidence_directory: Path, raw: bytes):
+    """Private immutable plan; callers need explicit owner evidence consent."""
+    import os
+    import tempfile
+    home=_private_directory(evidence_directory)
+    traces,cutoff,digest,inventory=decode_frozen_plan(raw)
+    name="d621-plan-"+digest+".json"
+    lock=exclusive_paper_operator_lock(home)
+    try:
+        target=home/name
+        if target.exists() or target.is_symlink():
+            if _read_owner_bytes(home,name,PLAN_MAX_BYTES)!=raw:
+                raise DataValidationError("D621 existing plan conflicts")
+            return digest,False
+        fd,tmp=tempfile.mkstemp(prefix=".d621-plan-",dir=home)
+        try:
+            os.fchmod(fd,0o600)
+            with os.fdopen(fd,"wb") as stream:
+                stream.write(raw);stream.flush();os.fsync(stream.fileno())
+            os.link(tmp,target,follow_symlinks=False)
+            directory=os.open(home,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        finally:
+            os.unlink(tmp)
+        return digest,True
+    finally:
+        os.close(lock)
+
+
+def read_frozen_plan(evidence_directory: Path, digest: str):
+    if type(digest) is not str or not _SHA.fullmatch(digest):
+        raise DataValidationError("D621 explicit plan digest required")
+    home=_private_directory(evidence_directory)
+    raw=_read_owner_bytes(home,"d621-plan-"+digest+".json",PLAN_MAX_BYTES)
+    result=decode_frozen_plan(raw)
+    if result[2]!=digest:
+        raise DataValidationError("D621 plan filename differs from identity")
+    return result

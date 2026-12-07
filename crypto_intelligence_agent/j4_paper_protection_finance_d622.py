@@ -62,6 +62,9 @@ def protective_ratchet(t, *, tick_size: Decimal | None=None):
                 break
             prefix=replace(t,exits=t.exits[:i+1],remaining=remaining,
                            checkpoint_ms=f.at_ms,runner_filled=ZERO,stop_filled=ZERO)
+            # This is winner protection, not a new loss-management policy.
+            if _cash(prefix)<=0:
+                continue
             value=_break_even(prefix)
             if value is None:
                 continue

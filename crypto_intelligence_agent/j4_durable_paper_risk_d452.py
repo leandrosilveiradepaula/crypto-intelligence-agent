@@ -312,9 +312,11 @@ class DurablePaperRiskSource:
                 raise DataGapError("D622 no accepted post-ACK quote for financial reference")
             now=quote.received_at_ms
             traces,digest=read_traces(self._home)
-            witnesses=tuple(MarkWitness(q.symbol,q.mark_price,q.exchange_at_ms,q.received_at_ms)
+            witnesses=tuple(MarkWitness(q.symbol,q.mark_price,q.mark_observed_at_ms,q.received_at_ms)
                             for q in self._quotes.values()
-                            if q.received_at_ms<=now and q.exchange_at_ms<=now)
+                            if q.received_at_ms<=now and q.exchange_at_ms<=now
+                            and type(q.mark_observed_at_ms) is int
+                            and 0<q.mark_observed_at_ms<=q.exchange_at_ms)
             report=reference_mark_risk(traces,witnesses=witnesses,as_of_ms=now,
                         max_age_ms=self._limit,bankroll=bankroll,
                         isolated_scenario_bps=isolated_scenario_bps)
