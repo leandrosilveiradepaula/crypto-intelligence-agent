@@ -268,7 +268,16 @@ def _audit_with_orders(
               and balance.reserved_unfilled_units == Decimal(0)
               and balance.unreserved_units == Decimal(0)
               and balance.runner_unallocated_units == Decimal(0)
-              and balance.runner_filled_units == balance.runner_floor_units
+              # AUTO4 validates a protective stop as the terminal, full
+              # remaining-balance exit, mutually exclusive with runner fills.
+              # A fully filled stop consumes the residual too, without
+              # inventing a separate runner fill or relaxing reconciliation.
+              and (balance.runner_filled_units == balance.runner_floor_units
+                   or (balance.protective_stop_seen
+                       and balance.protective_filled_units > Decimal(0)
+                       and balance.protective_reserved_unfilled_units == Decimal(0)
+                       and balance.runner_filled_units == Decimal(0)
+                       and balance.runner_reserved_unfilled_units == Decimal(0)))
               and balance.filled_exit_units == balance.initial_confirmed_units):
             fills.append(PaperOpenFillHealth(
                 entry.intent.intent_id, record.position_id,
