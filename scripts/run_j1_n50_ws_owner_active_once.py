@@ -100,6 +100,7 @@ def main(argv:list[str]|None=None)->int:
             allow_declared_ws_gap=True,
             allow_temporal_discard=True,
             allow_server_bounded_trade_clock=True,
+            allow_server_clock_discard=True,
         )
     except (OSError,ValueError,RuntimeError,TypeError,ImportError,
             OverflowError,KeyError,UnicodeError):

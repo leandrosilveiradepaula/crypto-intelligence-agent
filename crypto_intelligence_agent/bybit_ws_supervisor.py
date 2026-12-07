@@ -26,6 +26,7 @@ from .bybit_public_ws_once import (
     StreamSession, _bounded_json, _subscription_ack, _is_public_pong,
 )
 from .bybit_ws_offline_pipeline import ingest_offline_ws_batch
+from .j1_n50_ws_temporal_quarantine import classify_non_evidence_server_clock_frame
 from .market_data import DataGapError, DataValidationError
 from .j2_kline_receive_buffer_d582 import BufferedKlineSession
 
@@ -36,6 +37,7 @@ _SAFE_REJECTION_CLASSES = {
     "offline WS unsubscribed or malformed topic": "ws_envelope_invalid",
     "offline WS batch row count or type invalid": "ws_row_count_or_type_invalid",
     "offline WS batch server clock invalid": "ws_server_clock_invalid",
+    "WS server clock discard budget exceeded": "ws_server_clock_discard_limit",
     "offline WS batch row fields invalid": "ws_row_fields_invalid",
     "offline WS duplicate or malformed hour": "ws_row_duplicate_hour_invalid",
     "offline WS multiple closed rows require atomic batch": "ws_multiple_closed_rows_invalid",
@@ -190,6 +192,8 @@ TOPICS_PER_REQUEST = 52
 MAX_STREAM_TOPICS = 52
 MAX_LINEAR_ARGS_JSON_CHARS = 21_000
 MAX_EARLY_FRAMES = 128
+# D602: across the entire lease, not reset by reconnect or successful frame.
+MAX_SERVER_CLOCK_DISCARDS = 3
 MAX_SESSIONS = 4
 # The small default pilot budget (4,096 frames) is unchanged. An explicitly
 # authorized 52-topic SERVICE lease can see one update per topic per second;
@@ -243,6 +247,8 @@ class WSRunReport:
     accepted_postclose_trade_clock: int = 0
     discarded_trade_before_start: int = 0
     discarded_trade_after_end_unbounded: int = 0
+    discarded_server_clock_ahead: int = 0
+    discarded_server_clock_stale: int = 0
 
     def sanitized_report(self) -> dict:
         return {
@@ -262,6 +268,8 @@ class WSRunReport:
             "accepted_postclose_trade_clock": self.accepted_postclose_trade_clock,
             "discarded_trade_before_start": self.discarded_trade_before_start,
             "discarded_trade_after_end_unbounded": self.discarded_trade_after_end_unbounded,
+            "discarded_server_clock_ahead": self.discarded_server_clock_ahead,
+            "discarded_server_clock_stale": self.discarded_server_clock_stale,
             "closed_events_appended": self.closed_events_appended,
             "identical_replays": self.identical_replays,
             "early_frames_buffered": self.early_frames_buffered,
@@ -308,6 +316,7 @@ def supervise_ws_research(
     allow_declared_gaps: bool = False,
     allow_temporal_discard: bool = False,
     allow_server_bounded_trade_clock: bool = False,
+    allow_server_clock_discard: bool = False,
     stop_requested: Callable[[], bool] | None = None,
 ) -> WSRunReport:
     """Collect confirmed hourly WS events for a finite, *injected* lease.
@@ -320,6 +329,8 @@ def supervise_ws_research(
     no pre-ACK market frame is ever replayed or promoted into the journal.
     Recoverable transport exceptions reconnect at most max_sessions times.
     Corrupt frames, gap, malformed ACK, or stale candle fail CLOSED immediately.
+    D602 opt-in permits only bounded discard of an otherwise sound clock
+    reject on the 50-member owner lease; no invalid candle is admitted.
     """
     if (not callable(session_factory) or not callable(clock)
             or not callable(wall_ms) or not callable(sleeper)
@@ -328,14 +339,19 @@ def supervise_ws_research(
             or type(allow_declared_gaps) is not bool
             or type(allow_temporal_discard) is not bool
             or type(allow_server_bounded_trade_clock) is not bool
+            or type(allow_server_clock_discard) is not bool
             or (on_confirmed_frame is not None and not callable(on_confirmed_frame))
             or (stop_requested is not None and not callable(stop_requested))
             or (allow_server_bounded_trade_clock and not allow_temporal_discard)):
         raise DataValidationError("injected WS research capabilities required")
     groups = _topic_batches(scope)
+    if allow_server_clock_discard and (not allow_temporal_discard
+            or len(scope.contracts) != 50 or on_confirmed_frame is not None):
+        raise DataValidationError("server clock discard requires owner N50 without callback")
     all_topics = frozenset(topic for batch in groups for topic in batch)
     frames = opened = appended = replayed = preack_discarded = ignored_open = 0
     discarded_closed = [0, 0, 0]
+    discarded_server_clock = [0, 0]
     accepted_postclose = discarded_before = discarded_after = 0
     sessions = complete_sessions = sends = acks = pings = pongs = 0
     started = clock()
@@ -348,7 +364,8 @@ def supervise_ws_research(
                            appended, replayed, 0, pings, pongs,
                            preack_discarded, ignored_open,
                            tuple(discarded_closed), accepted_postclose,
-                           discarded_before, discarded_after)
+                           discarded_before, discarded_after,
+                           *discarded_server_clock)
 
     for attempt in range(budget.max_sessions):
         if stop_requested is not None and stop_requested():
@@ -386,13 +403,29 @@ def supervise_ws_research(
                 def ingest(frame: str | bytes, at_ms: int) -> None:
                     nonlocal opened, appended, replayed, ignored_open
                     nonlocal accepted_postclose, discarded_before, discarded_after
-                    batch = ingest_offline_ws_batch(
-                        frames=((frame, at_ms),), scope=scope,
-                        journal=journal, require_ack=False,
-                        allow_declared_gap=allow_declared_gaps,
-                        allow_temporal_discard=allow_temporal_discard,
-                        allow_server_bounded_trade_clock=allow_server_bounded_trade_clock,
-                    )
+                    try:
+                        batch = ingest_offline_ws_batch(
+                            frames=((frame, at_ms),), scope=scope,
+                            journal=journal, require_ack=False,
+                            allow_declared_gap=allow_declared_gaps,
+                            allow_temporal_discard=allow_temporal_discard,
+                            allow_server_bounded_trade_clock=allow_server_bounded_trade_clock,
+                        )
+                    except DataValidationError as error:
+                        # Strict parser has already rejected the entire frame
+                        # before any write. No synthetic receipt/server clock.
+                        if (not allow_server_clock_discard or
+                                str(error) != "offline WS batch server clock invalid"):
+                            raise
+                        bucket = classify_non_evidence_server_clock_frame(
+                            _bounded_json(frame), scope=scope, received_at_ms=at_ms,
+                        )
+                        if bucket is None:
+                            raise
+                        if sum(discarded_server_clock) >= MAX_SERVER_CLOCK_DISCARDS:
+                            raise DataValidationError("WS server clock discard budget exceeded") from error
+                        discarded_server_clock[bucket] += 1
+                        return
                     opened += batch.open_updates
                     ignored_open += batch.ignored_open_trade_clock
                     accepted_postclose += batch.accepted_postclose_trade_clock
