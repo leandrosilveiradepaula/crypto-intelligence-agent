@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 08/12/2026 — alternativa D628 proposta para publicação com posições PAPER compatíveis
+
+A espera de carteira flat pode impedir publicação indefinidamente. Preparar alternativa de código (não aprovar release pelo PO): flag administrativa distinta, somente após comprovação de compatibilidade de diário e recuperação D616/D627, com rotas legadas sem runner/opt-in, health integral reconciliado, nenhuma OPEN pendente, originais D448/AUTO2/AUTO4 e manifesto correspondentes, readback estável, mesmo gate N50/annual/locks/root TTY. Default D627 flat inalterado. Escolha alternativa exige aprovação explícita no único comando local; não forçar fechamento, parar motor, alterar perfil ou reduzir controle de admissão. D624 não inicia antes do PID novo efetivo; rollover pode ter lacunas. Ver docs/J4_HELD_COMPATIBLE_RELEASE_D628.md.
+
 ## 08/12/2026 UTC — D627 seleção coordenada e autorização condicional de funding
 
 Uma publicação administrativa local/TTY, mesmo SHA/tree para motor/selector/guard, sem restart forçado; manter N50/painel, locks, dados, perfil e gate flat/intents terminais. O marker root D624 passa a representar autorização condicional para o plano congelado, não início de coleta. Antes de claim e de cada GET exigir interlock de versão, guard e novo PID ativo/cwd/argv/start estável; transição antiga ou PID0 não autoriza GET. Não criar timer, root worker ou acesso; selector existente, backup e fronteira rollback D615 preservados. A operação é de código PAPER, não habilita opt-in de parciais no perfil ou live. Ver docs/J4_COORDINATED_FINANCIAL_RELEASE_D627.md.
