@@ -62,6 +62,13 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 .indicator-slot{min-width:0;padding:8px;background:#102033;border-radius:9px}
 .indicator-slot .check{margin:0 0 8px}
 .indicator-family input:disabled{opacity:.55}
+.exit-step{min-width:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:10px 0;padding:12px;border:1px solid var(--line);border-radius:10px}
+.exit-step legend{font-size:.88rem;color:var(--text);font-weight:750;padding:0 6px}
+.exit-step[hidden],#budget-fields[hidden]{display:none}
+#budget-fields{margin:14px 0}
+#finance-metrics .decision-metric strong{font-size:1.1rem;overflow-wrap:anywhere}
+#paper-session-details{margin:12px 0}
+@media(max-width:450px){.exit-step{grid-template-columns:1fr;gap:8px}}
 @media(max-width:720px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:15px}.decision-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:450px){.grid{grid-template-columns:1fr}.actions{flex-direction:column}.actions button{min-width:0;width:100%}}
 </style>
@@ -69,10 +76,60 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <body>
 <main>
 <div class="top"><span class="mark">CRYPTO INTELLIGENCE AGENT</span><span class="pill">PAPER · SEM ORDENS</span></div>
-<h1>Configure. Teste. Acompanhe.</h1>
+<h1>Central PAPER</h1>
 <p>Escolha seus indicadores e suas saídas. Salvar altera apenas o perfil do <strong>próximo ciclo PAPER</strong>, não posições abertas. A pesquisa acontece depois da vela de 1 hora; stops e alvos podem ser acompanhados intra-hora pelo monitor separado.</p>
 <div id="status" role="status" aria-live="polite">Carregando perfil do servidor local…</div>
-<nav class="quick-nav" aria-label="Navegação rápida"><a href="#diagnostico">Decisões</a><a href="#entrada">Indicadores</a><a href="#saidas">Saídas</a><a href="#posicoes">Posições</a><a href="#laboratorio">Laboratório</a><a href="#annual-title">Anual</a></nav>
+<nav class="quick-nav" aria-label="Navegação rápida"><a href="#posicoes">Posições</a><a href="#financeiro">Financeiro</a><a href="#entrada">Indicadores</a><a href="#saidas">Saídas</a><a href="#carteira">Risco</a><a href="#diagnostico">Decisões</a><a href="#laboratorio">Laboratório</a><a href="#annual-title">Anual</a></nav>
+<section id="posicoes" class="card">
+<h2>Posições e operações PAPER</h2>
+<p>Somente operações hipotéticas registradas no diário do motor, com ticker da Bybit. Uma intenção PENDING ainda NÃO é posição preenchida. Atualização local a cada 15 segundos: todas as posições abertas e até 10 registros recentes. Consulte o restante do histórico sob demanda.</p>
+<div id="paper-operator-status" class="notice">Monitor: ainda não confirmado. Stops são simulações locais, nunca ordens nativas.</div>
+<div id="paper-session-details" class="muted" role="status" aria-live="polite">Aguardando diário PAPER autorizado…</div>
+<div class="actions"><button type="button" id="paper-session-refresh" class="secondary">Atualizar posições PAPER</button></div>
+<h2 style="margin-top:18px">Desempenho da janela recente</h2>
+<div class="decision-steps" id="paper-scorecard-metrics" aria-label="Desempenho das operações PAPER encerradas"></div>
+<div class="muted" id="paper-scorecard-note" role="status" aria-live="polite">Aguardando resultados do diário.</div>
+<details><summary>Intenções recentes (não são posições preenchidas)</summary><div id="paper-session-rows" class="results" aria-live="polite"></div></details>
+<h2 style="margin-top:18px">Posições PAPER geradas por sinais</h2>
+<div id="paper-position-rows" class="results" aria-live="polite"></div>
+<section id="cost-scenario" class="position-card" aria-labelledby="cost-scenario-title" hidden>
+<h3 id="cost-scenario-title">Comparar taxas e slippage — somente pesquisa</h3>
+<p id="cost-scenario-label" class="muted"></p>
+<p class="muted">Valores iniciais de exemplo: Bybit padrão VIP 0 (referência consultada em 01/12/2026), não a tarifa confirmada da sua conta. 2 bps = 0,02%; 5,5 bps = 0,055%. Edite livremente. Maker não garante execução aos mesmos preços; esta conta mantém os fills de referência e muda apenas a hipótese de custo. Não é backtest novo nem altera perfil, diário ou posição.</p>
+<div class="grid">
+<label>Taxa maker (bps)<input id="cost-maker" inputmode="decimal" value="2"></label>
+<label>Taxa taker (bps)<input id="cost-taker" inputmode="decimal" value="5.5"></label>
+<label>Hipótese de taxa de entrada<select id="cost-entry-kind"><option value="taker">Taker</option><option value="maker">Maker</option></select></label>
+<label>Hipótese de taxa de saída<select id="cost-exit-kind"><option value="taker">Taker</option><option value="maker">Maker</option></select></label>
+<label>Slippage adicional entrada (bps)<input id="cost-entry-slip" inputmode="decimal" value="0"></label>
+<label>Slippage adicional saída (bps)<input id="cost-exit-slip" inputmode="decimal" value="0"></label>
+</div>
+<p id="cost-scenario-result" class="notice" role="status" aria-live="polite"></p>
+<h3>Margem e liquidação isolada — hipótese</h3>
+<p class="muted">Reserva de fechamento usa a taxa taker não VIP informada, separada das taxas de execução. MMR é um cenário editável, não o tier do ativo. O cálculo se refere à posição inicial, não à carteira atual, e não reproduz cross/portfolio margin.</p>
+<div class="grid">
+<label>Taxa taker não VIP da reserva (bps)<input id="cost-reserve-taker" inputmode="decimal" value="5.5"></label>
+<label>Margem de manutenção hipotética (bps)<input id="cost-maintenance" inputmode="decimal" value="50"></label>
+</div>
+<p id="cost-risk-result" class="notice" role="status" aria-live="polite"></p>
+<button id="cost-scenario-close" type="button" class="secondary">Fechar comparação</button>
+</section>
+<h2 style="margin-top:18px">Histórico de operações anteriores</h2>
+<p>Operações mais antigas são consultadas no diário PAPER, em páginas de até 25. Nenhum histórico é apagado ao liberar espaço no monitor.</p>
+<div id="history-rows" class="results" aria-live="polite"></div>
+<button id="history-next" class="secondary" disabled>Carregar histórico anterior</button>
+<h2 style="margin-top:18px">Operação demonstrativa separada</h2>
+<p>Entrada manual fictícia, com cotação pública de referência. Não é um sinal da estratégia horária.</p>
+<div id="paper-demo-rows" class="results" aria-live="polite"></div>
+</section>
+<section id="financeiro" class="card" aria-label="Financeiro do histórico completo PAPER">
+<h2>Financeiro — histórico completo</h2>
+<p>Recalcule sob demanda os fills do diário completo, sem alterar perfil ou posições. Informe uma banca de referência para o cenário; não é o saldo da corretora.</p>
+<div class="grid"><label>Banca de referência do cenário (USDT)<input id="finance-bankroll" inputmode="decimal" placeholder="Ex.: 200"></label></div>
+<button type="button" id="finance-refresh" class="secondary" style="margin-top:12px">Consultar financeiro completo</button>
+<div id="finance-metrics" class="decision-steps" aria-label="Totais financeiros do diário"></div>
+<p id="finance-status" class="muted" role="status" aria-live="polite">Nenhuma leitura completa solicitada.</p>
+</section>
 <section id="diagnostico" class="card" aria-label="Diagnóstico de decisões PAPER">
 <h2>Visão do robô: por que não abriu uma posição?</h2>
 <p>Mostra o <strong>último ciclo público concluído</strong> de pesquisa e avaliação PAPER. Não confunda hipóteses históricas REST com confirmações de vela por WebSocket. A ausência de entradas não é, por si só, um erro.</p>
@@ -141,17 +198,46 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <label>Margem por posição (USDT)<input id="p-margin_quote" inputmode="decimal" value="5"></label>
 <label>Alavancagem novas posições<input id="p-leverage" type="number" min="1" max="100" value="50"></label>
 <label>Stop bruto (% sobre margem)<input id="p-stop_roi" inputmode="decimal" value="25"></label>
-<label>Alvo 1 bruto (% sobre margem)<input id="p-target1_roi" inputmode="decimal" value="50"></label>
-<label>Alvo 2 bruto (% sobre margem)<input id="p-target2_roi" inputmode="decimal" value="100"></label>
-<label>Percentual da saída 1<input id="p-partial1" inputmode="decimal" value="50"></label>
-<label>Base da saída 1<select id="p-basis1"><option value="INITIAL_POSITION">Posição inicial</option><option value="REMAINING_BALANCE">Saldo restante</option></select></label>
-<label>Percentual da saída 2<input id="p-partial2" inputmode="decimal" value="50"></label>
-<label>Base da saída 2<select id="p-basis2"><option value="INITIAL_POSITION">Posição inicial</option><option value="REMAINING_BALANCE">Saldo restante</option></select></label>
-<label>Parcela residual (runner, %)<input id="p-runner_floor_percent" inputmode="decimal" value="0"></label>
+<label>Quantidade de alvos<select id="p-target-count"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option></select></label>
+<label>Parcela residual mínima (% da posição inicial)<input id="p-runner_floor_percent" inputmode="decimal" value="0"></label>
 </div>
+<div id="exit-steps"><fieldset class="exit-step" id="p-exit-step1"><legend>Saída 1</legend>
+<label>Alvo bruto (% sobre margem)<input id="p-target1_roi" inputmode="decimal" value="50"></label>
+<label>Percentual da saída<input id="p-partial1" inputmode="decimal" value="50"></label>
+<label>Base de cálculo<select id="p-basis1"><option value="INITIAL_POSITION">Posição inicial</option><option value="REMAINING_BALANCE">Saldo restante</option></select></label></fieldset>
+<fieldset class="exit-step" id="p-exit-step2"><legend>Saída 2</legend>
+<label>Alvo bruto (% sobre margem)<input id="p-target2_roi" inputmode="decimal" value="100"></label>
+<label>Percentual da saída<input id="p-partial2" inputmode="decimal" value="50"></label>
+<label>Base de cálculo<select id="p-basis2"><option value="INITIAL_POSITION">Posição inicial</option><option value="REMAINING_BALANCE">Saldo restante</option></select></label></fieldset>
+<fieldset class="exit-step" id="p-exit-step3" hidden><legend>Saída 3</legend>
+<label>Alvo bruto (% sobre margem)<input id="p-target3_roi" inputmode="decimal" placeholder="Defina o alvo" disabled></label>
+<label>Percentual da saída<input id="p-partial3" inputmode="decimal" placeholder="Defina a parcela" disabled></label>
+<label>Base de cálculo<select id="p-basis3" disabled><option value="INITIAL_POSITION">Posição inicial</option><option value="REMAINING_BALANCE">Saldo restante</option></select></label></fieldset>
+<fieldset class="exit-step" id="p-exit-step4" hidden><legend>Saída 4</legend>
+<label>Alvo bruto (% sobre margem)<input id="p-target4_roi" inputmode="decimal" placeholder="Defina o alvo" disabled></label>
+<label>Percentual da saída<input id="p-partial4" inputmode="decimal" placeholder="Defina a parcela" disabled></label>
+<label>Base de cálculo<select id="p-basis4" disabled><option value="INITIAL_POSITION">Posição inicial</option><option value="REMAINING_BALANCE">Saldo restante</option></select></label></fieldset>
+<fieldset class="exit-step" id="p-exit-step5" hidden><legend>Saída 5</legend>
+<label>Alvo bruto (% sobre margem)<input id="p-target5_roi" inputmode="decimal" placeholder="Defina o alvo" disabled></label>
+<label>Percentual da saída<input id="p-partial5" inputmode="decimal" placeholder="Defina a parcela" disabled></label>
+<label>Base de cálculo<select id="p-basis5" disabled><option value="INITIAL_POSITION">Posição inicial</option><option value="REMAINING_BALANCE">Saldo restante</option></select></label></fieldset>
+<fieldset class="exit-step" id="p-exit-step6" hidden><legend>Saída 6</legend>
+<label>Alvo bruto (% sobre margem)<input id="p-target6_roi" inputmode="decimal" placeholder="Defina o alvo" disabled></label>
+<label>Percentual da saída<input id="p-partial6" inputmode="decimal" placeholder="Defina a parcela" disabled></label>
+<label>Base de cálculo<select id="p-basis6" disabled><option value="INITIAL_POSITION">Posição inicial</option><option value="REMAINING_BALANCE">Saldo restante</option></select></label></fieldset>
+<fieldset class="exit-step" id="p-exit-step7" hidden><legend>Saída 7</legend>
+<label>Alvo bruto (% sobre margem)<input id="p-target7_roi" inputmode="decimal" placeholder="Defina o alvo" disabled></label>
+<label>Percentual da saída<input id="p-partial7" inputmode="decimal" placeholder="Defina a parcela" disabled></label>
+<label>Base de cálculo<select id="p-basis7" disabled><option value="INITIAL_POSITION">Posição inicial</option><option value="REMAINING_BALANCE">Saldo restante</option></select></label></fieldset>
+<fieldset class="exit-step" id="p-exit-step8" hidden><legend>Saída 8</legend>
+<label>Alvo bruto (% sobre margem)<input id="p-target8_roi" inputmode="decimal" placeholder="Defina o alvo" disabled></label>
+<label>Percentual da saída<input id="p-partial8" inputmode="decimal" placeholder="Defina a parcela" disabled></label>
+<label>Base de cálculo<select id="p-basis8" disabled><option value="INITIAL_POSITION">Posição inicial</option><option value="REMAINING_BALANCE">Saldo restante</option></select></label></fieldset></div>
 <p id="exit-allocation-preview" class="notice" role="status" aria-live="polite">Distribuição sobre 100% da posição inicial.</p>
 <p class="muted">O saldo restante é calculado depois de cada parcial. Runner é o mínimo preservado sobre a posição inicial. A prévia não considera arredondamento de lote, custos ou execução.</p>
-<fieldset><legend>Trailing da parcela residual (PAPER)</legend>
+<label class="check"><input type="checkbox" id="p-protect-partial-profit"> Proteger lucro após uma parcial confirmada</label>
+<p class="muted">Somente novas posições PAPER. O motor considera custos registrados e melhora o stop apenas se a parcial permite proteção. Não garante lucro, preço de saída nem stop na corretora.</p>
+<fieldset class="indicator-family"><legend>Trailing da parcela residual (PAPER)</legend>
 <label class="check"><input type="checkbox" id="p-trailing-enabled"> Habilitar trailing para as próximas posições PAPER</label>
 <div class="grid">
 <label>Ativação após movimento favorável (bps)<input id="p-trail-activation" inputmode="decimal" value="0" disabled></label>
@@ -160,51 +246,24 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <p class="muted">100 bps = 1% do preço do ativo. Só começa depois que todas as parciais forem confirmadas, com residual positivo igual ao piso configurado. A ativação mede o movimento desde a primeira cotação do runner. Stop fixo tem prioridade. Lacunas de observação são registradas, sem inventar preços ou fills. Não é stop nativo da corretora.</p>
 </fieldset>
 </section>
+<section id="carteira" class="card" aria-label="Orçamento opcional da carteira PAPER">
+<h2>3. Orçamento de carteira</h2>
+<p>Limites opcionais de referência para admissão e preenchimento de novas posições. Não são saldo nem margem disponível na corretora. Os limites existentes continuam valendo.</p>
+<label class="check"><input type="checkbox" id="p-budget-enabled"> Habilitar orçamento de carteira para próximas sessões PAPER</label>
+<div class="grid" id="budget-fields" hidden>
+<label>Banca de referência (USDT)<input id="p-budget-reference_bankroll_quote" inputmode="decimal" placeholder="Defina a banca" disabled></label>
+<label>Máximo de margem comprometida (USDT)<input id="p-budget-max_committed_margin_quote" inputmode="decimal" disabled></label>
+<label>Máximo de drawdown de referência (USDT)<input id="p-budget-max_reference_drawdown_quote" inputmode="decimal" disabled></label>
+<label>Exposição direcional líquida absoluta (USDT nocionais)<input id="p-budget-max_abs_directional_exposure_quote" inputmode="decimal" disabled></label>
+<label>Reserva para funding (USDT)<input id="p-budget-funding_reserve_quote" inputmode="decimal" disabled></label>
+</div>
+<p id="budget-preview" class="notice" role="status" aria-live="polite">Orçamento adicional desativado.</p>
+<p class="muted">O cálculo usa fluxo realizado, marcas causais e custos; não usa ganhos não realizados para financiar novas entradas. Defina todos os valores explicitamente. Nenhum limite adicional é ativado automaticamente.</p>
+</section>
 <div class="actions">
 <button id="save" disabled>Salvar para o próximo PAPER</button>
 <button id="preview" class="secondary" disabled>Analisar histórico real disponível</button>
 </div>
-<section id="posicoes" class="card">
-<h2>3. Intenções e posições PAPER com mercado real</h2>
-<p>Somente operações hipotéticas registradas no diário do motor, com ticker da Bybit. Uma intenção PENDING ainda NÃO é posição preenchida. Atualização local a cada 15 segundos.</p>
-<div id="paper-operator-status" class="notice">Monitor: ainda não confirmado. Stops são simulações locais, nunca ordens nativas.</div>
-<div id="paper-session-details" class="muted" role="status" aria-live="polite">Aguardando diário PAPER autorizado…</div>
-<div class="actions"><button type="button" id="paper-session-refresh" class="secondary">Atualizar posições PAPER</button></div>
-<div class="decision-steps" id="paper-scorecard-metrics" aria-label="Desempenho das operações PAPER encerradas"></div>
-<div class="muted" id="paper-scorecard-note" role="status" aria-live="polite">Aguardando resultados do diário.</div>
-<div id="paper-session-rows" class="results" aria-live="polite"></div>
-<h2 style="margin-top:18px">Posições PAPER geradas por sinais</h2>
-<div id="paper-position-rows" class="results" aria-live="polite"></div>
-<section id="cost-scenario" class="position-card" aria-labelledby="cost-scenario-title" hidden>
-<h3 id="cost-scenario-title">Comparar taxas e slippage — somente pesquisa</h3>
-<p id="cost-scenario-label" class="muted"></p>
-<p class="muted">Valores iniciais de exemplo: Bybit padrão VIP 0 (referência consultada em 01/12/2026), não a tarifa confirmada da sua conta. 2 bps = 0,02%; 5,5 bps = 0,055%. Edite livremente. Maker não garante execução aos mesmos preços; esta conta mantém os fills de referência e muda apenas a hipótese de custo. Não é backtest novo nem altera perfil, diário ou posição.</p>
-<div class="grid">
-<label>Taxa maker (bps)<input id="cost-maker" inputmode="decimal" value="2"></label>
-<label>Taxa taker (bps)<input id="cost-taker" inputmode="decimal" value="5.5"></label>
-<label>Hipótese de taxa de entrada<select id="cost-entry-kind"><option value="taker">Taker</option><option value="maker">Maker</option></select></label>
-<label>Hipótese de taxa de saída<select id="cost-exit-kind"><option value="taker">Taker</option><option value="maker">Maker</option></select></label>
-<label>Slippage adicional entrada (bps)<input id="cost-entry-slip" inputmode="decimal" value="0"></label>
-<label>Slippage adicional saída (bps)<input id="cost-exit-slip" inputmode="decimal" value="0"></label>
-</div>
-<p id="cost-scenario-result" class="notice" role="status" aria-live="polite"></p>
-<h3>Margem e liquidação isolada — hipótese</h3>
-<p class="muted">Reserva de fechamento usa a taxa taker não VIP informada, separada das taxas de execução. MMR é um cenário editável, não o tier do ativo. O cálculo se refere à posição inicial, não à carteira atual, e não reproduz cross/portfolio margin.</p>
-<div class="grid">
-<label>Taxa taker não VIP da reserva (bps)<input id="cost-reserve-taker" inputmode="decimal" value="5.5"></label>
-<label>Margem de manutenção hipotética (bps)<input id="cost-maintenance" inputmode="decimal" value="50"></label>
-</div>
-<p id="cost-risk-result" class="notice" role="status" aria-live="polite"></p>
-<button id="cost-scenario-close" type="button" class="secondary">Fechar comparação</button>
-</section>
-<h2 style="margin-top:18px">Histórico de operações anteriores</h2>
-<p>Operações mais antigas são consultadas no diário PAPER, em páginas de até 25. Nenhum histórico é apagado ao liberar espaço no monitor.</p>
-<div id="history-rows" class="results" aria-live="polite"></div>
-<button id="history-next" class="secondary" disabled>Carregar histórico anterior</button>
-<h2 style="margin-top:18px">Operação demonstrativa separada</h2>
-<p>Entrada manual fictícia, com cotação pública de referência. Não é um sinal da estratégia horária.</p>
-<div id="paper-demo-rows" class="results" aria-live="polite"></div>
-</section>
 <section class="card">
 <h2>4. Os 50 ativos: onde cada um foi filtrado?</h2>
 <p>Resultado histórico público REST, sem sinal WebSocket nem autorização de entrada. Mostra também os ativos sem hipótese e aqueles que não passaram pela comparação com BTC. O motor PAPER só decide após a vela confirmada.</p>

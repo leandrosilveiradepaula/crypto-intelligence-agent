@@ -7,7 +7,8 @@ const RESEARCH_INT = ["ema_period","atr_period","extrema_period",
   "quote_volume_period","compression_bars","baseline_bars","cooldown_bars"];
 const RESEARCH_DEC = ["max_atr_ratio","min_quote_volume_ratio"];
 let snapshot = null, edited = false;
-let historyCount = null, historyOffset = 50, loadedHistory = [];
+const RECENT_LIMIT=10;
+let historyCount = null, historyOffset = RECENT_LIMIT, historyRevision = null, loadedHistory = [];
 let paperRefreshInFlight = false, historyGeneration = 0;
 let previewFunnel = null, previewFilter = "historical_candidate";
 const status = (msg, error=false) => {
@@ -132,8 +133,17 @@ function collectCustom() {
 }
 // Exact percentage arithmetic for two tranches (six decimal places).
 // Only the display converts to Number; the server repeats PRE1 Decimal checks.
-function exitAllocation(p1,p2,runner,basis1,basis2,requireRunner=false) {
-  const scale=100000000n, initial=scale*scale;
+const BUDGET_FIELDS=["reference_bankroll_quote","max_committed_margin_quote",
+  "max_reference_drawdown_quote","max_abs_directional_exposure_quote","funding_reserve_quote"];
+function exitCount() {
+  return integer("p-target-count",8,1);
+}
+function readTranches() {
+  return Array.from({length:exitCount()},(_,i)=>({basis:$("p-basis"+(i+1)).value,
+      percent:numeric("p-partial"+(i+1),100)}));
+}
+function exitAllocation(tranches,runner,requireRunner=false) {
+  const scale=100000000n, initial=scale**8n;
   const units=v=>{
     if (!/^(?:0|[1-9]\d*)(?:\.\d{1,6})?$/.test(v)) throw new Error("Percentuais: até 6 casas decimais.");
     const [whole,frac=""]=v.split(".");
@@ -141,31 +151,76 @@ function exitAllocation(p1,p2,runner,basis1,basis2,requireRunner=false) {
     if(n>scale) throw new Error("Percentuais devem estar entre 0 e 100.");
     return n;
   };
-  if (![basis1,basis2].every(b=>["INITIAL_POSITION","REMAINING_BALANCE"].includes(b))) throw new Error("Base de saída inválida.");
-  const a=initial*units(p1)/scale, rest=initial-a;
-  const b=(basis2==="INITIAL_POSITION"?initial:rest)*units(p2)/scale;
+  if(tranches.length<1||tranches.length>8) throw new Error("Defina de 1 a 8 saídas.");
   const floor=initial*units(runner)/scale;
-  if(a<=0n||b<=0n||a+b+floor>initial) throw new Error("As saídas ultrapassam o saldo ou o mínimo residual.");
-  if(requireRunner && (floor<=0n || initial-a-b!==floor)) throw new Error("Para trailing, o residual deve ser positivo e exatamente igual ao piso.");
-  return [a,b,initial-a-b].map(n=>Number(n)*100/Number(initial));
+  let rest=initial;
+  const amounts=[];
+  for(const t of tranches){
+    if(!["INITIAL_POSITION","REMAINING_BALANCE"].includes(t.basis)) throw new Error("Base de saída inválida.");
+    const base=t.basis==="INITIAL_POSITION"?initial:rest;
+    const amount=base*units(t.percent)/scale;
+    if(amount<=0n||amount>rest-floor) throw new Error("As saídas ultrapassam o saldo ou o mínimo residual.");
+    rest-=amount; amounts.push(amount);
+  }
+  if(requireRunner && (floor<=0n || rest!==floor)) throw new Error("Para trailing, o residual deve ser positivo e exatamente igual ao piso.");
+  return [...amounts,rest].map(n=>Number(n)*100/Number(initial));
 }
 function readExitAllocation() {
-  return exitAllocation(numeric("p-partial1",100),numeric("p-partial2",100),
-    numeric("p-runner_floor_percent",100),$("p-basis1").value,$("p-basis2").value,$("p-trailing-enabled").checked);
+  return exitAllocation(readTranches(),numeric("p-runner_floor_percent",100),$("p-trailing-enabled").checked);
 }
 function refreshExitAllocation() {
   const root=$("exit-allocation-preview");
   try {
-    const [a,b,remaining]=readExitAllocation();
-    const fmt=v=>v.toLocaleString("pt-BR",{maximumFractionDigits:6})+"%";
-    root.textContent="Sobre a posição inicial: saída 1 "+fmt(a)+" · saída 2 "+fmt(b)+" · residual "+fmt(remaining)+". Antes de custos e lote.";
+    const values=readExitAllocation();
+    const remaining=values.pop(), fmt=v=>v.toLocaleString("pt-BR",{maximumFractionDigits:6})+"%";
+    root.textContent="Sobre a posição inicial: "+values.map((v,i)=>"saída "+(i+1)+" "+fmt(v)).join(" · ")+" · residual "+fmt(remaining)+". Antes de custos e lote (visualização arredondada).";
   } catch(e) {root.textContent="Plano inválido: "+e.message;}
+}
+function refreshExitCount() {
+  const count=exitCount();
+  for(let i=1;i<=8;i++){
+    $("p-exit-step"+i).hidden=i>count;
+    for(const id of ["p-target"+i+"_roi","p-partial"+i,"p-basis"+i]) $(id).disabled=i>count;
+  }
+  refreshExitAllocation();
 }
 function refreshTrailingFields() {
   const on=$("p-trailing-enabled").checked;
   $("p-trail-activation").disabled=!on;
   $("p-trail-distance").disabled=!on;
   refreshExitAllocation();
+}
+function exactAmount(id,zero=false){
+  const v=trim($(id).value);
+  if(!/^(?:0|[1-9]\d{0,24})(?:\.\d{1,18})?$/.test(v)) throw new Error("Preencha todos os valores do orçamento (até 18 casas decimais).");
+  const [whole,frac=""]=v.split(".");
+  const n=BigInt(whole)*10n**18n+BigInt(frac.padEnd(18,"0"));
+  if((!zero&&n===0n)||n>10n**42n) throw new Error("Valor de orçamento fora dos limites.");
+  return {text:v,units:n};
+}
+function readBudget(){
+  if(!$("p-budget-enabled").checked) return null;
+  const data=Object.fromEntries(BUDGET_FIELDS.map(k=>[k,exactAmount("p-budget-"+k,k==="funding_reserve_quote")]));
+  const bank=data.reference_bankroll_quote.units;
+  if(data.max_committed_margin_quote.units>bank||data.max_reference_drawdown_quote.units>bank||data.funding_reserve_quote.units>=bank) throw new Error("Margem e drawdown máximos não podem superar a banca; a reserva deve ser menor.");
+  return Object.fromEntries(BUDGET_FIELDS.map(k=>[k,data[k].text]));
+}
+function refreshBudget(){
+  const on=$("p-budget-enabled").checked;
+  $("budget-fields").hidden=!on;
+  for(const k of BUDGET_FIELDS) $("p-budget-"+k).disabled=!on;
+  try {
+    const v=readBudget();
+    $("budget-preview").textContent=v?"Orçamento adicional proposto: "+v.reference_bankroll_quote+" USDT de referência. Só será aplicado se você salvar.":"Orçamento adicional desativado; os limites existentes continuam valendo.";
+  }catch(e){$("budget-preview").textContent="Orçamento inválido: "+e.message;}
+}
+function originalOrConvertedRoi(id,original,leverage){
+  const v=numeric(id, id==="p-stop_roi"?100:5000);
+  // Preserve exact frozen bps when a displayed ROI was not edited and
+  // leverage did not change. Avoid losing precision on unrelated saves.
+  if(original!==undefined && snapshot?.paper?.leverage===leverage &&
+      v===marginRoiFromPriceBps(original,leverage)) return String(original);
+  return priceBpsFromMarginRoi(v,leverage);
 }
 function fill(model) {
   RESEARCH_INT.forEach(k => $("r-"+k).value = model.research[k]);
@@ -180,15 +235,24 @@ function fill(model) {
   $("p-leverage").value = model.paper.leverage;
   $("p-stop_roi").value = marginRoiFromPriceBps(
     model.paper.stop_distance_bps, model.paper.leverage);
-  $("p-target1_roi").value = marginRoiFromPriceBps(
-    model.paper.target_distances_bps[0], model.paper.leverage);
-  $("p-target2_roi").value = marginRoiFromPriceBps(
-    model.paper.target_distances_bps[1], model.paper.leverage);
-  $("p-partial1").value = model.paper.tranches[0].percent;
-  $("p-partial2").value = model.paper.tranches[1].percent;
-  $("p-basis1").value = model.paper.tranches[0].basis;
-  $("p-basis2").value = model.paper.tranches[1].basis;
+  if(!Array.isArray(model.paper.target_distances_bps)||!Array.isArray(model.paper.tranches)||
+     model.paper.target_distances_bps.length!==model.paper.tranches.length||
+     model.paper.tranches.length<1||model.paper.tranches.length>8) throw new Error("Plano de saídas incompatível.");
+  $("p-target-count").value=String(model.paper.tranches.length);
+  for(let i=1;i<=8;i++){
+    const step=model.paper.tranches[i-1];
+    $("p-target"+i+"_roi").value=step?marginRoiFromPriceBps(model.paper.target_distances_bps[i-1],model.paper.leverage):"";
+    $("p-partial"+i).value=step?step.percent:"";
+    $("p-basis"+i).value=step?step.basis:"INITIAL_POSITION";
+  }
   $("p-runner_floor_percent").value = model.paper.runner_floor_percent;
+  $("p-protect-partial-profit").checked=model.paper.protect_partial_profit===true;
+  const budget=model.risk?.portfolio_budget;
+  $("p-budget-enabled").checked=Boolean(budget);
+  for(const k of BUDGET_FIELDS) $("p-budget-"+k).value=budget?.[k]??"";
+  if(budget&&!$("finance-bankroll").value) $("finance-bankroll").value=budget.reference_bankroll_quote;
+  refreshBudget();
+  refreshExitCount();
   const trail=model.paper.runner_trailing;
   $("p-trailing-enabled").checked=Boolean(trail);
   $("p-trail-activation").value=trail?.activation_bps??"0";
@@ -218,16 +282,13 @@ function collect() {
     research.indicators=collectCustom();
   }
   const leverage=integer("p-leverage",100,1);
-  const t1=numeric("p-target1_roi",5000);
-  const t2=numeric("p-target2_roi",5000);
-  const stop=numeric("p-stop_roi",100);
-  const p1=numeric("p-partial1",100);
-  const p2=numeric("p-partial2",100);
-  const runner=numeric("p-runner_floor_percent",100);
-  if (!(Number(t1)>0 && Number(t2)>Number(t1) && Number(stop)>0)) {
+  const tranches=readTranches(), runner=numeric("p-runner_floor_percent",100);
+  const targets=tranches.map((_,i)=>originalOrConvertedRoi("p-target"+(i+1)+"_roi",snapshot?.paper?.target_distances_bps[i],leverage));
+  const stop=originalOrConvertedRoi("p-stop_roi",snapshot?.paper?.stop_distance_bps,leverage);
+  if (!(Number(stop)>0) || targets.some((v,i)=>!(Number(v)>0)||(i>0&&Number(v)<=Number(targets[i-1])))) {
     throw new Error("Os alvos devem ser positivos e crescentes.");
   }
-  exitAllocation(p1,p2,runner,$("p-basis1").value,$("p-basis2").value,$("p-trailing-enabled").checked);
+  exitAllocation(tranches,runner,$("p-trailing-enabled").checked);
   if (!research.experimental_paper_relaxation &&
       (Number(research.max_atr_ratio)>1 ||
        Number(research.min_quote_volume_ratio)<1)) {
@@ -240,15 +301,9 @@ function collect() {
   }
   const paper = {
     leverage, margin_quote:numeric("p-margin_quote",10000),
-    stop_distance_bps:priceBpsFromMarginRoi(stop,leverage),
-    target_distances_bps:[
-      priceBpsFromMarginRoi(t1,leverage),
-      priceBpsFromMarginRoi(t2,leverage),
-    ],
-    tranches:[
-      {basis:$("p-basis1").value,percent:p1},
-      {basis:$("p-basis2").value,percent:p2},
-    ],
+    stop_distance_bps:stop,
+    target_distances_bps:targets,
+    tranches,
     runner_floor_percent:runner,
   };
   if ($("p-trailing-enabled").checked) {
@@ -261,7 +316,10 @@ function collect() {
       max_last_tick_age_ms:previous?.max_last_tick_age_ms??3000,
       journal_mode:"continuous_checkpoint_v2"};
   } else if (snapshot?.paper?.runner_trailing) paper.runner_trailing=null;
-  return {research,paper};
+  if($("p-protect-partial-profit").checked||snapshot?.paper?.protect_partial_profit!==undefined)
+    paper.protect_partial_profit=$("p-protect-partial-profit").checked;
+  const budget=readBudget();
+  return {...(budget||snapshot?.risk?.portfolio_budget?{risk:{portfolio_budget:budget}}:{}),research,paper};
 }
 async function getJson(url, options) {
   const response = await fetch(url, {
@@ -281,7 +339,7 @@ async function load() {
     $("preview").disabled = false;
     $("compare-history").disabled = false;
     status("Perfil PAPER carregado. Você pode alterar os valores e salvar. Nenhuma posição será modificada.");
-    await preview();
+    $("preview-details").textContent="Histórico: consulte quando desejar.";
   } catch (error) {
     status("Perfil indisponível. Abra pelo servidor privado da VPS e verifique as permissões: "+error.message,true);
   }
@@ -300,7 +358,7 @@ async function save() {
     fill(snapshot);
     edited = false;
     status("Perfil salvo na VPS. Será lido pelo motor na PRÓXIMA sessão PAPER; as posições atuais permanecem iguais.");
-    await preview();
+    $("preview-details").textContent="Perfil atualizado; consulte o histórico quando desejar.";
   } catch(error) {
     status("Não foi possível salvar: "+error.message+
       ". Confirme os parâmetros ou recarregue o perfil.",true);
@@ -313,7 +371,7 @@ async function loadPaperSession() {
   paperRefreshInFlight = true;
   $("paper-session-refresh").disabled = true;
   try {
-    const d=await getJson("/api/paper-session");
+    const d=await getJson("/api/paper-session?limit="+RECENT_LIMIT);
     $("paper-session-details").textContent =
       d.open_position_count+" em aberto · "+d.closed_position_count+
       " encerrada(s) · "+(d.intent_count ?? d.intents.length)+
@@ -335,10 +393,11 @@ async function loadPaperSession() {
       container.append(row);
     }
     showPositions("paper-position-rows",d.positions || [],"Nenhuma posição automática preenchida.");
-    if (historyCount !== d.position_count) {
+    if (historyCount !== d.position_count || historyRevision !== (d.history_revision??null)) {
       historyGeneration++;
       historyCount = d.position_count;
-      historyOffset = 50;
+      historyRevision = d.history_revision??null;
+      historyOffset = d.history_start_offset??Math.min(RECENT_LIMIT,d.position_count);
       loadedHistory = [];
       $("history-rows").replaceChildren();
     }
@@ -350,7 +409,8 @@ async function loadPaperSession() {
     $("paper-session-rows").replaceChildren();
     historyGeneration++;
     historyCount = null;
-    historyOffset = 50;
+    historyOffset = RECENT_LIMIT;
+    historyRevision = null;
     loadedHistory = [];
     $("history-rows").replaceChildren();
     $("history-next").disabled = true;
@@ -378,15 +438,46 @@ async function loadPaperSession() {
   }
 }
 
+async function loadFinance(){
+  const button=$("finance-refresh"), root=$("finance-metrics"), note=$("finance-status");
+  button.disabled=true;root.replaceChildren();note.textContent="Lendo todo o diário PAPER…";
+  try{
+    const bank=exactAmount("finance-bankroll").text;
+    const d=await getJson("/api/paper-finance?bankroll="+encodeURIComponent(bank));
+    if(d.schema_version!=="d637-owner-paper-finance-v1"||d.orders_sent!==false||
+       d.funding_settlement_verified!==false||d.account_balance_verified!==false||
+       d.position_inventory_stable_on_readback!==true) throw new Error("Relatório financeiro não validado.");
+    const fmt=v=>v===null||v===undefined?"Sem dados":costFmt(costNumber(v));
+    const results=d.position_results;
+    for(const [title,value] of [
+      ["Posições encerradas",String(results.closed??0)],
+      ["Positivas / negativas",(results.winner??0)+" / "+(results.loser??0)],
+      ["Resultado bruto (USDT)",fmt(d.gross_realized_quote)],
+      ["Taxas modeladas (USDT)",fmt(d.modeled_fees_quote)],
+      ["Slippage modelado (USDT)",fmt(d.modeled_slippage_quote)],
+      ["Fluxo pré-funding (USDT)",fmt(d.cashflow_before_funding_quote)],
+      ["Saldo de referência pré-funding (USDT)",fmt(d.reference_balance_before_funding_quote)],
+      ["Drawdown do fluxo realizado (USDT)",fmt(d.realized_cashflow_drawdown_quote)],
+      ["Funding reconciliado",d.funding_resolved_closed_positions===null?"Sem dados":d.funding_resolved_closed_positions+" / "+d.positions],
+      ["Fluxo após funding condicional (USDT)",d.conditional_cashflow_after_funding_low_quote===null?"Incompleto":fmt(d.conditional_cashflow_after_funding_low_quote)+" a "+fmt(d.conditional_cashflow_after_funding_high_quote)]
+    ]) decisionMetric(root,title,value);
+    note.textContent="Leitura sob demanda de "+d.positions+" posições e "+d.fill_events+" fills, banca de referência "+fmt(d.reference_bankroll_quote)+" USDT. "+
+      (d.funding_evidence_configured?"Funding por coortes autorizadas; "+(d.funding_pending_requests??"sem número de")+" consultas pendentes. ":"Funding não configurado neste painel. ")+
+      "Valores hipotéticos; saldo real, liquidação e settlement não verificados. Atualize para uma nova leitura.";
+  }catch(e){root.replaceChildren();note.textContent="Financeiro indisponível: "+e.message+". Nenhum valor presumido.";}
+  finally{button.disabled=false;}
+}
+
 async function loadMoreHistory() {
   const button = $("history-next");
   const generation = historyGeneration;
   button.disabled = true;
   try {
-    const page = await getJson("/api/paper-history?offset="+historyOffset+"&limit=25");
+    const page = await getJson("/api/paper-history?offset="+historyOffset+"&limit=25"+(historyRevision?"&revision="+historyRevision:""));
     if (generation !== historyGeneration) return;
     if (page.schema_version !== "d502-owner-paper-history-page-v1" ||
-        page.orders_sent !== false || !Array.isArray(page.positions)) {
+        page.orders_sent !== false || !Array.isArray(page.positions) ||
+        (historyRevision && page.history_revision!==historyRevision)) {
       throw new Error("Página de histórico não validada.");
     }
     historyOffset += page.positions.length;
@@ -401,7 +492,10 @@ async function loadMoreHistory() {
   } catch(error) {
     if (generation !== historyGeneration) return;
     $("history-rows").textContent="Histórico indisponível: "+error.message;
-    button.disabled = false;
+    if(error.message==="paper_history_changed"){
+      historyCount=null;historyRevision=null;loadedHistory=[];
+      await loadPaperSession();
+    }else button.disabled = false;
   }
 }
 
@@ -1247,12 +1341,17 @@ document.addEventListener("DOMContentLoaded",()=>{
   $("matrix-grid-enabled").addEventListener("change",updateGrid);updateGrid();
   $("matrix-start").addEventListener("click",startMatrix);
   $("lab-add").addEventListener("click",addLab);
-  for(const id of ["p-partial1","p-partial2","p-basis1","p-basis2","p-runner_floor_percent"]){
+  const exitInputs=["p-runner_floor_percent",...Array.from({length:8},(_,i)=>["p-partial"+(i+1),"p-basis"+(i+1)]).flat()];
+  for(const id of exitInputs){
     $(id).addEventListener("input",refreshExitAllocation);
     $(id).addEventListener("change",refreshExitAllocation);
   }
+  $("p-target-count").addEventListener("change",refreshExitCount);
   $("p-trailing-enabled").addEventListener("change",refreshTrailingFields);
-  refreshTrailingFields();
+  $("p-budget-enabled").addEventListener("change",refreshBudget);
+  for(const k of BUDGET_FIELDS) $("p-budget-"+k).addEventListener("input",refreshBudget);
+  $("finance-refresh").addEventListener("click",loadFinance);
+  refreshExitCount();refreshTrailingFields();refreshBudget();
   $("matrix-refresh").addEventListener("click",refreshMatrix);
   $("lab-history-refresh").addEventListener("click",()=>loadLabHistory());
   $("lab-history-more").addEventListener("click",()=>loadLabHistory(true));
@@ -1276,7 +1375,7 @@ document.addEventListener("DOMContentLoaded",()=>{
   $("custom-indicators").addEventListener("input",refreshCustom);
   $("custom-indicators").addEventListener("change",refreshCustom);
   document.querySelectorAll("input,select").forEach(node=>{
-    if (["annual-","matrix-","lab-","cost-"].some(prefix=>node.id.startsWith(prefix))) return;
+    if (["annual-","matrix-","lab-","cost-","finance-"].some(prefix=>node.id.startsWith(prefix))) return;
     node.addEventListener("input",()=>{edited=true;});
     node.addEventListener("change",()=>{edited=true;});
   });
@@ -1285,6 +1384,6 @@ document.addEventListener("DOMContentLoaded",()=>{
   loadDecisionFunnel();
   setInterval(loadPaperSession,15000);
   setInterval(loadDecisionFunnel,60000);
-  setInterval(() => { if (!edited && snapshot) preview(); }, 300000);
+  // Heavy historical research is explicitly requested, never auto-replayed.
 });
 })();

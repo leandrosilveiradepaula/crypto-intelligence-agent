@@ -167,6 +167,14 @@ class ClosedRouteArchiveD502Tests(unittest.TestCase):
         self.assertEqual(session["open_position_count"], 1)
         self.assertEqual(session["closed_position_count"], 1)
         self.assertEqual(session["displayed_position_count"], 2)
+        self.assertEqual(session["history_start_offset"],1)
+        page=_paper_history_page(directory=self.home,offset=1,limit=1,
+                                revision=session["history_revision"])
+        self.assertEqual(page["history_revision"],session["history_revision"])
+        self.assertEqual(len(page["positions"]),1)
+        from scripts.serve_paper_profile_lab_d487 import HistoryChanged
+        with self.assertRaises(HistoryChanged):
+            _paper_history_page(directory=self.home,offset=1,limit=1,revision="0"*64)
         self.assertTrue(session["more_history_available"])
         self.assertEqual([p["symbol"] for p in session["positions"]],
                          ["BTCUSDT", "ETHUSDT"])

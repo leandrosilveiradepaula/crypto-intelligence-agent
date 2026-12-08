@@ -63,7 +63,7 @@ def run(out_dir):
                     if path in assets:
                         name,ctype=assets[path]
                         r.fulfill(status=200,content_type=ctype,body=(ROOT/name).read_bytes())
-                    elif path=="/api/paper-session":
+                    elif path=="/api/paper-session?limit=10":
                         if paper_available:
                             r.fulfill(status=200,json=paper_session)
                         else:
