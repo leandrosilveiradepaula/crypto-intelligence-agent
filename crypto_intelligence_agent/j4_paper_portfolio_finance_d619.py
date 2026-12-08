@@ -472,14 +472,14 @@ def read_portfolio(*, paper_directory: Path, bankroll: Decimal,
         from .j4_paper_protection_finance_d622 import audit_winner_management
         context["winner_management"]=audit_winner_management(traces)
     if traces and (audit_funding_capture or j2_history_directory is not None):
-        from .j4_paper_market_context_d620 import read_schedule_exposure, read_causal_entry_correlation
+        from .j4_paper_market_context_d620 import read_schedule_exposure, read_portfolio_correlations
         cutoff=max(t.checkpoint_ms for t in traces)
         if audit_funding_capture:
             context["funding_schedule_evidence"]=read_schedule_exposure(
                 traces,paper_directory=home,cutoff_ms=cutoff)
         if j2_history_directory is not None:
-            context["causal_entry_correlation"]=read_causal_entry_correlation(
-                traces,history_directory=j2_history_directory,cutoff_ms=cutoff)
+            context.update(read_portfolio_correlations(
+                traces,history_directory=j2_history_directory,cutoff_ms=cutoff))
     with _read_database(home/"paper-positions.sqlite",POSITION_TABLES,
                         "paper_position_meta",POSITION_VERSION) as conn:
         if _inventory_digest(_inventory(conn)) != digest:

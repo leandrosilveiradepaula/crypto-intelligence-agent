@@ -123,6 +123,15 @@ class RecentFundingTests(TestCase):
             self.assertEqual(second["observed_exposed_events"],2)
             self.assertEqual(D(second["conditional_funding_cost_low_quote"]),D("-.001"))
             self.assertEqual(D(second["conditional_funding_cost_high_quote"]),D(".001"))
+            from crypto_intelligence_agent.j4_paper_portfolio_finance_d619 import replay_portfolio
+            cash=D(replay_portfolio((a,b),bankroll=D(200))["cashflow_before_funding_quote"])
+            self.assertEqual(D(second["covered_subset_cashflow_before_funding_quote"]),cash)
+            self.assertEqual(D(second["conditional_net_after_funding_low_quote"]),cash-D(".001"))
+            self.assertEqual(D(second["conditional_net_after_funding_high_quote"]),cash+D(".001"))
+            partial,_=assess_recent_funding((a,b,replace(active(),position_id="active")),
+                    evidence_directory=home,closed_before_ms=E+2*BAR,source_mode=FIXTURE)
+            self.assertIsNone(partial["conditional_net_after_funding_low_quote"])
+            self.assertEqual(D(partial["covered_subset_conditional_net_after_funding_low_quote"]),cash-D(".001"))
             self.assertFalse(second["funding_settlement_verified"])
             self.assertEqual(advance_recent_funding(**args)["injected_gets"],0)
             self.assertEqual(len(seen),2)
