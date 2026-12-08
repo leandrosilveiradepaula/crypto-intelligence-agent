@@ -201,6 +201,49 @@ class DurablePaperRiskTests(unittest.TestCase):
         self.assertTrue(actual.kill_switch_active)
         self.assertTrue(self.source.inspect(self.q).kill_switch_active)
 
+    def test_d639_stale_candidate_denied_without_replay_but_inspection_still_full(self):
+        from unittest.mock import patch
+        q=replace(self.q,mark_observed_at_ms=self.q.received_at_ms-3001)
+        self.source.observe_public_quote(q)
+        original=self.source._read_local
+        with patch.object(self.source,"_read_local",wraps=original) as read:
+            with self.assertRaises(PaperRiskUnavailable) as exc:
+                self.source(q)
+            self.assertEqual(exc.exception.reason,"paper_risk_mark_coverage_missing")
+            self.assertEqual(exc.exception.diagnostic_counters("admission"),
+                ("admission_candidate_mark_missing","admission_full_replay_avoided"))
+            read.assert_not_called()
+            checked=self.source.inspect(q)
+            self.assertFalse(checked.mark_coverage_complete)
+            self.assertEqual(checked.mark_coverage_detail,"candidate_mark_missing")
+            read.assert_called_once_with(q)
+            fresh=replace(q,exchange_at_ms=q.exchange_at_ms+1,
+                received_at_ms=q.received_at_ms+1,cross_sequence=q.cross_sequence+1,
+                mark_observed_at_ms=q.exchange_at_ms+1)
+            self.source.observe_public_quote(fresh)
+            self.assertEqual(self.source(fresh),self.source._observation(fresh,self.source.inspect(fresh)))
+            self.assertEqual(read.call_count,3)
+            with self.assertRaises(DataGapError):
+                self.source(q) # stale object is no longer the accepted quote
+            self.assertEqual(read.call_count,3)
+        self.source.reset_market_session()
+        with self.assertRaises(DataGapError):
+            self.source(fresh)
+
+    def test_d639_diagnostic_schema_never_includes_provider_text(self):
+        from crypto_intelligence_agent.j4_durable_paper_risk_d452 import (
+            D639_RISK_COUNTERS,bounded_risk_diagnostics,
+        )
+        value=dict.fromkeys(D639_RISK_COUNTERS,0)
+        self.assertEqual(bounded_risk_diagnostics(value),value)
+        self.assertIsNone(bounded_risk_diagnostics({**value,"private":"bad"}))
+        self.assertIsNone(bounded_risk_diagnostics({**value,"fill_candidate_mark_missing":True}))
+        self.assertIsNone(bounded_risk_diagnostics({**value,"fill_full_replay_avoided":1}))
+        with self.assertRaises(DataValidationError):
+            PaperRiskUnavailable("paper_risk_mark_coverage_missing",mark_detail="private")
+        with self.assertRaises(DataValidationError):
+            PaperRiskUnavailable("paper_risk_mark_coverage_missing",mark_detail="held_mark_missing",replay_skipped=True)
+
     def test_without_ticker_or_after_session_reset_risk_fails_closed(self):
         with self.assertRaises(DataGapError):
             self.source(self.q)

@@ -1,5 +1,13 @@
 # Jornadas — plano de execução
 
+## D639 — evidência da primeira coorte D636 (08/12/2026)
+
+Aceite pontual PAPER17:00UTC 50/50, processamento/entrada e rollover comprovados, sem overflow; três fechamentos seguidos. D639 otimização negativa validada em diário isolado e testes de retries/expiry/held; completar CI e revisão, preservar D636/D637 em operação. Não declarar prontidão live ou cobertura contínua.
+
+## D639 — J6 eficiência e evidência causal (08/12/2026)
+
+J5 painel publicado/validado, acesso privado móvel pendente. J6: observar primeira coorte D636, reduzir replay de risco comprovadamente inútil em marca inválida, preservar controles de entrada/fill/exit, métricas sanitizadas retrocompatíveis, medir custo evitado em diário privado. Sem nova coleta, estratégia, perfil ou release forçada.
+
 ## D638 — disponibilizar J5 sem tocar no motor (08/12/2026)
 
 D637 integrada e browser aprovado; publicar painel isolado e provar endpoint financeiro integral, preservação de laboratório/histórico e acesso loopback. Canal SSH existente; testar cliente real depois da seleção. D636 runtime confirmado, funding242/245 completo nos planos; primeira coorte D636 pendente. Não mudar perfil nem autorizar outros planos nesta publicação.

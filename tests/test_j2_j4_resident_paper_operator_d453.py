@@ -426,6 +426,45 @@ class ResidentPaperOperatorTests(unittest.TestCase):
             "paper_cycle_callback_failed",
         )
 
+    def test_d639_separate_receipt_diagnostics_and_legacy_funnel(self):
+        from crypto_intelligence_agent.j4_durable_paper_risk_d452 import D639_RISK_COUNTERS
+        from crypto_intelligence_agent.j5_paper_decision_funnel_d509 import (
+            SAFE_PAPER_EVENT_COUNTS,read_paper_decision_funnel)
+        diagnostics=dict.fromkeys(D639_RISK_COUNTERS,0)
+        diagnostics.update(admission_candidate_mark_missing=3,
+                           admission_full_replay_avoided=3,
+                           admission_held_mark_missing=1,
+                           fill_candidate_mark_missing=2,fill_full_replay_avoided=2)
+        fixed=1_800_000_000_000
+        def run(value):
+            return run_resident_paper_observer(
+                private_j2_directory=self.j2,private_paper_directory=self.paper,
+                config=SETTINGS,policy=ResidentPaperRunPolicy(self.budget,0,1),
+                primary_lease=lambda:{"status":"finite_public_paper_research_closed",
+                  "orders_sent":False,"dual_public_streams":{"paper_cycle":{
+                     "research_cohort_complete":True,"eligible_relative_btc_hypotheses":2,
+                     "event_counts":{"cohort_researched":1,
+                        "paper_risk_mark_coverage_missing":4,"paper_entry_fill_risk_unavailable":2},
+                     "risk_diagnostics_d639":value}}},
+                held_fallback_lease=lambda:{"status":"no_held_paper_positions","orders_sent":False},
+                sleep=lambda _:None,clock_ms=lambda:fixed,should_stop=lambda:False,**self.flags)
+        run(diagnostics)
+        path=self.paper/"paper-last-public-lease-d459.json"
+        report=json.loads(path.read_text())
+        self.assertEqual(report["risk_diagnostics_d639"],diagnostics)
+        self.assertEqual(set(report["paper_event_counts"]),SAFE_PAPER_EVENT_COUNTS)
+        self.assertEqual(read_paper_decision_funnel(directory=self.paper,now_ms=fixed)
+                         ["paper_event_counts"]["paper_risk_mark_coverage_missing"],4)
+        for invalid in (None,{**diagnostics,"PRIVATE_SYMBOL":"SECRET"},
+                        {**diagnostics,"admission_full_replay_avoided":4}):
+            run(invalid)
+            raw=path.read_text()
+            self.assertNotIn("PRIVATE_SYMBOL",raw)
+            self.assertNotIn("SECRET",raw)
+            self.assertNotIn("risk_diagnostics_d639",json.loads(raw))
+            self.assertEqual(read_paper_decision_funnel(directory=self.paper,now_ms=fixed)
+                             ["paper_event_counts"]["paper_risk_mark_coverage_missing"],4)
+
     def test_d632_tier_projection_retains_safe_provenance(self):
         tier={
             "status":"conditional_reference_complete","active_positions":3,

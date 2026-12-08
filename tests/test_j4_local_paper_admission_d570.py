@@ -165,6 +165,34 @@ class D570AdmissionTests(unittest.TestCase):
         self.assertEqual(self.fill(pid,a)["status"],"paper_entry_fill_risk_unavailable")
         self.assertEqual(self.orders.load(pid).snapshot.status,PaperOrderStatus.PENDING)
 
+    def test_d639_stale_pending_fill_never_writes_and_expiry_stays_terminal(self):
+        from unittest.mock import patch
+        a=self.args("ETHUSDT")
+        pid=self.arm(self.reserve(a))
+        q=replace(a["quote"],received_at_ms=a["now_ms"]+500,
+                  exchange_at_ms=a["quote"].exchange_at_ms+500,
+                  cross_sequence=a["quote"].cross_sequence+500,
+                  mark_observed_at_ms=a["now_ms"]-3001,
+                  bid_size=Decimal(20),ask_size=Decimal(20))
+        self.risk.observe_public_quote(q)
+        def materialize(quote):
+            return materialize_observed_paper_entry(
+                private_paper_directory=self.home,intent_id=pid,quote=quote,
+                as_of_ms=quote.received_at_ms,enable_hypothetical_open_fill=True,
+                concurrent_risk_source=self.risk,concurrent_risk_limits=a["limits"])
+        with patch.object(self.risk,"_read_local",side_effect=AssertionError("unnecessary risk replay")):
+            out=materialize(q)
+            self.assertEqual(out["status"],"paper_entry_fill_risk_unavailable")
+            self.assertEqual(out["d639_risk_diagnostics"],
+                ("fill_candidate_mark_missing","fill_full_replay_avoided"))
+            self.assertEqual(self.orders.load(pid).events,())
+            later=replace(q,received_at_ms=a["now_ms"]+POLICY.max_fill_wait_ms+1,
+                          exchange_at_ms=a["now_ms"]+POLICY.max_fill_wait_ms,
+                          cross_sequence=q.cross_sequence+100)
+            self.risk.observe_public_quote(later)
+            self.assertEqual(materialize(later)["status"],"paper_open_expired_cancelled")
+        self.assertEqual(self.orders.load(pid).snapshot.status,PaperOrderStatus.CANCELLED)
+
     def test_local_second_position_and_no_same_symbol_admission(self):
         self.first()
         a=self.args("ETHUSDT",1000)

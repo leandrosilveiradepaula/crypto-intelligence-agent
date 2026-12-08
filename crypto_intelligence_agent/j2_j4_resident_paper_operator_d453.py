@@ -534,6 +534,13 @@ def run_resident_paper_observer(
             "real_orders_sent": False,
             "protected_positions_at_venue": False,
         }
+        # Optional new top-level receipt field. Do not extend the legacy
+        # SAFE_PAPER_EVENT_COUNTS whitelist consumed by the installed D637
+        # panel. Missing/injected-invalid diagnostics are unknown, not zero.
+        from .j4_durable_paper_risk_d452 import bounded_risk_diagnostics
+        risk_diagnostics=bounded_risk_diagnostics(paper.get("risk_diagnostics_d639"))
+        if returned and risk_diagnostics is not None:
+            summary["risk_diagnostics_d639"]=risk_diagnostics
         if type(envelope.get("d625_tier_reference_at_lease_end")) is dict:
             # Only aggregate diagnostic fields, never symbols/position IDs.
             tier=envelope["d625_tier_reference_at_lease_end"]
