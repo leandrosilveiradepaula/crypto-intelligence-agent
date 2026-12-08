@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## D632 — continuidade operacional financeira (08/12/2026)
+
+J2/J4/J6: tratar saturação observada de buffer, escopo e checkpoints do handoff, projeção de proveniência dos tiers e contenção da trava de funding na janela existente. Preservar entradas/saídas, limites, perfil e plano. Testar concorrência, 50 closes, handoff, locks e regressões antes de integrar e selecionar nova versão única. Sem publicação, ordens ou custos nesta fase.
+
 ## D630/D631 — eliminar gargalo de risco e aproveitar tiers reais (08/12/2026)
 
 J3/J4/J6: D629 integrada; D628 efetiva. Orçamento de carteira por replay único sem cache, benchmark comparável com estado idêntico e 50,3% redução opt-in. 3 parciais mistas+runner LONG/SHORT testados. D631 deriva dedução ausente por fórmula oficial quando publicação não contradiz; 50/50 schedules reais reconciliáveis, thresholds condicionais em 3/3 posições com marcas sintéticas. Integrar pacote único após CI/revisão. Completar funding D624, continuidade D626 e relatório D625 real; uma publicação coordenada posterior, sem alterar perfil ou iniciar pesquisa. #796/#809.

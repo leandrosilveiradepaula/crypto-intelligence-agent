@@ -194,6 +194,38 @@ class Provisional50PaperCycleTests(unittest.TestCase):
                     symbol=sym, open_ms=LAST, received_ms=RECEIPT,
                 ), "confirmed_close_buffered")
 
+    def test_d632_all_closes_advance_under_concurrent_ticker(self):
+        from threading import Thread, Event
+        import time
+        started=Event()
+        stop=Event()
+        failures=[]
+        def hot_ticker():
+            started.set()
+            try:
+                while not stop.is_set():
+                    self.cycle.on_public_quote(ticker("BTCUSDT"))
+            except BaseException as exc:
+                failures.append(exc)
+                stop.set()
+        worker=Thread(target=hot_ticker)
+        worker.start()
+        try:
+            self.assertTrue(started.wait(2))
+            before=time.monotonic()
+            self.all_closes()
+            self.assertLess(time.monotonic()-before,8)
+        finally:
+            stop.set()
+            worker.join(10)
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(failures)
+        report=self.cycle.sanitized_report()
+        self.assertTrue(report["research_cohort_complete"])
+        self.assertEqual(report["event_counts"]["confirmed_close_observed"],50)
+        self.assertEqual(self.cycle.held_symbols,frozenset())
+        self.assertEqual(len(self.cycle.monitored_symbols),50)
+
     def test_d580_incompatible_partial_lots_never_reserve_or_tear_down_cycle(self):
         self.all_closes()
         prefix = "crypto_intelligence_agent.j2_j4_public_paper_cycle_d449."

@@ -541,7 +541,12 @@ def run_resident_paper_observer(
                 "status","as_of_ms","active_positions","positions_with_threshold","missing_or_stale_mark",
                 "missing_or_stale_tier","at_or_beyond_conditional_threshold",
                 "complete_active_reference_coverage","minimum_conditional_distance_pct",
-                "account_risk_tier_verified","liquidation_verified","orders_sent") if k in tier}
+                "account_risk_tier_verified","liquidation_verified","orders_sent",
+                "positions_using_formula_reconciled_schedule",
+                "positions_threshold_deduction_derived",
+                "positions_threshold_deduction_published",
+                "deduction_reference_method","derived_deductions_are_published",
+                "original_stop_relations") if k in tier}
             try:
                 _atomic_private_write(home,"paper-last-tier-reference-d625.json",
                     json.dumps({"schema":"d625-last-paper-tier-reference-v1",

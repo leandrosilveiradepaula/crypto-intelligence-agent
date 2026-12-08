@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 08/12/2026 — D632 continuidade sob concorrência real
+
+Preservar a serialização financeira D449, mas admitir callbacks em FIFO reentrante para impedir ultrapassagem de close em espera por ticker quente. Corrigir escopo de testemunho D626 para apenas posições remanescentes e disponibilizar checkpoints causais limitados durante lease, sem afirmar cobertura ininterrupta. Persistir proveniência D631 nos agregados de risco. Para funding D624, tentar aquisição da trava existente durante a própria janela D558 quando há plano autorizado ready; não alterar janela, quota, guard, claim ou timer, e não reexecutar corpo interrompido. Não aumentar buffer nem alterar perfil. Publicação coordenada única posterior e evidência real obrigatória.
+
 ## 08/12/2026 — D630/D631 corrigir gargalo de risco e dedução pública ausente
 
 A mesma leitura D452 deve reutilizar replay e plano verificados, sem cache de valores entre eventos. Manter validação D568, crosscheck financeiro D454/D619 e bloqueio por evidência incompleta; saída e perfil vigente preservados. Benchmark sobre cópia idêntica comprovou orçamento opt-in 950.222→472.676ms, estados iguais, não latência real. D631: campos mmDeduction vazios ficam null em evidência; cenário USDT permite dedução derivada pela fórmula oficial Bybit (base zero, recorrência progressiva), desde que TODOS valores publicados coincidam exatamente; divergência invalida schedule, sem tolerância escolhida pelo agente. Proveniência calculada versus publicada e stop original explícitos, sem gate de admissão novo ou alegação de liquidação/conta. D628 em execução, D629 integrada; D630/D631 uma única entrega de código, publicação posterior sob gate, sem alterar perfil nem pesquisar estratégia. Ver docs/J4_MOTOR_RISK_LATENCY_D630.md.

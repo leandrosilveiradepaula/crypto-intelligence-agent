@@ -123,11 +123,14 @@ class HeldWarmupHandoff:
         if self.main_expected is None:
             raise DataValidationError("D626 missing main handoff scope")
         if type(q) is not BybitTickerQuote or q.symbol not in self.main_expected or q.symbol in self.first_main:
-            return
+            return False
         at=self._mark_clock(q)
         if at is None or (q.symbol in self.last and at<self.last[q.symbol]):
-            return
+            return False
         self.first_main[q.symbol]=at
+        # A bounded live checkpoint at first and full primary coverage.
+        # The final lease report still preserves incomplete coverage.
+        return len(self.first_main) in (1,len(self.main_expected))
 
     def report(self):
         expected=self.main_expected
