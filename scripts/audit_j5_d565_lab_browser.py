@@ -120,7 +120,7 @@ def run(out_dir):
                                       body=(ROOT/"web/app"/name).read_bytes())
                         elif path == "/api/profile":
                             r.fulfill(status=200,json=profile)
-                        elif path == "/api/paper-session":
+                        elif path == "/api/paper-session?limit=10":
                             r.fulfill(status=200,json={"orders_sent":False,"open_position_count":1,
                                 "closed_position_count":0,"position_count":1,"intent_count":0,
                                 "positions":[position],"intents":[]})

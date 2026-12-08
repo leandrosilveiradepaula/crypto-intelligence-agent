@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 from decimal import Decimal
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
@@ -65,6 +66,7 @@ JS = Path(__file__).resolve().parents[1] / "web/app/profile-lab.js"
 ANNUAL_JS = JS.with_name("annual-results.js")
 _NAME = re.compile(r"rest-history-d461-[0-9a-f]{18}-([0-9]{13})(?:-w([0-9]{2,3}))?[.]json\Z")
 _MAX_SESSION_POSITIONS = 50  # recent history; older active positions are always pinned
+_MAX_HISTORY_ROWS = 4096
 
 
 def _strategy_comparison(*, paper_file: Path, history_directory: Path,
@@ -270,7 +272,8 @@ def _project_runner(*, directory: Path, route, balance, status: str) -> dict | N
 
 
 def _project_positions(*, directory: Path,
-                       position_ids: tuple[str, ...] | None = None) -> list[dict]:
+                       position_ids: tuple[str, ...] | None = None,
+                       router=None) -> list[dict]:
     """Project selected AUTO4 balances and route levels; never a broker fill.
 
     Explicit paged IDs are obtained only from the owner SQLite journal, with
@@ -304,7 +307,7 @@ def _project_positions(*, directory: Path,
                 }
     if original.get("orders_sent") is not False:
         raise DataValidationError("PAPER-only snapshot required")
-    router = load_private_paper_routes(directory)
+    router = load_private_paper_routes(directory) if router is None else router
     projected = []
     # Check the entire selected balance snapshot once after projecting costs.
     # Retain the existing per-position checkpoint/quantity consistency checks.
@@ -410,16 +413,35 @@ def _project_positions(*, directory: Path,
     return projected
 
 
-def _paper_session_read(*, directory: Path) -> dict:
+def _history_index(db):
+    """One checked ordered index; opaque revision prevents shifting pages."""
+    rows=tuple(tuple(row) for row in db.execute(
+        "SELECT position_id,checkpoint_at_ms,digest FROM paper_positions "
+        "ORDER BY checkpoint_at_ms DESC, position_id DESC LIMIT ?",(_MAX_HISTORY_ROWS+1,)))
+    if len(rows)>_MAX_HISTORY_ROWS:
+        raise DataValidationError("D637 bounded history inventory exceeded")
+    revision=sha256(json.dumps(rows,ensure_ascii=True,separators=(",",":")).encode()).hexdigest()
+    return tuple(row[0] for row in rows),revision
+
+
+class HistoryChanged(DataGapError):
+    pass
+
+
+def _paper_session_read(*, directory: Path, recent_limit: int | None = None) -> dict:
     """Integrity-checked readback of observed OPEN intent and durable positions."""
     _private_directory(directory)
+    limit=_MAX_SESSION_POSITIONS if recent_limit is None else recent_limit
+    if type(limit) is not int or not 1<=limit<=_MAX_SESSION_POSITIONS:
+        raise DataValidationError("D637 invalid recent session limit")
     orders = directory / "paper-orders.sqlite"
     positions = directory / "paper-positions.sqlite"
     if not orders.is_file() or not positions.is_file():
         return {"status":"paper_session_not_started",
                 "intents":[], "position_count":0,
                 "open_position_count":0, "closed_position_count":0,
-                "positions":[], "orders_sent":False}
+                "positions":[], "history_start_offset":0,
+                "history_revision":None,"orders_sent":False}
     with _read_database(
         orders, ORDER_TABLES, "paper_order_meta", ORDER_VERSION
     ) as db:
@@ -429,7 +451,7 @@ def _paper_session_read(*, directory: Path) -> dict:
         names = [x[0] for x in db.execute(
             "SELECT intent_id FROM paper_order_intents "
             "WHERE effect='OPEN' "
-            "ORDER BY checkpoint_as_of_ms DESC, intent_id DESC LIMIT 50"
+            "ORDER BY checkpoint_as_of_ms DESC, intent_id DESC LIMIT ?", (limit,)
         )]
         intents=[]
         for ident in names:
@@ -448,26 +470,19 @@ def _paper_session_read(*, directory: Path) -> dict:
     with _read_database(
         positions, POSITION_TABLES, "paper_position_meta", POSITION_VERSION,
     ) as position_db:
-        materialized_count = position_db.execute(
-            "SELECT COUNT(*) FROM paper_positions",
-        ).fetchone()[0]
-        newest_ids = tuple(x[0] for x in position_db.execute(
-            "SELECT position_id FROM paper_positions "
-            "ORDER BY checkpoint_at_ms DESC, position_id DESC LIMIT ?",
-            (_MAX_SESSION_POSITIONS,),
-        ))
+        history_ids,history_revision=_history_index(position_db)
+        materialized_count=len(history_ids)
+        newest_ids=history_ids[:limit]
     if materialized_count:
         router = load_private_paper_routes(directory)
         # D505: checkpoint times on CLOSED positions advance on exit. Thus
         # a still-OPEN older position can fall outside the latest 50 rows.
         # Always pin ALL presently monitored non-flat positions to the J5
         # readback, while preserving the latest 50 for consistent pagination.
-        active_ids = tuple(
-            ident for ident in router.monitored_position_ids
-            if inspect_paper_position(
-                positions, ident,
-            ).balance.confirmed_remaining_units > 0
-        )
+        monitored=tuple(router.monitored_position_ids)
+        inspected=inspect_paper_positions(positions,monitored) if monitored else ()
+        active_ids=tuple(x.balance.position_id for x in inspected
+                         if x.balance.confirmed_remaining_units>0)
         active_count = len(router.monitored_symbols)
         if (len(active_ids) != active_count or active_count > 50
                 or active_count > materialized_count):
@@ -475,7 +490,7 @@ def _paper_session_read(*, directory: Path) -> dict:
         recent = set(newest_ids)
         pinned = tuple(ident for ident in active_ids if ident not in recent)
         displayed = _project_positions(
-            directory=directory, position_ids=newest_ids + pinned,
+            directory=directory, position_ids=newest_ids + pinned,router=router,
         )
         if (len(displayed) != len(newest_ids) + len(pinned)
                 or sum(p["status"] != "CLOSED" for p in displayed)
@@ -487,6 +502,9 @@ def _paper_session_read(*, directory: Path) -> dict:
         )
     else:
         displayed, active_count = [], 0
+    with _read_database(positions,POSITION_TABLES,"paper_position_meta",POSITION_VERSION) as db:
+        if _history_index(db)[1]!=history_revision:
+            raise HistoryChanged("D637 history changed during session projection")
     position_count = materialized_count
     scorecard = paper_closed_scorecard(
         displayed, total_positions=position_count,
@@ -502,6 +520,7 @@ def _paper_session_read(*, directory: Path) -> dict:
         "closed_position_count":position_count - active_count,
         "displayed_position_count":len(displayed),
         "more_history_available":position_count > len(newest_ids),
+        "history_start_offset":len(newest_ids),"history_revision":history_revision,
         "intent_count":intent_count,
         "intents_more_available":intent_count > len(intents),
         "positions":displayed,
@@ -511,7 +530,8 @@ def _paper_session_read(*, directory: Path) -> dict:
     }
 
 
-def _paper_history_page(*, directory: Path, offset: int, limit: int) -> dict:
+def _paper_history_page(*, directory: Path, offset: int, limit: int,
+                        revision: str | None = None) -> dict:
     """Read one bounded page of immutable owner AUTO4 history, no writes."""
     _private_directory(directory)
     if (type(offset) is not int or not 0 <= offset <= 1_000_000
@@ -521,24 +541,60 @@ def _paper_history_page(*, directory: Path, offset: int, limit: int) -> dict:
         directory / "paper-positions.sqlite",
         POSITION_TABLES, "paper_position_meta", POSITION_VERSION,
     ) as db:
-        total = db.execute("SELECT COUNT(*) FROM paper_positions").fetchone()[0]
-        ids = tuple(x[0] for x in db.execute(
-            "SELECT position_id FROM paper_positions "
-            "ORDER BY checkpoint_at_ms DESC, position_id DESC LIMIT ? OFFSET ?",
-            (limit, offset),
-        ))
+        history_ids,current_revision=_history_index(db)
+        total=len(history_ids)
+        if revision is not None and current_revision!=revision:
+            raise HistoryChanged("D637 history pagination changed")
+        ids=history_ids[offset:offset+limit]
     displayed = (
         _project_positions(directory=directory, position_ids=ids)
         if ids else []
     )
+    with _read_database(directory/"paper-positions.sqlite",POSITION_TABLES,
+                        "paper_position_meta",POSITION_VERSION) as db:
+        if _history_index(db)[1]!=current_revision:
+            raise HistoryChanged("D637 history changed during page projection")
     return {
         "schema_version": "d502-owner-paper-history-page-v1",
+        "history_revision":current_revision,
         "status": "paper_history_readonly",
         "offset": offset, "limit": limit,
         "position_count": total, "positions": displayed,
         "more_available": offset + len(displayed) < total,
         "orders_sent": False, "approved_for_live_use": False,
     }
+
+
+def _paper_finance_read(*,directory:Path,bankroll:Decimal,funding_directory:Path|None=None):
+    """Explicit full read; no automatic refresh, market calls or profile writes."""
+    from crypto_intelligence_agent.j4_paper_portfolio_finance_d619 import read_portfolio
+    from crypto_intelligence_agent.j4_recent_funding_supervision_d624 import read_activation
+    activation=read_activation() if funding_directory is not None else None
+    kwargs={}
+    if activation is not None:
+        kwargs={"recent_funding_directory":funding_directory,
+                "recent_funding_plan_sha256":activation["plan_sha256"],
+                "recent_funding_supplemental_plan_sha256s":tuple(activation.get("supplemental_plan_sha256s",()))}
+    report=read_portfolio(paper_directory=directory,bankroll=bankroll,**kwargs)
+    if funding_directory is not None and read_activation()!=activation:
+        raise DataGapError("D637 funding authorization changed during report")
+    if (report["orders_sent"] is not False or report["position_inventory_stable_on_readback"] is not True
+            or report["funding_settlement_verified"] is not False):
+        raise DataValidationError("D637 unverified PAPER financial report")
+    keys=("positions","position_results","fill_events","reference_bankroll_quote",
+          "gross_realized_quote","modeled_fees_quote","modeled_slippage_quote",
+          "cashflow_before_funding_quote","reference_balance_before_funding_quote",
+          "realized_cashflow_drawdown_quote","remaining_requested_margin_pro_rata_quote",
+          "conditional_cashflow_after_funding_low_quote","conditional_cashflow_after_funding_high_quote",
+          "position_inventory_stable_on_readback","funding_settlement_verified",
+          "account_balance_verified","orders_sent")
+    funding=report["funding"]
+    return {**{key:report[key] for key in keys},
+            "schema_version":"d637-owner-paper-finance-v1",
+            "funding_evidence_configured":activation is not None,
+            "funding_resolved_closed_positions":funding.get("resolved_closed_positions"),
+            "funding_pending_requests":funding.get("pending_requests"),
+            "public_gets":0,"profile_modified":False}
 
 
 class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
@@ -549,6 +605,7 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
     research_job: ResearchJob | None = None
     research_archive: ResearchArchive | None = None
     annual_report_directory: Path | None = None
+    funding_evidence_directory: Path | None = None
 
     def log_message(self, fmt, *args):
         # Never log arbitrary client path, private profile or JSON body.
@@ -596,13 +653,32 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
             except (MarketDataError,OSError,ValueError,TypeError,ArithmeticError,
                     RecursionError,MemoryError):
                 return self._respond(503, {"status":"annual_report_unavailable","orders_sent":False})
-        if self.path == "/api/paper-session":
+        if self.path.startswith("/api/paper-finance"):
+            matched=re.fullmatch(r"/api/paper-finance[?]bankroll=((?:0|[1-9][0-9]{0,24})(?:[.][0-9]{1,18})?)",self.path)
+            path=type(self).paper_session_directory
+            if matched is None:
+                return self._respond(400,{"status":"invalid_reference_bankroll","orders_sent":False})
+            if path is None:
+                return self._respond(503,{"status":"paper_finance_reader_disabled","orders_sent":False})
+            try:
+                bank=Decimal(matched[1])
+                if not 0<bank<=Decimal("1e24"):
+                    return self._respond(400,{"status":"invalid_reference_bankroll","orders_sent":False})
+                return self._respond(200,_paper_finance_read(directory=path,bankroll=bank,
+                    funding_directory=type(self).funding_evidence_directory))
+            except (MarketDataError,OSError,ValueError,TypeError,ArithmeticError,KeyError):
+                return self._respond(503,{"status":"paper_finance_unavailable","orders_sent":False})
+        if self.path.startswith("/api/paper-session"):
+            matched=re.fullmatch(r"/api/paper-session(?:[?]limit=([0-9]{1,2}))?",self.path)
+            if matched is None or (matched[1] is not None and not 1<=int(matched[1])<=_MAX_SESSION_POSITIONS):
+                return self._respond(400,{"status":"invalid_session_limit"})
             path = type(self).paper_session_directory
             if path is None:
                 return self._respond(503, {"status":"paper_session_reader_disabled"})
             try:
-                return self._respond(200,_paper_session_read(directory=path))
-            except (DataValidationError, OSError, ValueError,
+                return self._respond(200,_paper_session_read(directory=path,
+                    recent_limit=int(matched[1]) if matched[1] is not None else None))
+            except (MarketDataError, OSError, ValueError,
                     TypeError, OwnerPaperPositionsUnavailable):
                 return self._respond(503, {"status":"paper_session_not_ready"})
         if self.path.startswith("/api/paper-history"):
@@ -610,17 +686,19 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
             if path is None:
                 return self._respond(503, {"status":"paper_history_reader_disabled"})
             matched = re.fullmatch(
-                r"/api/paper-history[?]offset=([0-9]{1,7})&limit=([0-9]{1,2})",
+                r"/api/paper-history[?]offset=([0-9]{1,7})&limit=([0-9]{1,2})(?:&revision=([a-f0-9]{64}))?",
                 self.path,
             )
             if matched is None:
                 return self._respond(400, {"status":"invalid_history_pagination"})
             try:
                 page = _paper_history_page(
-                    directory=path, offset=int(matched[1]), limit=int(matched[2]),
+                    directory=path, offset=int(matched[1]), limit=int(matched[2]),revision=matched[3],
                 )
                 return self._respond(200, page)
-            except (DataValidationError, OSError, ValueError, TypeError,
+            except HistoryChanged:
+                return self._respond(409, {"status":"paper_history_changed"})
+            except (MarketDataError, OSError, ValueError, TypeError,
                     OwnerPaperPositionsUnavailable):
                 return self._respond(503, {"status":"paper_history_not_ready"})
         if self.path == "/api/paper-decision-funnel":
@@ -805,6 +883,8 @@ def main(argv=None) -> int:
     parser.add_argument("--demo-position-directory", type=Path)
     parser.add_argument("--annual-report-directory", type=Path,
                         help="Explicit opt-in to private finalized annual research reports")
+    parser.add_argument("--funding-evidence-directory",type=Path,
+                        help="Explicit owner-only evidence path for activated funding cohorts")
     args=parser.parse_args(argv)
     if (args.enable_owner_paper_profile is not True
             or args.policy_file is None or args.historical_directory is None
@@ -823,6 +903,8 @@ def main(argv=None) -> int:
             _private_directory(args.demo_position_directory)
         if args.annual_report_directory is not None:
             _private_directory(args.annual_report_directory)
+        if args.funding_evidence_directory is not None:
+            _private_directory(args.funding_evidence_directory)
     except (DataValidationError,OSError,ValueError,TypeError):
         print(json.dumps({"status":"safe_profile_directory_unavailable",
                           "orders_sent":False}))
@@ -832,6 +914,7 @@ def main(argv=None) -> int:
     OwnerPaperProfileHandler.paper_session_directory = args.paper_session_directory
     OwnerPaperProfileHandler.demo_position_directory = args.demo_position_directory
     OwnerPaperProfileHandler.annual_report_directory = args.annual_report_directory
+    OwnerPaperProfileHandler.funding_evidence_directory = args.funding_evidence_directory
     OwnerPaperProfileHandler.research_archive = archive
     OwnerPaperProfileHandler.research_job = ResearchJob(policy_file=args.policy_file,
         history_directory=args.historical_directory,archive=archive)

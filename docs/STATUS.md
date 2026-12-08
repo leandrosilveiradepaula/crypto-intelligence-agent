@@ -1,5 +1,9 @@
 # STATUS — Crypto Intelligence Agent
 
+## 08/12/2026 — D636 instalada, J5 em implementação
+
+PAPER D633 15:00UTC 50/50 e duas entradas. D636 selecionada PASS, runtime antigo até leitura15:29UTC; primary219 completo, suplemento23/17 requests inicializado,244 posições fechadas. D637 candidato expõe controles completos de saídas/risco, leitura financeira integral sob demanda e polling reduzido. Sem alteração de perfil, serviço ou estratégia.
+
 ## 08/12/2026 — D635 integrada, D636 seleção em preparação
 
 N50 J1 14:00UTC 50/50. PAPER D633 perdeu primeiro fechamento por rate limit no REST warmup; tentativa seguinte capturou1200 velas. D634 e D635 integradas e validadas offline; D636 reúne sua publicação sem reset de primary e sem restart, com gate local do suplemento. Motor/painel ativos; não declarar coorte PAPER aceita até evidência.

@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 08/12/2026 — D637 contrato de conclusão da interface
+
+Expor 1–8 alvos e bases de parciais, residual e proteção já suportados pelo motor, orçamento opcional completo sem defaults, edição explícita somente próximas sessões. Preservar bps do perfil quando ROI não foi editado. Polling leve de 10 registros recentes com todos os ativos fixados e API legada 50, paginação com revisão da ordenação; scorecard recente explicitamente parcial. Consulta financeira integral só sob demanda com banca de referência explícita; funding autorizado com path owner opt-in, nunca assumir zero nem saldo de conta. Sem novas pesquisas automáticas, sem mudança de perfil, motor, autenticação ou rede.
+
 ## 08/12/2026 — D636 seleção complementar única
 
 Reutilizar o contrato de publicação D633, predecessor e recibos exatos; inicialização exclusiva do complemento D635 antes de autorização v2, sob locks já existentes; preservar estado primary completo, perfil, argv e serviços. Não forçar restart nem retry de provider. D634 reduz startup local, não prova remoção do rate limit REST; observar próxima coorte PAPER real. Ver docs/J4_INCREMENTAL_RELEASE_D636.md.

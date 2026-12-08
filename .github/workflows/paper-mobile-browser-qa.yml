@@ -40,6 +40,9 @@ jobs:
       - name: Audit configurable research and mixed exits on mobile
         run: |
           /tmp/crypto-paper-qa-venv/bin/python -m scripts.audit_j5_d565_lab_browser --out-dir paper-lab-qa
+      - name: Audit complete PAPER settings and financial overview on mobile
+        run: |
+          /tmp/crypto-paper-qa-venv/bin/python -m scripts.audit_j5_d637_configuration_browser --out-dir paper-settings-qa
       - name: Verify every browser-local asset is included in preview
         run: |
           python3 -m unittest discover -s tests -p 'test_j5_mobile_preview_bundle_d419.py' -v
@@ -77,5 +80,6 @@ jobs:
             paper-app-qa
             paper-annual-qa
             paper-lab-qa
+            paper-settings-qa
           if-no-files-found: warn
           retention-days: 7

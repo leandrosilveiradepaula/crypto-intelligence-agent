@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## D637 — conclusão da interface funcional (08/12/2026)
+
+J5: controles completos D629, proteção e 1–8 saídas, navegação posições primeiro, resumo financeiro completo manual, paginação consistente e atualização leve. Validar em 320/390/768/1280px, perfil salvo apenas em fixtures, benchmark owner readonly. Preservar D636 ativa, funding e perfil; publicação e acesso privado em etapa administrativa posterior. J6 segue com rollover/coorte/funding real.
+
 ## D636 — publicar D634/D635 em conjunto (08/12/2026)
 
 J4/J6: D634/D635 integradas; validar instalador sucessor D633, batch complementar independente e v2, rollback pré-boundary, estado primary intacto. Após gate local único comprovar rollover real, feed PAPER e reconciliação dos23, sem criar executor paralelo. N50 14:00UTC completo, warmup PAPER rate limited e recuperação subsequente; não mudar estratégia nesta etapa.
