@@ -17,8 +17,8 @@ from .j3_long_history_d528 import canonical
 from .j4_automatic_entry_materializer_d448 import _atomic_private_write, _read_owner_bytes
 from .j4_funding_cohorts_d635 import MAX_COHORTS, read_cohorts, validate_plan_chain
 from .j4_paper_recent_funding_d621 import (
-    MAX_POSITIONS, _closed, _window, assess_recent_funding, decode_frozen_plan,
-    frozen_plan, persist_frozen_plan,
+    MAX_POSITIONS, _closed, _window, assess_recent_funding, confirm_frozen_inventory,
+    decode_frozen_plan, frozen_plan, persist_frozen_plan,
 )
 from .j4_private_paper_ws_operator_d425 import _private_directory
 from .market_data import DataValidationError
@@ -229,21 +229,44 @@ def prepare_next(home, activation, states, *, evidence_home, paper_home, cutoff)
         report, pending = assess_recent_funding(rows, evidence_directory=evidence_home,
                                                closed_before_ms=end)
         require(report["all_filled_positions_conditionally_covered"] and not pending)
-    _, _, digest, _ = decode_frozen_plan(raw)
-    require(sup.read_activation() == activation and read_states(home, activation) == states
-            and sup.read_traces(paper_home)[1] == inventory)
+    selected, _, digest, _ = decode_frozen_plan(raw)
+    # The original inventory digest is provenance, not a freeze of open
+    # positions. Recheck immutable closed traces even if other positions
+    # advanced. The normal tick rechecks the entire chain before any GET.
+    latest, _ = sup.read_traces(paper_home)
+    for rows, _, _, _ in cohorts:
+        confirm_frozen_inventory(rows, latest)
+    confirm_frozen_inventory(selected, latest)
+    require(sup.read_activation() == activation and read_states(home, activation) == states)
     persisted, _ = persist_frozen_plan(evidence_home, raw)
-    require(persisted == digest and sup.read_traces(paper_home)[1] == inventory)
+    require(persisted == digest)
     return _write(home, activation, states, (*states, sup.BatchState(digest)))
 
 
 def save_current(home, activation, states, value):
     require(bool(states) and states[-1].plan_sha256 == value.plan_sha256)
     before = states[-1]
-    # No mutation of terminal cohorts, no rewind of claim/cost counters.
-    require(before.mode in ("ready", "inflight") and
-            value.batches >= before.batches and value.public_gets >= before.public_gets
-            and value.last_slot_ms >= before.last_slot_ms)
+    # Only the existing D624 claim/settle/latch transitions are legal.
+    if before.mode == "ready":
+        if value.mode == "inflight":
+            require(value == sup.claim_batch(before, value.last_slot_ms))
+        else:
+            require(value.mode in ("complete", "complete_with_gaps") and
+                    value == replace(before, mode=value.mode, reason="no_pending_requests"))
+    elif before.mode == "inflight":
+        delta = value.public_gets-before.public_gets
+        require(0 <= delta <= min(50, remaining_gets(activation, states)))
+        if value.reason == "interrupted_claim":
+            require(value == replace(before, mode="halted", reason="interrupted_claim"))
+        elif value.reason == "network_or_evidence_failure":
+            require(value == replace(before, mode="halted", reason=value.reason,
+                                     public_gets=value.public_gets))
+        else:
+            pending = 1 if value.mode in ("ready", "halted") else 0
+            require(value == sup.settle_batch(before, gets=delta, pending=pending,
+                                              resolved_complete=value.mode=="complete"))
+    else:
+        require(False)
     return _write(home, activation, states, (*states[:-1], value))
 
 

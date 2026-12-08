@@ -20,7 +20,7 @@ class FinancePanelTests(TestCase):
             "position_inventory_stable_on_readback":True,"orders_sent":False,
             "account_balance_verified":False,"funding_settlement_verified":False}
     def test_explicit_funding_cohorts_and_unknown_global(self):
-        a={"plan_sha256":"a"*64,"supplemental_plan_sha256s":["b"*64]}
+        a={"schema":"d635-reviewed-funding-cohorts-v2","plan_sha256":"a"*64,"supplemental_plan_sha256s":["b"*64]}
         with patch("crypto_intelligence_agent.j4_recent_funding_supervision_d624.read_activation",return_value=a), \
              patch("crypto_intelligence_agent.j4_paper_portfolio_finance_d619.read_portfolio",return_value=self.report()) as read:
             r=_paper_finance_read(directory=Path("paper"),bankroll=Decimal(200),funding_directory=Path("evidence"))
