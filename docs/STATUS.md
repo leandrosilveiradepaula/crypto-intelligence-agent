@@ -1,5 +1,9 @@
 # STATUS — Crypto Intelligence Agent
 
+## 08/12/2026 11:58 UTC — D629 integrada, D628 coletou tiers e D630/D631 validados focalmente
+
+D629 merge816e12fb7892fc619735621863e3608fb893366e, CI Linux/Windows/browser SUCCESS. D628 efetiva desde11:40:55 UTC, PID1173192, interlock true; warmup 3/3 held com marks frescos, joined sem falha. D625 coletou50 schedules/1462 tiers;71 deduções ausentes,1391 publicadas conferem com fórmula oficial. D630/D631 código 7052b42b904e081020677332fb1cb0949e13161c: risco opt-in mediana950→473ms (cópia242, estado financeiro idêntico), 66+19 testes focados PASS, derivação condicional reconcilia50/50 e 3/3 thresholds com marks sintéticos. Funding D624 ready/0 GET, próximo timer12:18:15 UTC, handoff principal ainda pendente. CI e revisão do pacote D630/D631 pendentes; perfil inalterado e sem nova publicação/ordens/custo. Ver docs/OPERATIONAL_STATE.md e docs/J4_MOTOR_RISK_LATENCY_D630.md.
+
 ## 08/12/2026 11:38 UTC — D629 candidato validado; D628 selecionada, runtime pendente
 
 Quatro frentes do motor reunidas por autorização PO. D629 código 259b80dce0c098d2a88128419b088b4aa2cac1cb, job e117c8de150944c3b5daf0167134472e exit0:252/252, zero skips/falhas/timeouts; job owner f4f5397433254d659e89f1edf617e49d exit0. Orçamento opcional de carteira no OPEN/fill, análise de concentração, funding por coorte, parcelas flexíveis e causalidade Mark Price/proteção/trailing. Diário real242 posições/239 fechadas/3 abertas, fluxo pré-funding -20.896236964310; coorte219/47 ainda pendentes. Perfil preservado. D628 seleção admin já aprovada 11:13, supervisor tick11:36 success/defer guard, PID antigo observado11:37:48; próximo timer12:18:15UTC. CI/revisão/merge D629 e validação operacional D628 ainda pendentes; sem release novo. Ver docs/OPERATIONAL_STATE.md e docs/J4_INTEGRATED_MOTOR_COMPLETION_D629.md.

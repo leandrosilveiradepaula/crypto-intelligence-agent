@@ -1,5 +1,9 @@
 # Especificação do produto
 
+## D630/D631 — execução eficiente e liquidação condicional PAPER
+
+Reutilizar verificações dos mesmos registros e planos numa única leitura financeira; manter evidência atual, custos, perda UTC, recibos e saídas, sem cache de admissão entre eventos. Para tiers públicos USDT, calcular deduções ausentes com fórmula oficial da margem progressiva quando toda publicação disponível concorda. Preservar origem e digest dos campos originais; distinguir dedução derivada e publicada, rejeitar conflito, reportar distância condicional e relação do stop original, não afirmar liquidação, conta ou proteção nativa. Sem nova restrição estratégica, configuração automática ou ordens reais.
+
 ## D629 — orçamento de carteira, saídas flexíveis e continuidade causal
 
 Política opcional PAPER risk.portfolio_budget com referência de banca, máximo de margem comprometida, drawdown em relação ao pico do fluxo realizado, exposição direcional absoluta e reserva de funding explícitos. Revalidar no OPEN e fill com recibos, custos congelados e Mark Price causal; não financiar novas entradas com lucro não realizado; não confundir patrimônio de referência pré-funding com conta da corretora. Correlação direcional ponderada e concentração diagnósticas com cobertura explícita. Reconciliação funding por plano congelado, líquido condicional da coorte/subconjunto, não substituir lacunas por zero. Editor/parser de 1–8 alvos e parcelas de posição inicial ou saldo restante, residual e trailing, proteção pós-parcial; manter prioridade de saídas e relógio próprio da marca em gaps. Ativação e publicação separadas; UI futura, sem alteração do perfil vigente.
