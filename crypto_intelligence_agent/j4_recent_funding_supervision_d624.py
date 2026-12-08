@@ -197,15 +197,31 @@ def verify_installed_interlock(activation,command,expected_guard,*,current_repo)
                 "crypto_intelligence_agent/j4_shared_rest_lease_d624.py"):
         _require(sha256(_root_bytes(work/rel,1_000_000)).digest()
                  ==sha256(_root_bytes(current_repo/rel,1_000_000)).digest())
+    # A root-approved selection can precede the natural rollover. Merely
+    # loading the new unit, an inactive motor, or a PID from the old lease
+    # is never sufficient authorization to begin a funding GET.
+    if command("show","-P","ActiveState",PAPER_SERVICE)!="active":
+        return False
     pid=command("show","-P","MainPID",PAPER_SERVICE)
-    _require(pid.isdecimal())
-    if int(pid)>0:
-        _require(Path("/proc").joinpath(pid,"cwd").resolve(strict=True)==work)
-        cmd=Path("/proc").joinpath(pid,"cmdline").read_bytes().split(b"\0")
-        _require(b"--serialize-rest-with-history" in cmd)
-    else:
-        _require(command("show","-P","ActiveState",PAPER_SERVICE) in ("inactive","failed"))
-    return True
+    started=command("show","-P","ExecMainStartTimestampMonotonic",PAPER_SERVICE)
+    if (not pid.isascii() or not pid.isdecimal() or not 0<int(pid)<=2**31-1
+            or not started.isascii() or not started.isdecimal() or int(started)<=0):
+        return False
+    try:
+        cwd=Path("/proc").joinpath(pid,"cwd").resolve(strict=True)
+        if cwd!=work:
+            return False
+        cmd=Path("/proc").joinpath(pid,"cmdline").read_bytes()
+        expected=args.split(" ; argv[]=",1)[1].split(" ; ignore_errors=no",1)[0]
+        # These reviewed arguments contain no spaces within individual
+        # tokens; require the full live argv, not just a flag on disk.
+        if cmd!=b"\0".join(x.encode("ascii") for x in expected.split())+b"\0":
+            return False
+    except (OSError,IndexError,UnicodeError):
+        return False
+    return (command("show","-P","MainPID",PAPER_SERVICE)==pid
+            and command("show","-P","ExecMainStartTimestampMonotonic",PAPER_SERVICE)==started
+            and command("show","-P","ActiveState",PAPER_SERVICE)=="active")
 
 
 def tick_recent(*,activation,annual_state,state_home,evidence_home,paper_home,
@@ -244,8 +260,11 @@ def tick_recent(*,activation,annual_state,state_home,evidence_home,paper_home,
         emit(status="d624_"+result.mode,public_gets=0,report=before)
         return 0
     # Recheck immediately before the durable claim and any real GET.
+    if interlock_verified() is not True or j1_gate() is not True:
+        emit(status="d624_deferred_shared_guard",public_gets=0)
+        return 0
     now=now_ms()
-    if window(now)!=window(claim.last_slot_ms) or now>=claim.deadline_ms-30_000 or not j1_gate():
+    if window(now)!=window(claim.last_slot_ms) or now>=claim.deadline_ms-30_000:
         emit(status="d624_deferred_slot_elapsed",public_gets=0)
         return 0
     save_batch(state_home,claim)
