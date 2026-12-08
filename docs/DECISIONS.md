@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 08/12/2026 — D640 continuidade financeira sem deploy por coorte
+
+Autorização root v3 explícita ancora lotes legados completos, caps de lotes/posições/GETs, preserva v1/v2; supervisor existente D558 sob D539 congela somente fechadas elegíveis mais antigas disjuntas. Estado e claim em arquivo atômico separado, plano content-addressed durável antes do append, nenhum reset/recuperação implícita se estado faltar; halted/gaps não ultrapassados. Repin somente motor mantém autorização e estado, mas exige interlock real; alteração de política exige migração revisada, não zerar contador. Painel lê cadeia e distingue consultas pendentes de fechadas ainda fora. Sem novo timer, rede independente, estratégia, perfil ou ordens. Limites do ensaio não são parâmetros aprovados para release. Ver docs/J4_ROLLING_FUNDING_D640.md.
+
 ## 08/12/2026 — D639 eficiência causal sem novo critério de admissão
 
 Quando a marca do candidato já viola o mesmo contrato causal D452, rejeitar tentativa antes de replay integral, apenas após checar identidade da quote observada e sob lock existente. Nenhum dado cacheado para autorizar; toda tentativa com marca válida precisa do replay integral, marca de held, risco/kill switch, recibos/planos e gates normais. Manter inspect completo, expiry e prioridades. A precedência de diagnóstico de marca inválida pode anteceder erro de identidade do pending; nunca excluir reserva nem gravar fill nesse caminho. Separar motivos candidato/held/referência e contagens de replays evitados em campo opcional D459; manter event whitelist D509 compatível com painel D637 instalado. Sem parâmetros novos, loosening, API calls ou release nesta fase.

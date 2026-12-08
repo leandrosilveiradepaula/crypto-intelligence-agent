@@ -1,5 +1,9 @@
 # STATUS — Crypto Intelligence Agent
 
+## 08/12/2026 — D640 candidata, funding automático
+
+Motor D636/painel D637 ativos; D639 integrada com CI pós-merge verde. D640 código e preflight owner63/63 PASS, 242 legadas/95 GETs preservados, quatro fechadas elegíveis/três consultas iniciais. Estado v3 não criado e autorização antiga intacta. UI distingue cobertura de fechadas e fora dos lotes. CI/revisão/publicação coordenada pendentes; acesso móvel autenticado ainda não testado. Sem ordens ou custo.
+
 ## 08/12/2026 — D636 primeiro ciclo aceito; D639 melhoria em validação
 
 PAPER 17:00UTC50/50,961593 tick callbacks,1 entrada,0 candidate expired, sem overflow; terceiro fechamento completo consecutivo. D639 ensaio em cópia246 registros: rejeição de mark vencido903.94ms→0.0131ms (3 amostras), paridade com marca válida,26 testes PASS. Diagnóstico adicional separado mantém painel D637. Acesso móvel autenticado ainda não demonstrado; publicação D639 não executada.
