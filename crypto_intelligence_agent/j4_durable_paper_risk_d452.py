@@ -274,8 +274,7 @@ class DurablePaperRiskSource:
                     if (current is None or current.received_at_ms > now
                             or now - current.exchange_at_ms > self._limit
                             or now - current.received_at_ms > self._limit
-                            or causal_mark_clock(current,as_of_ms=now,max_age_ms=self._limit,
-                                                 earliest_ms=p.opened_at_ms) is None):
+                            or causal_mark_clock(current,as_of_ms=now,max_age_ms=self._limit) is None):
                         marks_good = False
                         continue
                     notional = p.confirmed_remaining_units * current.mark_price
