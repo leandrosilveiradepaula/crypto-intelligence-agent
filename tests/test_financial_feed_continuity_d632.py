@@ -1,6 +1,7 @@
 """D632 deterministic contention tests; no market network or service changes."""
 from threading import Thread
-from unittest import TestCase
+from unittest import TestCase, skipUnless
+import os
 from unittest.mock import patch
 import time
 
@@ -53,6 +54,7 @@ class CycleLockTests(TestCase):
             pass
 
 
+@skipUnless(os.name=="posix", "POSIX history flock")
 class FundingLockTests(TestCase):
     def test_retry_same_slot_immediately_on_release(self):
         # Epoch hour + 18m15s is in the existing D558 start slot.
