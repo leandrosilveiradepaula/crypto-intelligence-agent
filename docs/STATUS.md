@@ -1,5 +1,9 @@
 # STATUS — Crypto Intelligence Agent
 
+## 08/12/2026 — D635 integrada, D636 seleção em preparação
+
+N50 J1 14:00UTC 50/50. PAPER D633 perdeu primeiro fechamento por rate limit no REST warmup; tentativa seguinte capturou1200 velas. D634 e D635 integradas e validadas offline; D636 reúne sua publicação sem reset de primary e sem restart, com gate local do suplemento. Motor/painel ativos; não declarar coorte PAPER aceita até evidência.
+
 ## 08/12/2026 — D634 integrada; funding complementar preparado
 
 D634 aprovada (44.74s→1.06s em cópia real), ainda não publicada. D633 ativo. 242 posições fechadas,219 com funding condicionalmente reconciliado;23 em plano complementar congelado com17 GETs iniciais pendentes, sem ativação. D635 prepara processamento incremental no supervisor original e consolidação contábil; sem alteração de perfil/serviços.

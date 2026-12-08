@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## D636 — publicar D634/D635 em conjunto (08/12/2026)
+
+J4/J6: D634/D635 integradas; validar instalador sucessor D633, batch complementar independente e v2, rollback pré-boundary, estado primary intacto. Após gate local único comprovar rollover real, feed PAPER e reconciliação dos23, sem criar executor paralelo. N50 14:00UTC completo, warmup PAPER rate limited e recuperação subsequente; não mudar estratégia nesta etapa.
+
 ## D635 — completar funding incremental sem repetir aquisição (08/12/2026)
 
 J4/J6: plano original219/219 completo, D634 integração e benchmark aceitos. Congelar23 posições restantes, validar plano e autorização v2, progresso independente por coorte, claim único por slot e agregação condicional. Ensaiar em cópias/fixtures; nenhuma nova aquisição até seleção administrativa coordenada. Manter perfil, motor D633 e N50 ativos.
