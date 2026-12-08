@@ -84,7 +84,8 @@ class ReferencePortfolioState:
     @property
     def conservative_equity(self):
         # Do not finance additional entries with an unconfirmed mark gain.
-        return self.cash+min(ZERO,self.unrealized-self.remaining_exit_cost)
+        with localcontext(_EXACT_CONTEXT):
+            return self.cash+min(ZERO,self.unrealized-self.remaining_exit_cost)
     def report(self,policy):
         if type(policy) is not PortfolioBudgetPolicy or policy.reference_bankroll_quote!=self.bankroll:
             raise DataValidationError("D629 reference policy mismatch")

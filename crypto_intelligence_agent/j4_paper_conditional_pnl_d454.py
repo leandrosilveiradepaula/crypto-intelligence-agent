@@ -230,7 +230,12 @@ def conditional_paper_pnls_from_existing_fills(
 def _conditional_pnl_from_checked(home, view, opening, receipt) -> ConditionalPaperPnL:
     """Identical D454 arithmetic for single and batch checked snapshots."""
     planned = _read_plan(home, opening.intent, receipt)
-    policy = _read_policy(planned["policy"])
+    return _conditional_pnl_from_verified_policy(view, opening, receipt,
+                                                  _read_policy(planned["policy"]))
+
+
+def _conditional_pnl_from_verified_policy(view, opening, receipt, policy) -> ConditionalPaperPnL:
+    """Internal arithmetic after the caller checked D448 in the same read."""
     entrance = [event for event in opening.events
                 if event.kind is PaperOrderEventKind.FILL]
     exits = [
@@ -319,17 +324,11 @@ def _conditional_pnl_from_checked(home, view, opening, receipt) -> ConditionalPa
 
 
 
-def _conditional_daily_cashflow_from_checked_record(
-    *, home: Path, record, view, now_ms: int,
-) -> Decimal:
-    """D568: exact simulated UTC-day cash flow from checked AUTO2/AUTO4.
+def _checked_daily_record_inputs(*, home: Path, record, view, now_ms: int):
+    """D568 validation shared by daily loss and D630 portfolio admission.
 
-    Caller has replayed the complete position and cross-checked its opening
-    in the existing read-only transactions. Debit the entire entry's assumed
-    fee/slippage on its fill day; on each exit fill day recognize reference
-    price PnL less that exit's assumed costs. No allocation of the same entry
-    costs a second time. Funding is NOT measured or assumed settled here.
-    This is a PAPER-only risk-budget input, not D454 allocated trade PnL.
+    Re-read the original owner plan on every risk snapshot. These values
+    remain local to that snapshot; they are never a persistent plan cache.
     """
     if (type(now_ms) is not int or not 0 < view.opened_at_ms <= view.as_of_ms <= now_ms
             or view.venue is not PaperVenue.BYBIT_V5
@@ -360,13 +359,27 @@ def _conditional_daily_cashflow_from_checked_record(
     if (entry.hypothetical_reference_price_quote is None
             or any(e.hypothetical_reference_price_quote is None for e in exits)):
         raise DataGapError("D568 unpriced PAPER fill cannot authorize loss budget")
+    with localcontext(_EXACT_CONTEXT):
+        if sum((e.filled_units for e in exits), Decimal(0)) != view.filled_exit_units:
+            raise DataValidationError("D568 inconsistent exit quantity")
+    return planned, policy, entry, exits
+
+
+def _conditional_daily_cashflow_from_checked_record(
+    *, home: Path, record, view, now_ms: int,
+) -> Decimal:
+    """D568: exact UTC-day simulated cashflow, full opening cost once.
+
+    Preserve the original legacy admission behavior. D630 reuses its
+    validations and canonical D619 flows when the optional budget is on.
+    """
+    _,policy,entry,exits=_checked_daily_record_inputs(
+        home=home,record=record,view=view,now_ms=now_ms)
     day_start = now_ms // 86_400_000 * 86_400_000
     price = entry.hypothetical_reference_price_quote
     direction = ResearchDirection.LONG if view.side is SyntheticSide.LONG else ResearchDirection.SHORT
     sign = Decimal(1) if view.side is SyntheticSide.LONG else Decimal(-1)
     with localcontext(_EXACT_CONTEXT):
-        if sum((e.filled_units for e in exits), Decimal(0)) != view.filled_exit_units:
-            raise DataValidationError("D568 inconsistent exit quantity")
         cashflow = Decimal(0)
         if entry.event_at_ms >= day_start:
             cashflow -= (price * entry.filled_units *
