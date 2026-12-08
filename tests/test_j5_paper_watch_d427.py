@@ -270,7 +270,7 @@ class D427LoopbackEndpointTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = server.LoopbackPanelHandler
         cls.old = cls.app.paper_watch_directory
-        cls.httpd = server.HTTPServer((server.HOST, server.PORT), cls.app)
+        cls.httpd = server.HTTPServer((server.HOST, 0), cls.app)
         cls.thread = Thread(target=cls.httpd.serve_forever, daemon=True)
         cls.thread.start()
 
@@ -281,14 +281,12 @@ class D427LoopbackEndpointTests(unittest.TestCase):
         cls.httpd.server_close()
         cls.thread.join(timeout=3)
 
-    @staticmethod
-    def http(method="GET", path="/api/paper-watch", host=None, origin=None):
-        headers = {}
-        if host is not None:
-            headers["Host"] = host
+    def http(self, method="GET", path="/api/paper-watch", host=None, origin=None):
+        # The socket is ephemeral; exercise the unchanged production Host allowlist.
+        headers = {"Host": host if host is not None else f"{server.HOST}:{server.PORT}"}
         if origin is not None:
             headers["Origin"] = origin
-        with closing(HTTPConnection(server.HOST, server.PORT, timeout=5)) as connection:
+        with closing(HTTPConnection(server.HOST, self.httpd.server_port, timeout=5)) as connection:
             connection.request(method, path, headers=headers)
             response = connection.getresponse()
             return response.status, dict(response.getheaders()), response.read()

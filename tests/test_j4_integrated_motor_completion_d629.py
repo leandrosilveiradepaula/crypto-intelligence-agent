@@ -168,6 +168,80 @@ class OwnerBudgetLifecycleTests(unittest.TestCase):
         router.process(self.quote(hit,"98.5"))
         self.assertEqual(self.positions.load(router.monitored_position_ids[0]).confirmed_remaining_units,0)
 
+    def test_d630_checked_once_and_daily_parity_after_partials_midnight(self):
+        from unittest.mock import patch
+        from crypto_intelligence_agent.j4_automatic_entry_materializer_d448 import (
+            arm_observed_paper_entry,materialize_observed_paper_entry,_plan_filename)
+        from crypto_intelligence_agent.j4_private_paper_ws_operator_d425 import load_private_paper_routes
+        from crypto_intelligence_agent.j4_durable_paper_risk_d452 import PaperRiskUnavailable
+        from crypto_intelligence_agent.j4_paper_conditional_pnl_d454 import _read_plan
+        from crypto_intelligence_agent.paper_order_store import SQLitePaperOrderJournal
+        from crypto_intelligence_agent.paper_position_reservations import SQLitePaperPositionJournal
+        from test_j4_automatic_entry_materializer_d448 import POLICY
+
+        source=self.source(BUDGET)
+        r=self.reserve(BUDGET,source)
+        arm_observed_paper_entry(private_paper_directory=self.home,intent_id=r.intent_id,
+                                 policy=POLICY,allow_paper_entry_strategy=True)
+        q=self.quote(self.q,"100")
+        source.observe_public_quote(q)
+        result=materialize_observed_paper_entry(private_paper_directory=self.home,intent_id=r.intent_id,
+            quote=q,as_of_ms=q.received_at_ms,enable_hypothetical_open_fill=True)
+        self.assertTrue(result["hypothetical_open_fill_written"])
+        legacy=self.source(None)
+
+        def check(current):
+            source.observe_public_quote(current)
+            legacy.observe_public_quote(current)
+            with patch("crypto_intelligence_agent.j4_paper_conditional_pnl_d454._read_plan",
+                       wraps=_read_plan) as plan_read, \
+                 patch.object(SQLitePaperPositionJournal,"_read",
+                       wraps=SQLitePaperPositionJournal._read) as position_read, \
+                 patch.object(SQLitePaperOrderJournal,"_checked_entry",
+                       wraps=SQLitePaperOrderJournal._checked_entry) as order_read:
+                a=source.inspect(current)
+                self.assertEqual(plan_read.call_count,1)
+                self.assertEqual(position_read.call_count,1)
+                self.assertEqual(order_read.call_count,1)
+            b=legacy.inspect(current)
+            self.assertEqual(replace(a,portfolio_reference=None),b)
+            self.assertIsNotNone(a.portfolio_reference)
+            traces,_=read_traces(self.home)
+            expected=build_reference_state(traces,witnesses=(
+                MarkWitness(current.symbol,current.mark_price,
+                            current.mark_observed_at_ms,current.received_at_ms),),
+                as_of_ms=current.received_at_ms,max_age_ms=3000,policy=BUDGET)
+            self.assertEqual(a.portfolio_reference,expected)
+            return a
+
+        q=self.quote(q,"100")
+        opening=check(q)
+        self.assertGreater(opening.conditional_daily_loss_quote,0)
+        router=load_private_paper_routes(self.home,enable_hypothetical_exit_fills=True)
+        q=self.quote(q,"102.5",1200);router.process(q)
+        q=self.quote(q,"102.5");router.process(q)
+        partial=check(q)
+        self.assertGreater(partial.portfolio_reference.cash,opening.portfolio_reference.cash)
+        self.assertLess(partial.portfolio_reference.committed_margin,
+                        opening.portfolio_reference.committed_margin)
+        q=self.quote(q,"98.5",1200);router.process(q)
+        q=self.quote(q,"98.5");router.process(q)
+        closed=check(q)
+        self.assertEqual(closed.portfolio_reference.committed_margin,0)
+        tomorrow=(q.received_at_ms//86_400_000+1)*86_400_000+100
+        q=self.quote(q,"98.5",tomorrow-q.received_at_ms)
+        rolled=check(q)
+        self.assertEqual(rolled.conditional_daily_loss_quote,0)
+        self.assertEqual(rolled.portfolio_reference.cash,closed.portfolio_reference.cash)
+        # Do not reuse a good plan or good financial result after tampering.
+        (self.home/_plan_filename(r.intent_id)).unlink()
+        failed=source.inspect(q)
+        self.assertIsNone(failed.portfolio_reference)
+        self.assertIsNone(failed.conditional_daily_loss_quote)
+        self.assertFalse(failed.mark_coverage_complete)
+        with self.assertRaises(PaperRiskUnavailable):
+            source(q)
+
     def test_stale_candidate_mark_not_replaced_by_bbo_timestamp(self):
         from crypto_intelligence_agent.j4_durable_paper_risk_d452 import PaperRiskUnavailable
         s=self.source(BUDGET)
@@ -207,8 +281,10 @@ class CombinedWinnerLifecycleTests(unittest.TestCase):
         from crypto_intelligence_agent.j4_paper_portfolio_finance_d619 import read_protected_trace
         from crypto_intelligence_agent.paper_runner_journal import load_paper_runner_journal
         from test_j4_automatic_entry_materializer_d448 import POLICY
-        for side in ("LONG","SHORT"):
-            with self.subTest(side=side),tempfile.TemporaryDirectory(prefix="cia-d629-winner-") as tmp:
+        from crypto_intelligence_agent.synthetic_partial_exits import (
+            ExitBasis,SyntheticExitTranche)
+        for side,three in (("LONG",False),("SHORT",False),("LONG",True),("SHORT",True)):
+            with self.subTest(side=side,three=three),tempfile.TemporaryDirectory(prefix="cia-d629-winner-") as tmp:
                 home=Path(tmp);home.chmod(0o700)
                 op=home/"paper-orders.sqlite";pp=home/"paper-positions.sqlite"
                 orders=SQLitePaperOrderJournal(op);positions=SQLitePaperPositionJournal(pp)
@@ -216,6 +292,12 @@ class CombinedWinnerLifecycleTests(unittest.TestCase):
                 args=inputs(side)
                 r=reserve_observed_paper_entry(**args,journal=orders,position_journal_path=pp)
                 policy=replace(POLICY,stop_distance_bps=D(150),protect_partial_profit=True)
+                if three:
+                    policy=replace(policy,target_distances_bps=(D(200),D(300),D(400)),
+                        tranches=(SyntheticExitTranche(ExitBasis.INITIAL_POSITION,D(20)),
+                                  SyntheticExitTranche(ExitBasis.REMAINING_BALANCE,D(25)),
+                                  SyntheticExitTranche(ExitBasis.INITIAL_POSITION,D(40))),
+                        runner_floor_percent=D(20))
                 trail=PaperRunnerTrailPolicy(D(0),D(50),5000,5000,CONTINUOUS_CHECKPOINT)
                 arm_observed_paper_entry(private_paper_directory=home,intent_id=r.intent_id,
                     policy=policy,runner_trailing=trail,allow_paper_entry_strategy=True)
@@ -232,7 +314,8 @@ class CombinedWinnerLifecycleTests(unittest.TestCase):
                 self.assertTrue(done["hypothetical_open_fill_written"])
                 router=load_private_paper_routes(home,enable_hypothetical_exit_fills=True)
                 pid=router.monitored_position_ids[0];route=router.route_for_position(pid)
-                for price in (("102.5","103.5") if side=="LONG" else ("97.5","96.5")):
+                prices=("102.5","103.5","104.5") if side=="LONG" else ("97.5","96.5","95.5")
+                for price in prices if three else prices[:2]:
                     router.process(nextq(price,1200));router.process(nextq(price))
                 b=positions.load(pid)
                 self.assertEqual(b.confirmed_remaining_units,b.runner_floor_units)
@@ -259,7 +342,8 @@ class CombinedWinnerLifecycleTests(unittest.TestCase):
                 b=positions.load(pid)
                 self.assertEqual(b.confirmed_remaining_units,0)
                 self.assertEqual(b.filled_exit_units,b.initial_confirmed_units)
-                self.assertEqual([x.tranche_step for x in b.exit_orders],[1,2,0])
+                self.assertEqual([x.tranche_step for x in b.exit_orders],
+                                 [1,2,3,0] if three else [1,2,0])
                 t=read_protected_trace(home,pid)
                 self.assertGreater(t.runner_filled,0)
                 self.assertGreater(D(replay_portfolio((t,),bankroll=D(200))["cashflow_before_funding_quote"]),0)

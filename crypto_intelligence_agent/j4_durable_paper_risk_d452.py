@@ -27,7 +27,7 @@ from .paper_operator_kill_switch import _read_locked
 from .paper_order_store import (
     _TABLES as _ORDER_TABLES, _VERSION as _ORDER_VERSION,
 )
-from .paper_position_inspection import _crosscheck_opening, _read_database
+from .paper_position_inspection import _crosscheck_opening_from_snapshot, _read_database
 from .paper_position_reservations import (
     SQLitePaperPositionJournal, _TABLES as _POSITION_TABLES,
     _VERSION as _POSITION_VERSION, _balance,
@@ -179,6 +179,9 @@ class DurablePaperRiskSource:
             self._order_path, _ORDER_TABLES, "paper_order_meta", _ORDER_VERSION,
         ) as order_conn:
             orders = _checked_order_entries(order_conn)
+            by_open={e.intent.intent_id:e for e in orders}
+            if len(by_open)!=len(orders):
+                raise DataValidationError("D630 duplicate checked order identity")
             switch = _read_locked(order_conn)
             with _read_database(
                 self._position_path, _POSITION_TABLES,
@@ -195,17 +198,28 @@ class DurablePaperRiskSource:
                     record = SQLitePaperPositionJournal._read(
                         pos_conn, item["position_id"],
                     )
-                    _crosscheck_opening(order_conn, record)
+                    opening,receipt=_crosscheck_opening_from_snapshot(
+                        order_conn,record,by_open.get(record.opening_intent.intent_id))
                     balance = _balance(record)
                     positions.append(balance)
-                    if traces is not None and trace_available:
-                        from .j4_paper_portfolio_finance_d619 import _trace_from_checked
-                        try:
-                            t,_=_trace_from_checked(self._home,order_conn,pos_conn,item["position_id"])
-                            traces.append(t)
-                        except (DataGapError,DataValidationError,OSError,ValueError,ArithmeticError,TypeError,KeyError):
-                            trace_available=False
-                    if cashflow is not None:
+                    if traces is not None:
+                        if trace_available:
+                            from .j4_paper_portfolio_finance_d619 import _trace_from_verified_record
+                            try:
+                                t,_,flows=_trace_from_verified_record(
+                                    self._home,record,balance,opening,receipt,
+                                    admission_at_ms=now)
+                                traces.append(t)
+                                day_start=now//86_400_000*86_400_000
+                                with localcontext(_EXACT_CONTEXT):
+                                    cashflow+=sum((g-f-s for at,_,g,f,s in flows
+                                                  if at>=day_start),Decimal(0))
+                            except (DataGapError,DataValidationError,OSError,ValueError,
+                                    ArithmeticError,TypeError,KeyError):
+                                # No partial financial sum can authorize an OPEN.
+                                trace_available=False
+                                cashflow=None
+                    elif cashflow is not None:
                         try:
                             with localcontext(_EXACT_CONTEXT):
                                 cashflow += _conditional_daily_cashflow_from_checked_record(
@@ -295,6 +309,8 @@ class DurablePaperRiskSource:
                                              rounding=ROUND_CEILING)
                     loss = loss.normalize()
             reference=None
+            if traces is not None and not trace_available:
+                marks_good=False
             if traces is not None and trace_available:
                 from .j4_paper_protection_finance_d622 import MarkWitness
                 witness=tuple(MarkWitness(q.symbol,q.mark_price,q.mark_observed_at_ms,q.received_at_ms)

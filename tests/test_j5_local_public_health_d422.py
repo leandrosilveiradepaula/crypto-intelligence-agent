@@ -137,7 +137,7 @@ class LoopbackHealthHTTPTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = server.LoopbackPanelHandler
         cls.previous = cls.app.public_health_directory
-        cls.httpd = server.HTTPServer((server.HOST, server.PORT), cls.app)
+        cls.httpd = server.HTTPServer((server.HOST, 0), cls.app)
         cls.worker = Thread(target=cls.httpd.serve_forever, daemon=True)
         cls.worker.start()
 
@@ -149,12 +149,11 @@ class LoopbackHealthHTTPTests(unittest.TestCase):
         cls.worker.join(timeout=3)
 
     def request(self, method, path, host=None, origin=None):
-        headers = {}
-        if host is not None:
-            headers["Host"] = host
+        # The socket is ephemeral; exercise the unchanged production Host allowlist.
+        headers = {"Host": host if host is not None else f"{server.HOST}:{server.PORT}"}
         if origin is not None:
             headers["Origin"] = origin
-        with closing(HTTPConnection(server.HOST, server.PORT, timeout=5)) as con:
+        with closing(HTTPConnection(server.HOST, self.httpd.server_port, timeout=5)) as con:
             con.request(method, path, headers=headers)
             response = con.getresponse()
             return response.status, dict(response.getheaders()), response.read()

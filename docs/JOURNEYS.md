@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## D630/D631 — eliminar gargalo de risco e aproveitar tiers reais (08/12/2026)
+
+J3/J4/J6: D629 integrada; D628 efetiva. Orçamento de carteira por replay único sem cache, benchmark comparável com estado idêntico e 50,3% redução opt-in. 3 parciais mistas+runner LONG/SHORT testados. D631 deriva dedução ausente por fórmula oficial quando publicação não contradiz; 50/50 schedules reais reconciliáveis, thresholds condicionais em 3/3 posições com marcas sintéticas. Integrar pacote único após CI/revisão. Completar funding D624, continuidade D626 e relatório D625 real; uma publicação coordenada posterior, sem alterar perfil ou iniciar pesquisa. #796/#809.
+
 ## D629 — jornada integrada de conclusão do motor (08/12/2026)
 
 J3/J4: reconciliação da coorte D621 e referência financeira causal, tiers D625; política de capital opt-in na admissão/fill, diagnóstico de concentração; 1–8 parciais e proteção/trailing/residual combinados. J6: relógio de Mark Price distinto de BBO, recuperação e handoff, testes LONG/SHORT e diário real em leitura. Código 259b80dce0c098d2a88128419b088b4aa2cac1cb, 252/252 testes owner aprovados, CI/revisão/merge pendentes. Aceite operacional separado: observar rollover D628, aquisição D624 e evidências D625/D626; não repetir instalador. Compatibilidade painel/perfil e parâmetros explícitos antes de ativar orçamento/proteção. UI e nova otimização estratégica permanecem depois. #796, #809 e docs/OPERATIONAL_STATE.md.

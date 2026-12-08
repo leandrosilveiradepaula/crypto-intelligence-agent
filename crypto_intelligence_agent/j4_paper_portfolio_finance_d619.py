@@ -15,8 +15,10 @@ import json
 from pathlib import Path
 
 from .bybit_usdt_financial_reference_d585 import reference_isolated_liquidation
-from .j4_automatic_entry_materializer_d448 import _read_plan
-from .j4_paper_conditional_pnl_d454 import _conditional_pnl_from_checked
+from .j4_automatic_entry_materializer_d448 import _read_plan, _read_policy
+from .j4_paper_conditional_pnl_d454 import (
+    _checked_daily_record_inputs, _conditional_pnl_from_verified_policy,
+)
 from .j4_paper_funding_reconciliation_d586 import (
     GUARD_MS, read_closed_position_funding,
 )
@@ -322,14 +324,31 @@ def _trace_from_checked(home,orders,positions,pid):
     record=SQLitePaperPositionJournal._read(positions,pid)
     view=_balance(record)
     opening,receipt=_crosscheck_opening(orders,record)
+    trace,plan,_=_trace_from_verified_record(home,record,view,opening,receipt)
+    return trace,plan
+
+
+def _trace_from_verified_record(home,record,view,opening,receipt,*,admission_at_ms=None):
+    """Construct the existing D619 trace from one already checked DB replay.
+
+    Admission additionally applies every D568 original-plan and chronology
+    check. The D448 sidecar is read once, not cached between calls. Preserve
+    D454 independent cashflow conservation before returning canonical flows.
+    """
     if (receipt is None or view.venue is not PaperVenue.BYBIT_V5
             or receipt.quote_currency!="USDT"):
         raise DataValidationError("D619 checked USDT PAPER only")
-    pnl=_conditional_pnl_from_checked(home,view,opening,receipt)
+    if admission_at_ms is None:
+        plan=_read_plan(home,opening.intent,receipt)
+        policy=_read_policy(plan["policy"])
+    else:
+        plan,policy,_,_=_checked_daily_record_inputs(
+            home=home,record=record,view=view,now_ms=admission_at_ms)
+    pnl=_conditional_pnl_from_verified_policy(view,opening,receipt,policy)
     b=pnl.cost_basis
     if b is None:
         raise DataValidationError("D619 unpriced fill; no complete portfolio result")
-    plan=_read_plan(home,opening.intent,receipt)
+    pid=view.position_id
     if (plan["position_id"] != pid or plan["symbol"] != view.symbol
             or plan["side"] != view.side.value or plan["plan_version"] != view.plan_version):
         raise DataValidationError("D619 plan identity mismatch")
@@ -345,10 +364,11 @@ def _trace_from_checked(home,orders,positions,pid):
                  view.protective_filled_units)
     with localcontext(_EXACT_CONTEXT):
         _validate_trace(t)
-        net=sum((g-f-s for _,_,g,f,s in _flows(t)),ZERO)
+        flows=tuple(_flows(t))
+        net=sum((g-f-s for _,_,g,f,s in flows),ZERO)
         if net != pnl.conditional_realized_before_funding_quote-pnl.outstanding_entry_cost_quote:
             raise DataValidationError("D619 D454 reference cashflow mismatch")
-    return t,plan
+    return t,plan,flows
 
 
 def read_protected_trace(paper_directory: Path,position_id: str, *, expected_route=None):

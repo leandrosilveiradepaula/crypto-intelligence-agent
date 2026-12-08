@@ -126,6 +126,17 @@ def _crosscheck_opening(conn: sqlite3.Connection, record) -> tuple:
     entry = SQLitePaperOrderJournal._checked_entry(
         conn, record.opening_intent.intent_id,
     )
+    return _crosscheck_opening_from_snapshot(conn, record, entry)
+
+
+def _crosscheck_opening_from_snapshot(conn: sqlite3.Connection, record, entry) -> tuple:
+    """Reuse an AUTO2 entry replayed on THIS read transaction only.
+
+    The caller must have obtained entry via the canonical checked replay on
+    conn. Never cache entries across snapshots or bypass receipt validation.
+    """
+    if entry is None:
+        raise DataValidationError("AUTO4 opening absent from checked AUTO2 snapshot")
     if (_intent_json(entry.intent) != _intent_json(record.opening_intent)
             or entry.events != record.opening_events):
         raise DataValidationError("AUTO2 OPEN does not match stored AUTO4 position")
