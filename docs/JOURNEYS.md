@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## 08/12/2026 — D640 continuidade financeira (candidato)
+
+D639 main 010536bf0927b9781514a5ba9e1ba0ae74da2d85, CI pós-merge Linux/Windows e browser SUCCESS. D636 motor e D637 painel ativos; #796 comentário7525447846 e job0ba6dc65830242f4bd99c3744dd574d8 confirmam 4 fechadas fora dos 242 reconciliados, 3 GETs inicialmente pendentes. Implementar autorização delimitada e estado atômico de coortes futuras no D558, preservando lotes antigos e cap/claim/retry. Sem ativação, nova coleta ou ordens; teste integrado e gate administrativo separados. Ver docs/J4_ROLLING_FUNDING_D640.md.
+
 ## D639 — evidência da primeira coorte D636 (08/12/2026)
 
 Aceite pontual PAPER17:00UTC 50/50, processamento/entrada e rollover comprovados, sem overflow; três fechamentos seguidos. D639 otimização negativa validada em diário isolado e testes de retries/expiry/held; completar CI e revisão, preservar D636/D637 em operação. Não declarar prontidão live ou cobertura contínua.

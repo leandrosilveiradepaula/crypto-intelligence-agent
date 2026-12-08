@@ -1,5 +1,9 @@
 # Especificação do produto
 
+## D640 — reconciliação incremental de funding PAPER
+
+Sob autorização administrativa delimitada, o supervisor existente pode congelar automaticamente novos grupos de posições encerradas elegíveis e reconciliar somente suas consultas pendentes. Preservar os lotes completos, limites, estado de claim, dados e estratégia; não declarar funding global quando houver lacunas. Painel lê a cadeia autorizada e mantém cobertura condicional. Sem ativação implícita. Ver docs/J4_ROLLING_FUNDING_D640.md.
+
 ## D630/D631 — execução eficiente e liquidação condicional PAPER
 
 Reutilizar verificações dos mesmos registros e planos numa única leitura financeira; manter evidência atual, custos, perda UTC, recibos e saídas, sem cache de admissão entre eventos. Para tiers públicos USDT, calcular deduções ausentes com fórmula oficial da margem progressiva quando toda publicação disponível concorda. Preservar origem e digest dos campos originais; distinguir dedução derivada e publicada, rejeitar conflito, reportar distância condicional e relação do stop original, não afirmar liquidação, conta ou proteção nativa. Sem nova restrição estratégica, configuração automática ou ordens reais.

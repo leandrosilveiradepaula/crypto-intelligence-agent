@@ -569,14 +569,17 @@ def _paper_finance_read(*,directory:Path,bankroll:Decimal,funding_directory:Path
     """Explicit full read; no automatic refresh, market calls or profile writes."""
     from crypto_intelligence_agent.j4_paper_portfolio_finance_d619 import read_portfolio
     from crypto_intelligence_agent.j4_recent_funding_supervision_d624 import read_activation
+    from crypto_intelligence_agent.j4_rolling_funding_d640 import authorized_plan_chain
     activation=read_activation() if funding_directory is not None else None
+    chain=authorized_plan_chain(activation) if activation is not None else ()
     kwargs={}
-    if activation is not None:
+    if chain:
         kwargs={"recent_funding_directory":funding_directory,
-                "recent_funding_plan_sha256":activation["plan_sha256"],
-                "recent_funding_supplemental_plan_sha256s":tuple(activation.get("supplemental_plan_sha256s",()))}
+                "recent_funding_plan_sha256":chain[0],
+                "recent_funding_supplemental_plan_sha256s":chain[1:]}
     report=read_portfolio(paper_directory=directory,bankroll=bankroll,**kwargs)
-    if funding_directory is not None and read_activation()!=activation:
+    if funding_directory is not None and (read_activation()!=activation or
+            (activation is not None and authorized_plan_chain(activation)!=chain)):
         raise DataGapError("D637 funding authorization changed during report")
     if (report["orders_sent"] is not False or report["position_inventory_stable_on_readback"] is not True
             or report["funding_settlement_verified"] is not False):
