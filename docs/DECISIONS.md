@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 08/12/2026 — D633 seleção coordenada sucessora
+
+Reutilizar primitivas de publicação D627 verificadas por digest no predecessor D628. Um único instalador local para D629–D632, preservar estado D624 mesmo se houver progresso ou halted, sem reset/retry, mesma coorte e perfil. Substituir referências de código e manter configurações dos serviços; rollback apenas antes do drop-in motor, seleção sob gate root/TTY. Ver docs/J4_FINANCIAL_SUCCESSOR_D633.md.
+
 ## 08/12/2026 — D632 continuidade sob concorrência real
 
 Preservar a serialização financeira D449, mas admitir callbacks em FIFO reentrante para impedir ultrapassagem de close em espera por ticker quente. Corrigir escopo de testemunho D626 para apenas posições remanescentes e disponibilizar checkpoints causais limitados durante lease, sem afirmar cobertura ininterrupta. Persistir proveniência D631 nos agregados de risco. Para funding D624, tentar aquisição da trava existente durante a própria janela D558 quando há plano autorizado ready; não alterar janela, quota, guard, claim ou timer, e não reexecutar corpo interrompido. Não aumentar buffer nem alterar perfil. Publicação coordenada única posterior e evidência real obrigatória.

@@ -1,5 +1,9 @@
 # STATUS — Crypto Intelligence Agent
 
+## 08/12/2026 — conclusão financeira, publicação em preparação
+
+D629–D631 integradas em código; D632 validada em owner (107/107 e 47/47), preflight 3 posições abertas compatíveis. D633 prepara sucessor de código único, preservando diário e funding. D628 continua operacional; CI e gate local pendentes. Não declarar cobertura contínua, funding resolvido ou rentabilidade.
+
 ## 08/12/2026 11:58 UTC — D629 integrada, D628 coletou tiers e D630/D631 validados focalmente
 
 D629 merge816e12fb7892fc619735621863e3608fb893366e, CI Linux/Windows/browser SUCCESS. D628 efetiva desde11:40:55 UTC, PID1173192, interlock true; warmup 3/3 held com marks frescos, joined sem falha. D625 coletou50 schedules/1462 tiers;71 deduções ausentes,1391 publicadas conferem com fórmula oficial. D630/D631 código 7052b42b904e081020677332fb1cb0949e13161c: risco opt-in mediana950→473ms (cópia242, estado financeiro idêntico), 66+19 testes focados PASS, derivação condicional reconcilia50/50 e 3/3 thresholds com marks sintéticos. Funding D624 ready/0 GET, próximo timer12:18:15 UTC, handoff principal ainda pendente. CI e revisão do pacote D630/D631 pendentes; perfil inalterado e sem nova publicação/ordens/custo. Ver docs/OPERATIONAL_STATE.md e docs/J4_MOTOR_RISK_LATENCY_D630.md.

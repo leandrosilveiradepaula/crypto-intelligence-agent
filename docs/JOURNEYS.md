@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## D633 — seleção única da conclusão financeira (08/12/2026)
+
+J2/J4/J6: integrar D632 e preparar sucessor D628 no mesmo pacote, ensaio/CI/pins, gate administrativo local, depois comprovar execução nova e continuidade. Sem mudança de estratégia ou perfil; sem restart nem reset de funding. Ver docs/J4_FINANCIAL_SUCCESSOR_D633.md.
+
 ## D632 — continuidade operacional financeira (08/12/2026)
 
 J2/J4/J6: tratar saturação observada de buffer, escopo e checkpoints do handoff, projeção de proveniência dos tiers e contenção da trava de funding na janela existente. Preservar entradas/saídas, limites, perfil e plano. Testar concorrência, 50 closes, handoff, locks e regressões antes de integrar e selecionar nova versão única. Sem publicação, ordens ou custos nesta fase.

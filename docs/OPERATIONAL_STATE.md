@@ -1,5 +1,9 @@
 # Estado operacional — J1 D360 aceita para pesquisa; J2/J3 prospectiva em preparação (15/11/2026 UTC)
 
+## 08/12/2026 — D633 pacote único de publicação financeira
+
+Readback command cbf4dad7e4bf4822ec5d16db5b39af57b7f346ac0f599f8b00fcec349735d00a confirma três checkouts D628 limpos e pinados, motor PID1176812, painel ativo, supervisor timer ativo, configs/marker/recibo root exatos. D632 job fc88d6035f70430b9c83140f5342acd1 exit0 47/47 e preflight real 242 posições/3 held compatíveis/247 OPEN intents/0 unfinished, funding219/47 pendentes, estado ready/0 GET; job inicial a40d995999184f718d840bc313a7713b 107/107. Revisão6240508168. Incluído no mesmo pacote #849 instalador sucessor D633, não repetir D627 inicial. Seleção futura exige root/TTY explícito, código pinado, funding batch estável sob lock, perfil e rotas legados; guard/manifest/marker e motor coerentes, sem restart; rollback só pré-boundary. Validar testes/CI exatos, depois merge e pin de comando único local. Codex direto indisponível, nenhuma publicação/ordem/custo.
+
 ## 08/12/2026 — D632 ensaio de sucessão sem reset
 
 Preflight D627 original mantido para primeira instalação. Modo explícito successor-of-commit aceita exclusivamente D628 efetivamente instalado, ativação root com mesmo plano, estado D624 não inflight, digest e contadores preservados, dupla leitura estável, perfil legado e rotas compatíveis. Não autoriza retry de halted, mudança de perfil, reset, seleção ou GET. Preparação de instalador sucessor separado ainda necessária após aceite e checagem do predecessor real; não reutilizar instalador inicial D627. Validações isoladas pendentes, sem publicação.
