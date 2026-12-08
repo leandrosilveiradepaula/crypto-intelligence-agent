@@ -182,12 +182,12 @@ def _apply(document: dict, edits: dict) -> dict:
                     doc[section][key] = continuous_runner_policy_payload(
                         parse_continuous_runner_policy(value))
             elif key == "target_distances_bps":
-                if type(value) is not list or len(value) != 2:
-                    raise DataValidationError("two price targets required")
+                if type(value) is not list or not 1<=len(value)<=8:
+                    raise DataValidationError("one to eight PAPER price targets required")
                 doc[section][key] = [_valid_decimal(v, key) for v in value]
             elif key == "tranches":
-                if type(value) is not list or len(value) != 2:
-                    raise DataValidationError("two exit tranches required")
+                if type(value) is not list or not 1<=len(value)<=8:
+                    raise DataValidationError("one to eight PAPER exit tranches required")
                 for v in value:
                     if type(v) is not dict or set(v) != {"basis", "percent"}:
                         raise DataValidationError("exit tranche structure rejected")
@@ -199,8 +199,9 @@ def _apply(document: dict, edits: dict) -> dict:
                 ]
     p = doc["paper"]
     levels = [Decimal(x) for x in p["target_distances_bps"]]
-    if not (Decimal(0) < levels[0] < levels[1]):
-        raise DataValidationError("ordered positive PAPER targets required")
+    if (not 1<=len(levels)==len(p["tranches"])<=8 or levels[0]<=0
+            or any(a>=b for a,b in zip(levels,levels[1:]))):
+        raise DataValidationError("one ordered positive PAPER target per tranche required")
     # PRE1 enforces exact Decimal conservation for mixed bases. Runner is
     # always a floor on initial position; never clip an invalid request.
     try:

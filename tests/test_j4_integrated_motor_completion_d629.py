@@ -306,3 +306,56 @@ class MarkClockContinuityTests(unittest.TestCase):
         second=book.ingest(json.dumps(raw),received_at_ms=at+5000)
         self.assertEqual(second.mark_observed_at_ms,first.mark_observed_at_ms)
         self.assertIsNone(causal_mark_clock(second,as_of_ms=at+5000,max_age_ms=3000))
+
+
+@unittest.skipUnless(os.name=="posix" and hasattr(os,"geteuid") and os.geteuid()!=0,
+                     "owner-only frozen plan and profile")
+class FrozenFundingAndFlexibleExitTests(unittest.TestCase):
+    def test_reuse_exact_frozen_cohort_with_new_positions(self):
+        from crypto_intelligence_agent.j4_paper_recent_funding_d621 import (
+            BAR,build_funding_plan,frozen_plan,persist_frozen_plan,assess_frozen_funding_against_inventory)
+        from test_j4_paper_funding_protection_d621_d622 import closed,E
+        a=closed()
+        b=replace(closed(),position_id="new")
+        with tempfile.TemporaryDirectory(prefix="cia-d629-funding-") as tmp:
+            home=Path(tmp);home.chmod(0o700)
+            raw=frozen_plan((a,),inventory_sha256="a"*64,closed_before_ms=E+2*BAR)
+            digest,_=persist_frozen_plan(home,raw)
+            r=assess_frozen_funding_against_inventory((a,b),evidence_directory=home,plan_sha256=digest)
+            self.assertEqual(r["frozen_positions"],1)
+            self.assertEqual(r["outside_frozen_cohort_closed"],1)
+            self.assertEqual(r["planned_funding_root_requests"],len(build_funding_plan((a,),closed_before_ms=E+2*BAR)))
+            self.assertEqual(r["public_gets"],0)
+            self.assertIsNone(r["conditional_net_after_funding_low_quote"])
+            with self.assertRaises(DataValidationError):
+                assess_frozen_funding_against_inventory((replace(a,entry_price=D(101)),b),
+                    evidence_directory=home,plan_sha256=digest)
+
+    def test_variable_tranches_backend_and_conservation(self):
+        from crypto_intelligence_agent.paper_profile_d487 import snapshot,save
+        from scripts.run_j2_j4_public_paper_resident_d453 import read_owner_paper_policy
+        from crypto_intelligence_agent.synthetic_partial_exits import SyntheticExitPlan,plan_synthetic_partial_exits
+        sample=Path(__file__).resolve().parents[1]/"docs/examples/d453_public_paper_policy.example.json"
+        with tempfile.TemporaryDirectory(prefix="cia-d629-profile-") as tmp:
+            home=Path(tmp);home.chmod(0o700);p=home/"strategy.json"
+            shutil.copyfile(sample,p);p.chmod(0o600)
+            first=snapshot(p)
+            new=save(p,revision=first["revision"],edits={"paper":{
+                "target_distances_bps":["100","200","300"],
+                "tranches":[{"basis":"INITIAL_POSITION","percent":"20"},
+                            {"basis":"REMAINING_BALANCE","percent":"25"},
+                            {"basis":"INITIAL_POSITION","percent":"40"}],
+                "runner_floor_percent":"20"}})
+            cfg=read_owner_paper_policy(p)
+            allocation=plan_synthetic_partial_exits(SyntheticExitPlan(D(100),cfg.exits.tranches,
+                                                        cfg.exits.runner_floor_percent))
+            self.assertEqual([a.exit_units for a in allocation.allocations],[20,20,40])
+            self.assertEqual(allocation.remaining_units,20)
+            old=p.read_bytes()
+            with self.assertRaises(DataValidationError):
+                save(p,revision=new["revision"],edits={"paper":{"target_distances_bps":["100"]}})
+            self.assertEqual(p.read_bytes(),old)
+            new=save(p,revision=new["revision"],edits={"paper":{
+                "target_distances_bps":["100"],"tranches":[{"basis":"INITIAL_POSITION","percent":"100"}],
+                "runner_floor_percent":"0"}})
+            self.assertEqual(len(read_owner_paper_policy(p).exits.tranches),1)

@@ -142,7 +142,7 @@ def read_owner_paper_policy(path: Path) -> PaperPublicCycleConfig:
         raise DataValidationError("D453 invalid PAPER policy structure")
     if (type(p["tranches"]) is not list
             or type(p["target_distances_bps"]) is not list
-            or not 1 <= len(p["tranches"]) == len(p["target_distances_bps"]) <= 64):
+            or not 1 <= len(p["tranches"]) == len(p["target_distances_bps"]) <= 8):
         raise DataValidationError("D453 one exit tranche per explicitly declared target required")
     tranche = []
     for step in p["tranches"]:

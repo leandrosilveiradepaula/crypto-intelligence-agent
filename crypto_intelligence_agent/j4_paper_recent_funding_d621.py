@@ -492,3 +492,30 @@ def read_frozen_plan(evidence_directory: Path, digest: str):
     if result[2]!=digest:
         raise DataValidationError("D621 plan filename differs from identity")
     return result
+
+
+def assess_frozen_funding_against_inventory(traces,*,evidence_directory:Path,plan_sha256:str):
+    """Read exact approved cohort and compare to current inventory.
+
+    Never re-plan enlarged symbol windows as new positions arrive. Keep
+    unresolved new/active positions explicitly outside the old cohort.
+    This performs zero GETs and never changes the supervisor's active plan.
+    """
+    fixed,cutoff,digest,original=read_frozen_plan(evidence_directory,plan_sha256)
+    confirm_frozen_inventory(fixed,traces)
+    report,_=assess_recent_funding(fixed,evidence_directory=evidence_directory,
+                                  closed_before_ms=cutoff)
+    complete_current=bool(traces) and len(fixed)==len(traces) and report["all_filled_positions_conditionally_covered"]
+    return {**report,
+            "frozen_plan_sha256":digest,"original_inventory_sha256":original,
+            "frozen_cutoff_ms":cutoff,"frozen_positions":len(fixed),
+            "frozen_cohort_conditionally_covered":report["all_filled_positions_conditionally_covered"],
+            "current_positions":len(traces),"current_closed_positions":sum(not t.remaining for t in traces),
+            "current_active_positions":sum(bool(t.remaining) for t in traces),
+            "outside_frozen_cohort":len(traces)-len(fixed),
+            "outside_frozen_cohort_closed":sum(not t.remaining for t in traces)-len(fixed),
+            "all_filled_positions_conditionally_covered":complete_current,
+            **{k:report[k] if complete_current else None for k in (
+                 "conditional_funding_cost_low_quote","conditional_funding_cost_high_quote",
+                 "conditional_net_after_funding_low_quote","conditional_net_after_funding_high_quote")},
+            "current_inventory_matches_frozen_closed_traces":True,"public_gets":0}

@@ -16,7 +16,9 @@ def main():
     p.add_argument("--isolated-scenario-bps",type=Decimal,nargs=2,metavar=("MMR","TAKER"))
     p.add_argument("--audit-funding-capture",action="store_true")
     p.add_argument("--j2-history-directory",type=Path)
-    p.add_argument("--recent-funding-cutoff-ms",type=int)
+    scope=p.add_mutually_exclusive_group()
+    scope.add_argument("--recent-funding-cutoff-ms",type=int)
+    scope.add_argument("--recent-funding-plan-sha256")
     p.add_argument("--recent-funding-directory",type=Path)
     p.add_argument("--audit-winners",action="store_true")
     p.add_argument("--confirm-owner-readonly",action="store_true",required=True)
@@ -26,6 +28,7 @@ def main():
         audit_funding_capture=a.audit_funding_capture,j2_history_directory=a.j2_history_directory,
         history_directory=a.history_directory,resolution=a.resolution,
         recent_funding_cutoff_ms=a.recent_funding_cutoff_ms,
+        recent_funding_plan_sha256=a.recent_funding_plan_sha256,
         recent_funding_directory=a.recent_funding_directory,audit_winners=a.audit_winners,
         alternate_fee_bps=None if a.alternate_fee_bps is None else tuple(a.alternate_fee_bps),
         isolated_scenario_bps=None if a.isolated_scenario_bps is None else tuple(a.isolated_scenario_bps),

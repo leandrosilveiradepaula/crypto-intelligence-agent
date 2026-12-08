@@ -450,6 +450,7 @@ def read_portfolio(*, paper_directory: Path, bankroll: Decimal,
                    audit_funding_capture=False, j2_history_directory: Path | None = None,
                    recent_funding_cutoff_ms: int | None = None,
                    recent_funding_directory: Path | None = None,
+                   recent_funding_plan_sha256: str | None = None,
                    audit_winners=False):
     home=_private_directory(paper_directory)
     traces,digest=read_traces(home)
@@ -458,11 +459,19 @@ def read_portfolio(*, paper_directory: Path, bankroll: Decimal,
     funding=funding_coverage(traces,paper_directory=home,history_directory=history_directory,
                              resolution=resolution)
     context={}
-    if recent_funding_directory is not None and recent_funding_cutoff_ms is None:
-        raise DataValidationError("D621 explicit recent funding cutoff required")
-    if recent_funding_cutoff_ms is not None and history_directory is not None:
+    if recent_funding_directory is not None and recent_funding_cutoff_ms is None and recent_funding_plan_sha256 is None:
+        raise DataValidationError("D621 explicit recent funding cutoff or frozen plan required")
+    if (recent_funding_cutoff_ms is not None or recent_funding_plan_sha256 is not None) and history_directory is not None:
         raise DataValidationError("D621 select one funding source; do not mix archives")
-    if recent_funding_cutoff_ms is not None:
+    if recent_funding_plan_sha256 is not None:
+        if recent_funding_cutoff_ms is not None or recent_funding_directory is None:
+            raise DataValidationError("D629 frozen plan has its own cutoff and evidence directory")
+        from .j4_paper_recent_funding_d621 import assess_frozen_funding_against_inventory
+        recent=assess_frozen_funding_against_inventory(traces,
+                    evidence_directory=recent_funding_directory,plan_sha256=recent_funding_plan_sha256)
+        context["recent_funding"]=recent
+        funding=recent
+    elif recent_funding_cutoff_ms is not None:
         from .j4_paper_recent_funding_d621 import assess_recent_funding
         recent,_=assess_recent_funding(traces,evidence_directory=recent_funding_directory,
                             closed_before_ms=recent_funding_cutoff_ms)
