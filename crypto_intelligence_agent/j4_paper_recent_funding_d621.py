@@ -214,7 +214,7 @@ def assess_recent_funding(traces, *, evidence_directory: Path | None,
         else:
             complete=_funding_pages(home,req,source_mode,pending=pending,observed=rows,count=count)
         covered[req.symbol].append((req,complete,tuple(rows)))
-    lower=upper=Decimal(0)
+    lower=upper=covered_cashflow=Decimal(0)
     events=0
     resolved=0
     needed_marks=set()
@@ -275,10 +275,15 @@ def assess_recent_funding(traces, *, evidence_directory: Path | None,
             lower+=Decimal(result["conditional_signed_funding_cost_low_quote"])
             upper+=Decimal(result["conditional_signed_funding_cost_high_quote"])
             events+=result["observed_exposed_events"]
+            from .j4_paper_portfolio_finance_d619 import _flows
+            covered_cashflow+=sum((g-f-s for _,_,g,f,s in _flows(t)),Decimal(0))
             resolved+=1
     active=len(traces)-len(closed)
     status["active_position_not_finalized"]=active
     full=bool(traces) and resolved==len(traces)
+    with localcontext(_EXACT_CONTEXT):
+        net_low=covered_cashflow-upper
+        net_high=covered_cashflow-lower
     # Mark coverage above is only event-boundary coverage, not complete bars.
     return {"schema_version":"d621-recent-funding-reconciliation-v1",
             "source_mode":source_mode,"closed_positions":len(closed),"active_positions":active,
@@ -291,6 +296,11 @@ def assess_recent_funding(traces, *, evidence_directory: Path | None,
             "covered_subset_cost_high_quote":format(upper,"f") if resolved else None,
             "conditional_funding_cost_low_quote":format(lower,"f") if full else None,
             "conditional_funding_cost_high_quote":format(upper,"f") if full else None,
+            "covered_subset_cashflow_before_funding_quote":format(covered_cashflow,"f") if resolved else None,
+            "covered_subset_conditional_net_after_funding_low_quote":format(net_low,"f") if resolved else None,
+            "covered_subset_conditional_net_after_funding_high_quote":format(net_high,"f") if resolved else None,
+            "conditional_net_after_funding_low_quote":format(net_low,"f") if full else None,
+            "conditional_net_after_funding_high_quote":format(net_high,"f") if full else None,
             "funding_calendar_verified":False,"funding_settlement_verified":False,
             "mark_coverage_is_boundary_only":True,"orders_sent":False,"public_gets":0},tuple(sorted(pending))
 

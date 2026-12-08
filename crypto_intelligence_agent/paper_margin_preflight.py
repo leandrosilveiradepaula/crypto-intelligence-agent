@@ -245,6 +245,10 @@ def assess_paper_margin_open(
         raise DataValidationError("invalid or future contract fixture at decision time")
     margin = _quote(margin_quote, "requested_margin_quote", allow_zero=False)
 
+    if limits.portfolio_budget is not None and observation.portfolio_entry is not None:
+        terms=observation.portfolio_entry
+        if terms.margin!=margin or terms.leverage!=settings.for_new_positions:
+            raise DataValidationError("D629 prospective budget terms disagree with requested margin")
     # Exactly the same risk gate as the existing PAPER entry path.
     risk = evaluate_paper_risk(intent, limits, observation, decision_at_ms=now)
     with localcontext(_EXACT_CONTEXT):

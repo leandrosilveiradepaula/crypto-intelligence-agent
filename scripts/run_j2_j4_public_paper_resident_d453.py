@@ -176,11 +176,15 @@ def read_owner_paper_policy(path: Path) -> PaperPublicCycleConfig:
         entry_adverse_slippage_bps=exits.entry_adverse_slippage_bps,
         exit_adverse_slippage_bps=exits.exit_adverse_slippage_bps,
     )
-    risk = _exact_keys(root["risk"], {
-        "max_order_notional_quote", "max_symbol_exposure_quote",
-        "max_portfolio_exposure_quote", "max_realized_loss_today_quote",
-        "max_pending_open_orders", "max_market_age_ms",
-    }, "risk")
+    risk=root["risk"]
+    if (type(risk) is not dict or set(risk)-{"portfolio_budget"} != {
+        "max_order_notional_quote","max_symbol_exposure_quote",
+        "max_portfolio_exposure_quote","max_realized_loss_today_quote",
+        "max_pending_open_orders","max_market_age_ms",
+    }):
+        raise DataValidationError("D453 invalid risk policy structure")
+    from crypto_intelligence_agent.j4_portfolio_budget_d629 import parse_budget_policy
+    budget=parse_budget_policy(risk["portfolio_budget"]) if "portfolio_budget" in risk else None
     limits = PaperRiskLimits(
         max_order_notional_quote=_d(risk["max_order_notional_quote"], "order cap"),
         max_symbol_exposure_quote=_d(risk["max_symbol_exposure_quote"], "symbol cap"),
@@ -188,6 +192,7 @@ def read_owner_paper_policy(path: Path) -> PaperPublicCycleConfig:
         max_realized_loss_today_quote=_d(risk["max_realized_loss_today_quote"], "daily loss cap"),
         max_pending_open_orders=risk["max_pending_open_orders"],
         max_market_age_ms=risk["max_market_age_ms"],
+        portfolio_budget=budget,
     )
     return PaperPublicCycleConfig(
         research=research, entry=entry, exits=exits, limits=limits,

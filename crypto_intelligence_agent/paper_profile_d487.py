@@ -42,6 +42,7 @@ ALLOWED = {
     "research": RESEARCH_INTS | RESEARCH_DECIMALS |
                 RESEARCH_STRATEGY | {"experimental_paper_relaxation"},
     "paper": PAPER_DECIMALS | PAPER_INTS | PAPER_LISTS | {"runner_trailing","protect_partial_profit"},
+    "risk": frozenset(("portfolio_budget",)),
 }
 
 
@@ -102,6 +103,8 @@ def snapshot(path: Path) -> dict:
              "target_distances_bps", "tranches", "runner_floor_percent")
              + tuple(key for key in ("runner_trailing","protect_partial_profit") if key in data["paper"])
         },
+        **({"risk":{"portfolio_budget":data["risk"]["portfolio_budget"]}}
+           if "portfolio_budget" in data["risk"] else {}),
         "applies_to": "future_paper_sessions_only",
         "orders_sent": False,
     }
@@ -133,7 +136,13 @@ def _apply(document: dict, edits: dict) -> dict:
         if type(values) is not dict or not values or set(values) - ALLOWED[section]:
             raise DataValidationError("unknown PAPER profile setting")
         for key, value in values.items():
-            if section == "research":
+            if section == "risk":
+                if value is None:
+                    doc["risk"].pop("portfolio_budget",None)
+                else:
+                    from .j4_portfolio_budget_d629 import parse_budget_policy
+                    doc["risk"]["portfolio_budget"]=parse_budget_policy(value).as_json()
+            elif section == "research":
                 if key in RESEARCH_INTS:
                     doc[section][key] = _valid_int(value, key)
                 elif key in RESEARCH_DECIMALS:

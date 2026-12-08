@@ -1,0 +1,15 @@
+# D629 — conclusão integrada do motor: capital, proteção e funding
+
+PO autorizou 08/12 as quatro frentes em uma única jornada, antes de UI/pesquisa. Base a1f037bff8eb486c812ef78315f36fe8f21a0b22; D628 selecionada administrativamente, execução nova ainda pendente na leitura inicial 11:23 UTC. Não alterar o perfil, publicar, recomeçar coleta anual, ativar testnet/live ou otimizar indicadores.
+
+## Risco da carteira no caminho real PAPER
+
+D629 acrescenta opção completa `risk.portfolio_budget` no parser D453/editor D487: reference_bankroll_quote, max_committed_margin_quote, max_reference_drawdown_quote, max_abs_directional_exposure_quote, funding_reserve_quote (todos strings Decimal, nenhum default). Ausência preserva comportamento legado. Não escolher valores pelo PO nem editar perfil instalado; ativação exige compatibilidade do motor/painel e decisão sobre parâmetros. D452 deriva estado dos AUTO2/AUTO4 e sidecars existentes sob as mesmas leituras, usa D619/D622, relógio explícito de mark no mesmo book, não confunde delta BBO com mark novo. Reconstituir pico do fluxo realizado por grupo de timestamps e margem proporcional restante; patrimônio condicional antes de funding, sem usar ganho não realizado para financiar entradas. Custos de saída restantes estimados no mark, buffer de funding explícito (não settlement). D447 liga os termos reais da prévia de margem e custo ao RiskGate/PRE11/AUTO2; D448 reavalia no fill com recibo de margem/alavancagem e política original de custo, preço superior BBO/mark; nunca recalcular com alavancagem atual da posição. Cap de margem, capital livre, drawdown do pico do fluxo realizado e exposição direcional, após controles legados. REDUCE_ONLY mantém prioridade. Falta de evidência não vira zero. Não confundir referência com saldo de corretora, pico histórico de equity ou aprovação de rentabilidade. Não introduzir meta de posições. Nenhum novo GET, ledger ou worker. Diagnóstico de carteira no relatório D625 quando opção explícita. Correlação causal continua diagnóstico independente; não inventar limite ou veto.
+
+## Funding e proteção
+
+D621 acrescenta cashflow pré-funding e limites de líquido pós-funding condicional para o subconjunto exatamente reconciliado. Sinal positivo = custo, negativo = crédito, líquido = fluxo - custo. Total somente se cobertura de todas as posições da coorte. Não misturar coorte219 com saldo global ou inventar zero para ausência de cobertura. Mesmo plano D621 e páginas existentes, sem GET adicional. Testar proteção D623 em combinação com runner D566/D395, reinício, gaps e preenchimentos no mesmo AUTO4.
+
+## Aceite
+
+Testes de política, cálculo por fills LONG/SHORT, falta de mark, buffer/caps, recheck do fill e exit preservada; compatibilidade do perfil legado e testes do editor/parser; funding débito/crédito e cobertura parcial; ciclo combinado de parciais/runner após gap/restart. Validação owner em dados reais somente leitura, publicação da nova D629 separada se necessária, preservar D628. Runtime D624/D625/D626 precisa ser comprovado independentemente. Sem alterações de serviços ou ordens.

@@ -33,6 +33,7 @@ from .paper_position_reservations import (
     _VERSION as _POSITION_VERSION, _balance,
 )
 from .paper_risk_gate import PaperRiskObservation
+from .j4_portfolio_budget_d629 import PortfolioBudgetPolicy, ReferencePortfolioState, build_reference_state
 from .synthetic_manual_exit_replay import _EXACT_CONTEXT
 from .synthetic_order_lifecycle import (
     PaperOrderEffect, PaperOrderIntent, PaperOrderStatus, PaperVenue,
@@ -73,6 +74,7 @@ class DurablePaperRiskSnapshot:
     realized_loss_known_zero: bool
     conditional_daily_loss_enabled: bool = False
     conditional_daily_loss_quote: Decimal | None = None
+    portfolio_reference: ReferencePortfolioState | None = None
 
     def sanitized_report(self) -> dict[str, object]:
         return {
@@ -104,7 +106,12 @@ class DurablePaperRiskSource:
 
     def __init__(self, *, private_paper_directory: Path,
                  max_quote_age_ms: int = 3000,
-                 allow_conditional_daily_loss: bool = False):
+                 allow_conditional_daily_loss: bool = False,
+                 portfolio_budget: PortfolioBudgetPolicy | None = None):
+        if portfolio_budget is not None and (type(portfolio_budget) is not PortfolioBudgetPolicy
+                or not allow_conditional_daily_loss):
+            raise DataValidationError("D629 priced PAPER source required for optional budget")
+        self._portfolio_budget=portfolio_budget
         if type(allow_conditional_daily_loss) is not bool:
             raise DataValidationError("D568 explicit boolean PAPER budget policy required")
         self._conditional_daily_loss = allow_conditional_daily_loss
@@ -166,6 +173,8 @@ class DurablePaperRiskSource:
                     fill_intent: PaperOrderIntent | None = None) -> DurablePaperRiskSnapshot:
         now = quote.received_at_ms
         cashflow = Decimal(0) if self._conditional_daily_loss else None
+        traces=[] if self._portfolio_budget is not None else None
+        trace_available=True
         with _read_database(
             self._order_path, _ORDER_TABLES, "paper_order_meta", _ORDER_VERSION,
         ) as order_conn:
@@ -189,6 +198,13 @@ class DurablePaperRiskSource:
                     _crosscheck_opening(order_conn, record)
                     balance = _balance(record)
                     positions.append(balance)
+                    if traces is not None and trace_available:
+                        from .j4_paper_portfolio_finance_d619 import _trace_from_checked
+                        try:
+                            t,_=_trace_from_checked(self._home,order_conn,pos_conn,item["position_id"])
+                            traces.append(t)
+                        except (DataGapError,DataValidationError,OSError,ValueError,ArithmeticError,TypeError,KeyError):
+                            trace_available=False
                     if cashflow is not None:
                         try:
                             with localcontext(_EXACT_CONTEXT):
@@ -277,6 +293,26 @@ class DurablePaperRiskSource:
                         loss = loss.quantize(Decimal("0.000000000000000001"),
                                              rounding=ROUND_CEILING)
                     loss = loss.normalize()
+            reference=None
+            if traces is not None and trace_available:
+                from .j4_paper_protection_finance_d622 import MarkWitness
+                witness=tuple(MarkWitness(q.symbol,q.mark_price,q.mark_observed_at_ms,q.received_at_ms)
+                    for q in self._quotes.values()
+                    if type(q.mark_observed_at_ms) is int
+                    and 0<q.mark_observed_at_ms<=q.exchange_at_ms<=q.received_at_ms<=now)
+                candidate_mark_ok=(type(quote.mark_observed_at_ms) is int
+                    and 0<quote.mark_observed_at_ms<=quote.exchange_at_ms
+                    and now-quote.mark_observed_at_ms<=self._limit)
+                if not candidate_mark_ok:
+                    marks_good=False
+                else:
+                    try:
+                        reference=build_reference_state(tuple(traces),witnesses=witness,
+                            as_of_ms=now,max_age_ms=self._limit,policy=self._portfolio_budget)
+                    except (DataGapError,DataValidationError,ArithmeticError,ValueError,TypeError,KeyError):
+                        reference=None
+                    if reference is None:
+                        marks_good=False
             return DurablePaperRiskSnapshot(
                 symbol_exposure_quote=symbol_total,
                 portfolio_exposure_quote=portfolio,
@@ -289,6 +325,7 @@ class DurablePaperRiskSource:
                 realized_loss_known_zero=known_zero,
                 conditional_daily_loss_enabled=self._conditional_daily_loss,
                 conditional_daily_loss_quote=loss,
+                portfolio_reference=reference,
             )
 
     def inspect(self, quote: BybitTickerQuote) -> DurablePaperRiskSnapshot:
@@ -327,6 +364,11 @@ class DurablePaperRiskSource:
                                 _POSITION_VERSION) as conn:
                 if _inventory_digest(_inventory(conn))!=digest:
                     raise DataGapError("D625 changed inventory")
+            if self._portfolio_budget is not None:
+                state=build_reference_state(traces,witnesses=witnesses,as_of_ms=now,
+                    max_age_ms=self._limit,policy=self._portfolio_budget)
+                report["portfolio_budget_reference"]=(state.report(self._portfolio_budget)
+                    if state is not None else {"status":"mark_coverage_incomplete","orders_sent":False})
             return {**report,"as_of_ms":now,"position_inventory_sha256":digest,
                     "accepted_post_ack_quote_book":True,"session_continues_after_return":False}
 
@@ -394,6 +436,7 @@ class DurablePaperRiskSource:
             pending_open_orders=state.pending_open_orders,
             unresolved_open_exists=state.unreconciled_open_exists,
             kill_switch_active=state.kill_switch_active,
+            portfolio_reference=state.portfolio_reference,
         )
 
 
@@ -435,6 +478,7 @@ def build_dynamic_public_paper_cycle(
         # This builder is exclusively the explicitly enabled public PAPER
         # pipeline. No real-account, testnet or live risk authority.
         allow_conditional_daily_loss=True,
+        portfolio_budget=config.limits.portfolio_budget,
     )
     cycle._risk = risk  # Bind only after owner safety checks; no new authority.
     cycle._local_paper_positions = True  # D570, strictly this durable PAPER builder.
