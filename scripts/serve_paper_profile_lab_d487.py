@@ -415,13 +415,13 @@ def _project_positions(*, directory: Path,
 
 def _history_index(db):
     """One checked ordered index; opaque revision prevents shifting pages."""
-    ids=tuple(row[0] for row in db.execute(
-        "SELECT position_id FROM paper_positions "
+    rows=tuple(tuple(row) for row in db.execute(
+        "SELECT position_id,checkpoint_at_ms,digest FROM paper_positions "
         "ORDER BY checkpoint_at_ms DESC, position_id DESC LIMIT ?",(_MAX_HISTORY_ROWS+1,)))
-    if len(ids)>_MAX_HISTORY_ROWS:
+    if len(rows)>_MAX_HISTORY_ROWS:
         raise DataValidationError("D637 bounded history inventory exceeded")
-    revision=sha256(json.dumps(ids,ensure_ascii=True,separators=(",",":")).encode()).hexdigest()
-    return ids,revision
+    revision=sha256(json.dumps(rows,ensure_ascii=True,separators=(",",":")).encode()).hexdigest()
+    return tuple(row[0] for row in rows),revision
 
 
 class HistoryChanged(DataGapError):

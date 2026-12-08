@@ -1,0 +1,166 @@
+"""D637 offline browser + real profile parser/save against a temporary fixture."""
+from __future__ import annotations
+import argparse
+import json
+import shutil
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from decimal import Decimal
+from crypto_intelligence_agent.paper_profile_d487 import snapshot,save
+from scripts.run_j2_j4_public_paper_resident_d453 import read_owner_paper_policy
+
+ROOT=Path(__file__).resolve().parents[1]
+ORIGIN="http://127.0.0.1:8766"
+WIDTHS=(320,390,768,1280)
+BUDGET={"reference_bankroll_quote":"200","max_committed_margin_quote":"20",
+        "max_reference_drawdown_quote":"30","max_abs_directional_exposure_quote":"500",
+        "funding_reserve_quote":"1"}
+FINANCE={"schema_version":"d637-owner-paper-finance-v1","orders_sent":False,
+         "funding_settlement_verified":False,"account_balance_verified":False,
+         "position_inventory_stable_on_readback":True,"positions":244,"fill_events":828,
+         "position_results":{"closed":244,"winner":75,"loser":169},
+         "reference_bankroll_quote":"200","gross_realized_quote":"-0.4",
+         "modeled_fees_quote":"14.4","modeled_slippage_quote":"7.2",
+         "cashflow_before_funding_quote":"-22","reference_balance_before_funding_quote":"178",
+         "realized_cashflow_drawdown_quote":"23","funding_evidence_configured":True,
+         "funding_resolved_closed_positions":219,"funding_pending_requests":17,
+         "conditional_cashflow_after_funding_low_quote":None,
+         "conditional_cashflow_after_funding_high_quote":None}
+ASSETS={"/":("profile-lab.html","text/html; charset=utf-8"),
+        "/profile-lab.js":("profile-lab.js","text/javascript; charset=utf-8"),
+        "/annual-results.js":("annual-results.js","text/javascript; charset=utf-8")}
+
+
+def run(out_dir):
+    from playwright.sync_api import sync_playwright,expect
+    out_dir.mkdir(parents=True,exist_ok=True)
+    records=[]
+    with sync_playwright() as p:
+        exe=next((x for n in ("chromium","chromium-browser","google-chrome")
+                  if (x:=shutil.which(n))),None)
+        opts={"headless":True,"args":["--disable-background-networking","--disable-sync","--no-first-run"]}
+        browser=p.chromium.launch(executable_path=exe,**opts) if exe else p.chromium.launch(channel="chrome",**opts)
+        try:
+            for width in WIDTHS:
+                with TemporaryDirectory(prefix="cia-d637-fixture-") as d:
+                    home=Path(d);home.chmod(0o700)
+                    policy=home/"strategy.json"
+                    shutil.copyfile(ROOT/"docs/examples/d453_public_paper_policy.example.json",policy)
+                    policy.chmod(0o600)
+                    # A deliberately high-precision existing bps, not a recommendation.
+                    raw=json.loads(policy.read_text())
+                    raw["paper"]["target_distances_bps"][0]="100.123456789"
+                    policy.write_text(json.dumps(raw),encoding="ascii")
+                    initial=snapshot(policy)
+                    calls=[];posts=[];forbidden=[];errors=[]
+                    ctx=browser.new_context(viewport={"width":width,"height":900},reduced_motion="reduce",color_scheme="dark")
+                    page=ctx.new_page();page.on("pageerror",lambda e:errors.append(str(e)))
+                    def route(r):
+                        req=r.request
+                        if not req.url.startswith(ORIGIN+"/"):
+                            forbidden.append(req.url);r.abort();return
+                        path=req.url[len(ORIGIN):];calls.append((req.method,path))
+                        if req.method=="GET" and path in ASSETS:
+                            name,ctype=ASSETS[path]
+                            r.fulfill(status=200,content_type=ctype,body=(ROOT/"web/app"/name).read_bytes())
+                        elif req.method=="GET" and path=="/api/profile":
+                            r.fulfill(status=200,json=snapshot(policy))
+                        elif req.method=="GET" and path=="/api/paper-session?limit=10":
+                            r.fulfill(status=200,json={"position_count":244,"open_position_count":0,
+                                "closed_position_count":244,"intent_count":249,"positions":[],"intents":[],
+                                "history_start_offset":10,"history_revision":"a"*64,"orders_sent":False})
+                        elif req.method=="GET" and path=="/api/paper-finance?bankroll=200":
+                            r.fulfill(status=200,json=FINANCE)
+                        elif req.method=="POST" and path=="/api/profile":
+                            payload=json.loads(req.post_data)
+                            posts.append(payload)
+                            assert req.headers.get("x-cia-paper-profile")=="1"
+                            r.fulfill(status=200,json=save(policy,revision=payload["revision"],edits=payload["edits"]))
+                        elif req.method=="GET" and path.startswith("/api/"):
+                            r.fulfill(status=503,json={"status":"fixture_not_available"})
+                        else:
+                            forbidden.append((req.method,path));r.abort()
+                    page.route("**/*",route)
+                    page.goto(ORIGIN+"/",wait_until="load")
+                    expect(page.locator("#save")).to_be_enabled()
+                    expect(page.locator("#p-target-count")).to_have_value("2")
+                    expect(page.locator("#p-budget-enabled")).not_to_be_checked()
+                    expect(page.locator("#p-protect-partial-profit")).not_to_be_checked()
+                    expect(page.locator("#budget-fields")).to_be_hidden()
+                    assert not any("paper-finance?" in path or path=="/api/research-preview" for _,path in calls)
+                    # No unrelated save may change exact existing bps.
+                    page.locator("#save").click()
+                    expect(page.locator("#status")).to_contain_text("Perfil salvo")
+                    assert snapshot(policy)["paper"]["target_distances_bps"]==initial["paper"]["target_distances_bps"]
+                    assert "risk" not in posts[-1]["edits"]
+                    assert "protect_partial_profit" not in posts[-1]["edits"]["paper"]
+                    page.locator("#p-target-count").select_option("8")
+                    for i in range(1,9):
+                        page.locator(f"#p-target{i}_roi").fill(str(i*50))
+                        page.locator(f"#p-partial{i}").fill("30" if i==1 else "50" if i==2 else "5")
+                        page.locator(f"#p-basis{i}").select_option("REMAINING_BALANCE" if i==2 else "INITIAL_POSITION")
+                    page.locator("#p-runner_floor_percent").fill("5")
+                    page.locator("#p-trailing-enabled").check()
+                    page.locator("#p-trail-distance").fill("75")
+                    page.locator("#p-protect-partial-profit").check()
+                    page.locator("#p-budget-enabled").check()
+                    expect(page.locator("#budget-preview")).to_contain_text("Orçamento inválido")
+                    page.locator("#save").click()
+                    expect(page.locator("#status")).to_contain_text("Não foi possível salvar")
+                    assert len(posts)==1
+                    for k,v in BUDGET.items():page.locator("#p-budget-"+k).fill(v)
+                    expect(page.locator("#exit-allocation-preview")).to_contain_text("residual 5%")
+                    page.locator("#p-budget-max_committed_margin_quote").fill("201")
+                    page.locator("#save").click()
+                    expect(page.locator("#budget-preview")).to_contain_text("Orçamento inválido")
+                    assert len(posts)==1
+                    page.locator("#p-budget-max_committed_margin_quote").fill("20")
+                    page.locator("#save").click()
+                    expect(page.locator("#status")).to_contain_text("Perfil salvo")
+                    assert len(posts)==2
+                    actual=snapshot(policy);cfg=read_owner_paper_policy(policy)
+                    assert len(actual["paper"]["tranches"])==8 and cfg.exits.runner_floor_percent==Decimal(5)
+                    assert cfg.exits.protect_partial_profit is True
+                    assert actual["risk"]["portfolio_budget"]==BUDGET
+                    expect(page.locator("#p-exit-step8")).to_be_visible()
+                    page.locator("#saidas").screenshot(path=str(out_dir/f"eight-exits-{width}.png"))
+                    page.locator("#carteira").screenshot(path=str(out_dir/f"portfolio-budget-{width}.png"))
+                    page.reload(wait_until="load")
+                    expect(page.locator("#p-target-count")).to_have_value("8")
+                    expect(page.locator("#p-budget-enabled")).to_be_checked()
+                    expect(page.locator("#p-protect-partial-profit")).to_be_checked()
+                    expect(page.locator("#p-target8_roi")).to_have_value("400")
+                    page.locator("#finance-bankroll").fill("200")
+                    page.locator("#finance-refresh").click()
+                    expect(page.locator("#finance-metrics")).to_contain_text("219 / 244")
+                    expect(page.locator("#finance-metrics")).to_contain_text("Incompleto")
+                    expect(page.locator("#finance-status")).to_contain_text("17 consultas pendentes")
+                    page.locator("#financeiro").screenshot(path=str(out_dir/f"finance-{width}.png"))
+                    page.locator("#p-target-count").select_option("1")
+                    page.locator("#p-partial1").fill("100")
+                    page.locator("#p-trailing-enabled").uncheck()
+                    page.locator("#p-runner_floor_percent").fill("0")
+                    page.locator("#p-protect-partial-profit").uncheck()
+                    page.locator("#p-budget-enabled").uncheck()
+                    page.locator("#save").click()
+                    expect(page.locator("#status")).to_contain_text("Perfil salvo")
+                    actual=snapshot(policy)
+                    assert len(posts)==3 and len(actual["paper"]["tranches"])==1
+                    assert "risk" not in actual and "runner_trailing" not in actual["paper"]
+                    assert "protect_partial_profit" not in actual["paper"]
+                    expect(page.locator("#p-exit-step2")).to_be_hidden()
+                    overflow=page.evaluate("Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)-innerWidth")
+                    assert overflow<=1,(width,overflow)
+                    assert not forbidden,forbidden
+                    assert not errors,errors
+                    records.append({"width":width,"overflow":overflow,"fixture_profile_posts":3,
+                                    "settings_roundtrip":True,"finance_partial_explicit":True})
+                    ctx.close()
+        finally:browser.close()
+    result={"status":"PASS","records":records,"public_network_requests":0,"orders_sent":False}
+    (out_dir/"summary.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
+    return result
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser();p.add_argument("--out-dir",required=True,type=Path)
+    print(json.dumps(run(p.parse_args().out_dir),sort_keys=True))
