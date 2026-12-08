@@ -339,14 +339,25 @@ def _funding_retry_slot(at_ms):
     if slot is None:
         return None
     from crypto_intelligence_agent.j4_recent_funding_supervision_d624 import (
-        read_activation,active_funding_batch,
+        read_activation,active_funding_batch,ROLLING_ACTIVATION_SCHEMA,
     )
     try:
         activation=read_activation()
         if activation is None:
             return None
-        batch,_,prior_slot=active_funding_batch(STATE,activation)
-        if batch.mode=="ready" and max(batch.last_slot_ms,prior_slot)<slot[0]:
+        if activation.get("schema")==ROLLING_ACTIVATION_SCHEMA:
+            from crypto_intelligence_agent import j4_rolling_funding_d640 as rolling
+            states=rolling.read_states(STATE,activation)
+            batch,_,prior_slot=rolling.active(STATE,activation,states=states)
+            # A complete last batch may be followed by a new closed cohort.
+            # This is only a bounded lock-wait hint, not a funding claim.
+            # The locked tick still checks eligibility and every network gate.
+            eligible=(batch.mode=="ready" and rolling.remaining_gets(activation,states)>0
+                      or batch.mode=="complete" and rolling.can_append(activation,states))
+        else:
+            batch,_,prior_slot=active_funding_batch(STATE,activation)
+            eligible=batch.mode=="ready"
+        if eligible and max(batch.last_slot_ms,prior_slot)<slot[0]:
             return slot
     except (MarketDataError,OSError,ValueError,TypeError,KeyError):
         pass

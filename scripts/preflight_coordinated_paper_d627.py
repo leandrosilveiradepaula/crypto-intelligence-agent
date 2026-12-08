@@ -27,6 +27,7 @@ from scripts.run_j3_local_supervisor_d558 import read_state,STATE
 PLAN="c75970add1977a13cee71c57b5968f8b3a71b6ab83011d578e2504277ed9fdcc"
 D628_PREDECESSOR="7995f10ad57df81c3654a59810ff60f68a7d4147"
 D633_PREDECESSOR="678f3283f16d9d7c6305a22ad7550fead0bd0f9a"
+D636_PREDECESSOR="0fa31d7d55be70223a15ee0f4f49a18981e336cb"
 BASE=Path("/home/cia-probe/agent")
 PAPER=BASE/"d487-profile-20261123/paper_live"
 POLICY=PAPER.parent/"strategy.json"
@@ -91,12 +92,25 @@ def successor_funding_snapshot(batch,activation,predecessor):
     Keep the exact frozen cohort, last claim, counters and terminal status.
     An interrupted inflight batch needs separate owner review, not migration.
     """
-    require(predecessor in (D628_PREDECESSOR,D633_PREDECESSOR))
-    require(activation=={"schema":ACTIVATION_SCHEMA,"plan_sha256":PLAN,
-                         "motor_commit":predecessor})
+    require(predecessor in (D628_PREDECESSOR,D633_PREDECESSOR,D636_PREDECESSOR))
     require(type(batch) is BatchState and batch.plan_sha256==PLAN
             and batch.mode in ("ready","halted","complete","complete_with_gaps"))
-    return {"predecessor_commit":predecessor,"funding_batch_sha256":sha256(batch.encode()).hexdigest(),
+    extra={}
+    if predecessor==D636_PREDECESSOR:
+        from crypto_intelligence_agent.j3_long_history_d528 import canonical
+        from crypto_intelligence_agent.j4_recent_funding_supervision_d624 import (
+            COHORT_ACTIVATION_SCHEMA,decode_activation,
+        )
+        require(type(activation) is dict and decode_activation(canonical(activation))==activation
+                and activation["schema"]==COHORT_ACTIVATION_SCHEMA
+                and activation["plan_sha256"]==PLAN and activation["motor_commit"]==predecessor
+                and batch.mode=="complete"
+                and activation["primary_batch_sha256"]==sha256(batch.encode()).hexdigest())
+        extra={"predecessor_activation_sha256":sha256(canonical(activation)).hexdigest()}
+    else:
+        require(activation=={"schema":ACTIVATION_SCHEMA,"plan_sha256":PLAN,
+                             "motor_commit":predecessor})
+    return {**extra,"predecessor_commit":predecessor,"funding_batch_sha256":sha256(batch.encode()).hexdigest(),
             "funding_batch_mode":batch.mode,"funding_batch_reason":batch.reason,
             "funding_batches":batch.batches,"historical_funding_gets":batch.public_gets,
             "funding_last_slot_ms":batch.last_slot_ms,"funding_deadline_ms":batch.deadline_ms,
@@ -109,7 +123,7 @@ def check(*,compatible_held=False,successor_of_commit=None):
     # A release of code must not silently activate a winner/runner policy.
     require(not policy.exits.protect_partial_profit)
     if successor_of_commit is not None:
-        require(compatible_held is True and successor_of_commit in (D628_PREDECESSOR,D633_PREDECESSOR)
+        require(compatible_held is True and successor_of_commit in (D628_PREDECESSOR,D633_PREDECESSOR,D636_PREDECESSOR)
                 and policy.limits.portfolio_budget is None and policy.runner_trailing is None)
     profile_sha=sha256(POLICY.read_bytes()).hexdigest()
     before=preflight_paper_owner(paper_directory=PAPER,policy_file=POLICY)
@@ -181,7 +195,7 @@ def main():
     p.add_argument("--confirm-owner-readonly",action="store_true",required=True)
     p.add_argument("--check-compatible-held",action="store_true",
                    help="D628 explicit read-only evidence for separately approved held code selection")
-    p.add_argument("--successor-of-commit",choices=(D628_PREDECESSOR,D633_PREDECESSOR),
+    p.add_argument("--successor-of-commit",choices=(D628_PREDECESSOR,D633_PREDECESSOR,D636_PREDECESSOR),
                    help="Rehearse successor of installed D628, preserve its funding state")
     a=p.parse_args()
     print(json.dumps(check(compatible_held=a.check_compatible_held,

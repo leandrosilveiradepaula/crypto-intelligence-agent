@@ -1,5 +1,13 @@
 # Jornadas — plano de execução
 
+## 08/12/2026 — D641 pacote único J4/J5/J6 de conclusão
+
+Instalador coordenado e regressão de disputa da trava implementados junto da D640 na #856, não nova esteira. Jobda00d78b2bdf4cb1a5bed71ead64560b 84/84 PASS e preflight owner; jobbf6e38dfee6443a4a8d843389bc7edfb PASS leitura financeira v2/v3 isolada sobre diário real 246. Legacy242/95 GETs preservados, nova coorte 4/3; ainda não ativada. Concluir CI/revisão e seleção local única, rollover motor e primeira aquisição incremental, acesso móvel cliente. Sem pesquisa estratégica ou ordens. Ver docs/J4_COORDINATED_ROLLING_RELEASE_D641.md.
+
+## 08/12/2026 — D640 continuidade financeira (candidato)
+
+D639 main 010536bf0927b9781514a5ba9e1ba0ae74da2d85, CI pós-merge Linux/Windows e browser SUCCESS. D636 motor e D637 painel ativos; #796 comentário7525447846 e job0ba6dc65830242f4bd99c3744dd574d8 confirmam 4 fechadas fora dos 242 reconciliados, 3 GETs inicialmente pendentes. Implementar autorização delimitada e estado atômico de coortes futuras no D558, preservando lotes antigos e cap/claim/retry. Sem ativação, nova coleta ou ordens; teste integrado e gate administrativo separados. Ver docs/J4_ROLLING_FUNDING_D640.md.
+
 ## D639 — evidência da primeira coorte D636 (08/12/2026)
 
 Aceite pontual PAPER17:00UTC 50/50, processamento/entrada e rollover comprovados, sem overflow; três fechamentos seguidos. D639 otimização negativa validada em diário isolado e testes de retries/expiry/held; completar CI e revisão, preservar D636/D637 em operação. Não declarar prontidão live ou cobertura contínua.

@@ -24,6 +24,7 @@ FINANCE={"schema_version":"d637-owner-paper-finance-v1","orders_sent":False,
          "cashflow_before_funding_quote":"-22","reference_balance_before_funding_quote":"178",
          "realized_cashflow_drawdown_quote":"23","funding_evidence_configured":True,
          "funding_resolved_closed_positions":219,"funding_pending_requests":17,
+         "funding_rolling_enabled":True,"funding_outside_frozen_cohort_closed":4,
          "conditional_cashflow_after_funding_low_quote":None,
          "conditional_cashflow_after_funding_high_quote":None}
 ASSETS={"/":("profile-lab.html","text/html; charset=utf-8"),
@@ -139,6 +140,8 @@ def run(out_dir):
                     expect(page.locator("#finance-metrics")).to_contain_text("219 / 244")
                     expect(page.locator("#finance-metrics")).to_contain_text("Incompleto")
                     expect(page.locator("#finance-status")).to_contain_text("17 consultas pendentes")
+                    expect(page.locator("#finance-status")).to_contain_text("Funding incremental autorizado")
+                    expect(page.locator("#finance-status")).to_contain_text("4 posições encerradas ainda fora dos lotes")
                     page.locator("#financeiro").screenshot(path=str(out_dir/f"finance-{width}.png"))
                     page.locator("#p-stop_roi").fill("25.12345678")
                     page.locator("#p-target-count").select_option("1")

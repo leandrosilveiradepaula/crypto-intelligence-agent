@@ -34,6 +34,7 @@ STATE_NAME="d624-recent-funding-state.json"
 SCHEMA="d624-recent-funding-state-v1"
 ACTIVATION_SCHEMA="d624-reviewed-recent-funding-v1"
 COHORT_ACTIVATION_SCHEMA="d635-reviewed-funding-cohorts-v2"
+ROLLING_ACTIVATION_SCHEMA="d640-reviewed-rolling-funding-v3"
 PAPER_SERVICE="cia-paper-research-d498.service"
 _SHA=re.compile(r"[a-f0-9]{64}\Z")
 _GIT=re.compile(r"[a-f0-9]{40}\Z")
@@ -70,15 +71,20 @@ def decode_activation(raw):
                  and raw==canonical(p))
         if p["schema"]==ACTIVATION_SCHEMA:
             _require(set(p)=={"schema","plan_sha256","motor_commit"})
-        elif p["schema"]==COHORT_ACTIVATION_SCHEMA:
-            _require(set(p)=={"schema","plan_sha256","motor_commit",
-                             "primary_batch_sha256","supplemental_plan_sha256s"}
+        elif p["schema"] in (COHORT_ACTIVATION_SCHEMA,ROLLING_ACTIVATION_SCHEMA):
+            keys={"schema","plan_sha256","motor_commit","primary_batch_sha256","supplemental_plan_sha256s"}
+            if p["schema"]==ROLLING_ACTIVATION_SCHEMA:
+                keys.add("rolling")
+            _require(set(p)==keys
                      and type(p["primary_batch_sha256"]) is str
                      and _SHA.fullmatch(p["primary_batch_sha256"])
                      and type(p["supplemental_plan_sha256s"]) is list
                      and bool(p["supplemental_plan_sha256s"]))
             from .j4_funding_cohorts_d635 import validate_plan_chain
             validate_plan_chain((p["plan_sha256"],*p["supplemental_plan_sha256s"]))
+            if p["schema"]==ROLLING_ACTIVATION_SCHEMA:
+                from .j4_rolling_funding_d640 import validate_policy
+                validate_policy(p)
         else:
             _require(False)
         return p
@@ -186,6 +192,9 @@ def active_funding_batch(home,activation):
     additional batches are separate, mandatory files. Never skip a halted
     or incomplete prior cohort or claim twice in the same global start slot.
     """
+    if activation.get("schema")==ROLLING_ACTIVATION_SCHEMA:
+        from .j4_rolling_funding_d640 import active
+        return active(home,activation)
     primary=load_batch(home,activation["plan_sha256"])
     if activation.get("schema")!=COHORT_ACTIVATION_SCHEMA:
         return primary,False,0
@@ -259,8 +268,12 @@ def verify_installed_interlock(activation,command,expected_guard,*,current_repo)
     guard_paths=("scripts/run_j3_local_supervisor_d558.py",
                  "crypto_intelligence_agent/j4_recent_funding_supervision_d624.py",
                  "crypto_intelligence_agent/j4_shared_rest_lease_d624.py")
-    if activation.get("schema")==COHORT_ACTIVATION_SCHEMA:
+    if activation.get("schema") in (COHORT_ACTIVATION_SCHEMA,ROLLING_ACTIVATION_SCHEMA):
         guard_paths+=("crypto_intelligence_agent/j4_funding_cohorts_d635.py",)
+    if activation.get("schema")==ROLLING_ACTIVATION_SCHEMA:
+        _require(read_activation()==activation)
+        guard_paths+=("crypto_intelligence_agent/j4_rolling_funding_d640.py",
+                      "crypto_intelligence_agent/j4_paper_recent_funding_d621.py",)
     for rel in guard_paths:
         a=_root_bytes(GUARD_REPO/rel,1_000_000)
         b=_root_bytes(current_repo/rel,1_000_000)
@@ -318,17 +331,26 @@ def observed_motor_runtime(command,work,args):
 def tick_recent(*,activation,annual_state,state_home,evidence_home,paper_home,
                 now_ms,j1_gate,interlock_verified,emit):
     """Called ONLY from the existing tick inside its D539 history lease."""
-    state,supplemental,prior_slot=active_funding_batch(state_home,activation)
-    plan=state.plan_sha256
+    rolling_enabled=activation.get("schema")==ROLLING_ACTIVATION_SCHEMA
+    rolling_states=()
+    if rolling_enabled:
+        from . import j4_rolling_funding_d640 as rolling
+        rolling_states=rolling.read_states(state_home,activation)
+        state,supplemental,prior_slot=rolling.active(state_home,activation,states=rolling_states)
+    else:
+        state,supplemental,prior_slot=active_funding_batch(state_home,activation)
     def save(value):
-        if supplemental:
+        nonlocal rolling_states
+        if rolling_enabled:
+            rolling_states=rolling.save_current(state_home,activation,rolling_states,value)
+        elif supplemental:
             save_batch(state_home,value,supplemental=True)
         else:
             save_batch(state_home,value)
     if state.mode=="inflight":
         state=replace(state,mode="halted",reason="interrupted_claim")
         save(state)
-    if state.mode!="ready":
+    if state.mode!="ready" and not (rolling_enabled and state.mode=="complete"):
         emit(status="d624_"+state.mode,reason=state.reason,public_gets=0)
         return 0
     now=now_ms()
@@ -336,6 +358,30 @@ def tick_recent(*,activation,annual_state,state_home,evidence_home,paper_home,
     if (annual_state.mode not in ("complete","halted") or not rest_allowed(annual_state,now)
             or annual_state.reason not in ("annual_acquisition_complete","preflight_incomplete","no_progress")):
         emit(status="d624_deferred_annual_state",public_gets=0)
+        return 0
+    if rolling_enabled and state.mode=="complete":
+        slot=window(now)
+        if slot is None or slot[0]<=prior_slot:
+            emit(status="d624_outside_slot_or_already_claimed",public_gets=0)
+            return 0
+        if not rolling.can_append(activation,rolling_states):
+            emit(status="d640_policy_capacity_reached",public_gets=0)
+            return 0
+        if interlock_verified() is not True or j1_gate() is not True:
+            emit(status="d624_deferred_shared_guard",public_gets=0)
+            return 0
+        added=rolling.prepare_next(state_home,activation,rolling_states,
+                                   evidence_home=evidence_home,paper_home=paper_home,cutoff=now)
+        if added is None:
+            emit(status="d640_no_eligible_cohort_or_position_capacity",public_gets=0)
+            return 0
+        rolling_states=added
+        state,supplemental,prior_slot=rolling.active(state_home,activation,states=rolling_states)
+        now=now_ms()
+    plan=state.plan_sha256
+    max_gets=min(50,rolling.remaining_gets(activation,rolling_states)) if rolling_enabled else 50
+    if max_gets<=0:
+        emit(status="d640_public_get_budget_exhausted",public_gets=0)
         return 0
     claim=claim_batch(state,now)
     if claim is None or claim.last_slot_ms<=prior_slot:
@@ -347,8 +393,11 @@ def tick_recent(*,activation,annual_state,state_home,evidence_home,paper_home,
     if supplemental:
         from .j4_funding_cohorts_d635 import read_cohorts
         current,_=read_traces(paper_home)
-        cohorts=read_cohorts(current,evidence_directory=evidence_home,
-             plan_sha256s=(activation["plan_sha256"],*activation["supplemental_plan_sha256s"]))
+        chain=(rolling.plan_chain(state_home,activation,states=rolling_states) if rolling_enabled else
+               (activation["plan_sha256"],*activation["supplemental_plan_sha256s"]))
+        cohorts=read_cohorts(current,evidence_directory=evidence_home,plan_sha256s=chain)
+        if rolling_enabled:
+            rolling.validate_cohort_sizes(activation,rolling_states,cohorts)
         fixed=cutoff=None
         for rows,end,digest,_ in cohorts:
             if digest==plan:
@@ -382,7 +431,7 @@ def tick_recent(*,activation,annual_state,state_home,evidence_home,paper_home,
     client=BoundedBybitPublicClient(min_interval_seconds=10,allow_derivatives_history_research=True)
     try:
         report=advance_recent_funding(traces=fixed,evidence_directory=evidence_home,
-               closed_before_ms=cutoff,client=client,max_gets=50,wall_ms=now_ms,
+               closed_before_ms=cutoff,client=client,max_gets=max_gets,wall_ms=now_ms,
                deadline_ms=claim.deadline_ms,guard=lambda:interlock_verified() and j1_gate(),
                supervisor_network_authorized=True)
         after=settle_batch(claim,gets=client.requests_attempted,pending=report["pending_requests"],
