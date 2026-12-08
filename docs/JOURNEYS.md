@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## D638 — disponibilizar J5 sem tocar no motor (08/12/2026)
+
+D637 integrada e browser aprovado; publicar painel isolado e provar endpoint financeiro integral, preservação de laboratório/histórico e acesso loopback. Canal SSH existente; testar cliente real depois da seleção. D636 runtime confirmado, funding242/245 completo nos planos; primeira coorte D636 pendente. Não mudar perfil nem autorizar outros planos nesta publicação.
+
 ## D637 — conclusão da interface funcional (08/12/2026)
 
 J5: controles completos D629, proteção e 1–8 saídas, navegação posições primeiro, resumo financeiro completo manual, paginação consistente e atualização leve. Validar em 320/390/768/1280px, perfil salvo apenas em fixtures, benchmark owner readonly. Preservar D636 ativa, funding e perfil; publicação e acesso privado em etapa administrativa posterior. J6 segue com rollover/coorte/funding real.
