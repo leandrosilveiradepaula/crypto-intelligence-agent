@@ -94,6 +94,32 @@ class OfflineFixtureSealTests(unittest.TestCase):
         self.assertEqual(self.seal(self.rows[:5]).context_sha256,
                          _canonical_digest(context))
 
+    def test_d629_budget_cannot_change_legacy_fixture_seal(self):
+        from crypto_intelligence_agent.offline_paper_fixture_seal import _record, _scalar
+        from crypto_intelligence_agent.paper_risk_gate import PaperRiskLimits
+        from crypto_intelligence_agent.j4_portfolio_budget_d629 import PortfolioBudgetPolicy
+
+        expected = {
+            name: _scalar(getattr(self.limits, name))
+            for name in (
+                "max_order_notional_quote", "max_symbol_exposure_quote",
+                "max_portfolio_exposure_quote", "max_realized_loss_today_quote",
+                "max_pending_open_orders", "max_market_age_ms",
+            )
+        }
+        self.assertEqual(_record(self.limits, PaperRiskLimits), expected)
+        previous = self.seal(self.rows[:5])
+        self.assertEqual(previous, self.seal(
+            self.rows[:5], limits=replace(self.limits, portfolio_budget=None)))
+        self.assertEqual(self.extend(previous, self.rows[:6]), self.seal(self.rows[:6]))
+
+        budget = PortfolioBudgetPolicy(D("200"), D("100"), D("100"), D("1000"), D("1"))
+        opted_in = replace(self.limits, portfolio_budget=budget)
+        with self.assertRaisesRegex(DataValidationError, "v1 does not support portfolio budget"):
+            self.seal(self.rows[:5], limits=opted_in)
+        with self.assertRaisesRegex(DataValidationError, "v1 does not support portfolio budget"):
+            self.extend(previous, self.rows[:6], limits=opted_in)
+
     def test_prefix_integrity_includes_decimal_scale_not_just_value(self):
         a = self.seal(self.rows[:5])
         edited = list(self.rows[:5])

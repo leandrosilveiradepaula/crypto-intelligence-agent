@@ -77,6 +77,21 @@ def _scalar(value: object) -> object:
 def _record(value: object, model: type) -> dict[str, object]:
     if type(value) is not model:
         raise DataValidationError("invalid typed PAPER fixture seal input")
+    # PRE2-A v1 was sealed before the optional D629 public PAPER budget.
+    # Preserve the exact historical risk projection, not a generic omission
+    # of None fields. A budget requires durable public-mark provenance and
+    # cannot be represented by this legacy synthetic fixture seal.
+    if model is PaperRiskLimits:
+        if value.portfolio_budget is not None:
+            raise DataValidationError("offline PAPER prefix v1 does not support portfolio budget")
+        return {
+            name: _scalar(getattr(value, name))
+            for name in (
+                "max_order_notional_quote", "max_symbol_exposure_quote",
+                "max_portfolio_exposure_quote", "max_realized_loss_today_quote",
+                "max_pending_open_orders", "max_market_age_ms",
+            )
+        }
     return {
         field.name: _scalar(getattr(value, field.name))
         for field in fields(model)
