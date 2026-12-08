@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from .bybit_public_ticker_state_d385 import BybitTickerQuote, SOURCE
+from .bybit_public_ticker_state_d385 import BybitTickerQuote, SOURCE, causal_mark_clock
 from .market_data import DataGapError, DataValidationError
 from .paper_intrahour_coordinator_d389 import (
     PaperIntrahourCoordinatedStep, PaperIntrahourDecision,
@@ -161,7 +161,8 @@ class PaperIntrahourQuoteRouter:
             if ((trace.side=="LONG" and price<trace.stop)
                     or (trace.side=="SHORT" and price>trace.stop)):
                 raise DataValidationError("D622 cannot loosen protective stop")
-            rule=PaperEmergencyStopRule(price,route.stop_rule.max_quote_age_ms)
+            rule=PaperEmergencyStopRule(price,route.stop_rule.max_quote_age_ms,
+                trace.checkpoint_ms if price!=trace.stop else 0)
             if old is not None:
                 previous=old[1].stop_mark_price
                 if (trace.side=="LONG" and price<previous) or (trace.side=="SHORT" and price>previous):
@@ -237,7 +238,8 @@ class PaperIntrahourQuoteRouter:
             1 for symbol in self._by_symbol
             if (symbol in self._last
                 and 0 <= at_ms - self._last[symbol].exchange_at_ms <= max_age_ms
-                and 0 <= at_ms - self._last[symbol].received_at_ms <= max_age_ms)
+                and 0 <= at_ms - self._last[symbol].received_at_ms <= max_age_ms
+                and causal_mark_clock(self._last[symbol],as_of_ms=at_ms,max_age_ms=max_age_ms) is not None)
         )
 
     def configure_lease_budget(self, max_events: int) -> None:

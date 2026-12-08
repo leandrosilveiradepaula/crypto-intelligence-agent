@@ -264,3 +264,45 @@ class CombinedWinnerLifecycleTests(unittest.TestCase):
                 self.assertGreater(t.runner_filled,0)
                 self.assertGreater(D(replay_portfolio((t,),bankroll=D(200))["cashflow_before_funding_quote"]),0)
                 self.assertFalse(restarted.sanitized_report()["orders_sent"])
+
+
+class MarkClockContinuityTests(unittest.TestCase):
+    def test_bbo_delta_cannot_refresh_stale_mark_or_new_ratchet(self):
+        from crypto_intelligence_agent.paper_intrahour_proof_d392 import _new_position,POSITION_ID
+        from crypto_intelligence_agent.paper_intrahour_emergency_stop_d388 import (
+            PaperEmergencyStopRule,PaperEmergencyStopState,step_paper_emergency_stop)
+        with tempfile.TemporaryDirectory() as tmp:
+            db=Path(tmp)/"positions.sqlite"
+            positions=_new_position(db,short=False)
+            b=positions.load(POSITION_ID)
+            at=b.as_of_ms+10000
+            q=replace(inputs()["quote"],exchange_at_ms=at-1,received_at_ms=at,
+                mark_observed_at_ms=at-6000,mark_price=D(98),last_price=D(98),
+                bid_price=D("97.9"),ask_price=D("98.1"))
+            s=step_paper_emergency_stop(db,POSITION_ID,rule=PaperEmergencyStopRule(D(99)),
+                                      quote=q,as_of_ms=at)
+            self.assertEqual(s.state,PaperEmergencyStopState.STALE)
+            self.assertEqual(len(positions.load(POSITION_ID).exit_orders),0)
+            # Fresh, but preceding the new protection's checkpoint.
+            q=replace(q,mark_observed_at_ms=at-100)
+            rule=PaperEmergencyStopRule(D(99),minimum_mark_at_ms=at-50)
+            s=step_paper_emergency_stop(db,POSITION_ID,rule=rule,quote=q,as_of_ms=at)
+            self.assertEqual(s.state,PaperEmergencyStopState.STALE)
+            fresh=replace(q,mark_observed_at_ms=at-1)
+            s=step_paper_emergency_stop(db,POSITION_ID,rule=rule,quote=fresh,as_of_ms=at)
+            self.assertEqual(s.state,PaperEmergencyStopState.RESERVED)
+            self.assertEqual(len(positions.load(POSITION_ID).exit_orders),1)
+
+    def test_d385_real_mark_clock_not_refreshed_on_book_only_delta(self):
+        from crypto_intelligence_agent.bybit_public_ticker_state_d385 import BybitPublicTickerBook,causal_mark_clock
+        from crypto_intelligence_agent.paper_intrahour_proof_d392 import _frame,HOUR_START_MS
+        at=HOUR_START_MS+600000
+        book=BybitPublicTickerBook(ranked_symbols=("BTCUSDT",),universe_at_ms=at-1)
+        book.begin_acknowledged_session()
+        first=book.ingest(_frame(at_ms=at,cs=1,kind="snapshot",mark="100",bid="99.9",ask="100.1"),received_at_ms=at)
+        import json
+        raw=json.loads(_frame(at_ms=at+5000,cs=2,kind="delta",mark="100",bid="99.8",ask="100.2"))
+        raw["data"].pop("markPrice")
+        second=book.ingest(json.dumps(raw),received_at_ms=at+5000)
+        self.assertEqual(second.mark_observed_at_ms,first.mark_observed_at_ms)
+        self.assertIsNone(causal_mark_clock(second,as_of_ms=at+5000,max_age_ms=3000))

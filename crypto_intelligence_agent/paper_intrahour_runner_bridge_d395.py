@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
-from .bybit_public_ticker_state_d385 import BybitTickerQuote, SOURCE
+from .bybit_public_ticker_state_d385 import BybitTickerQuote, SOURCE, causal_mark_clock
 from .market_data import DataGapError, DataValidationError
 from .paper_intrahour_coordinator_d389 import (
     PaperIntrahourCoordinatedStep, PaperIntrahourDecision,
@@ -201,7 +201,13 @@ def step_paper_intrahour_with_runner(
             or quote.mark_price <= 0
             or not quote.has_positive_book_depth):
         raise DataGapError("D395 missing causal fresh runner observation")
-    mark = PaperRunnerMark(quote.symbol, quote.exchange_at_ms, quote.mark_price)
+    mark_at=causal_mark_clock(quote,as_of_ms=cutoff,max_age_ms=target_policy.max_quote_age_ms,
+                              earliest_ms=b.as_of_ms)
+    if mark_at is None:
+        # A BBO update is not a new favorable-extreme or trigger witness.
+        # Existing reservations still reconcile through the router.
+        return outcome()
+    mark = PaperRunnerMark(quote.symbol, mark_at, quote.mark_price)
     path = Path(runner_path)
     if path.is_file():
         trail = append_paper_runner_mark(

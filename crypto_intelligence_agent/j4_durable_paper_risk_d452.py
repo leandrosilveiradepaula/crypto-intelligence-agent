@@ -15,7 +15,7 @@ import os
 from pathlib import Path
 import threading
 
-from .bybit_public_ticker_state_d385 import BybitTickerQuote
+from .bybit_public_ticker_state_d385 import BybitTickerQuote, causal_mark_clock
 from .j4_private_paper_ws_operator_d425 import (
     _JOURNAL, _private_directory, _owner_file,
 )
@@ -261,7 +261,7 @@ class DurablePaperRiskSource:
                 raise DataValidationError("D452 PAPER pending count exceeds bounds")
             symbol_total = Decimal(0)
             portfolio = Decimal(0)
-            marks_good = True
+            marks_good = causal_mark_clock(quote,as_of_ms=now,max_age_ms=self._limit) is not None
             filled_exit_count = 0
             with localcontext(_EXACT_CONTEXT):
                 for p in positions:
@@ -273,7 +273,9 @@ class DurablePaperRiskSource:
                     current = self._quotes.get(p.symbol)
                     if (current is None or current.received_at_ms > now
                             or now - current.exchange_at_ms > self._limit
-                            or now - current.received_at_ms > self._limit):
+                            or now - current.received_at_ms > self._limit
+                            or causal_mark_clock(current,as_of_ms=now,max_age_ms=self._limit,
+                                                 earliest_ms=p.opened_at_ms) is None):
                         marks_good = False
                         continue
                     notional = p.confirmed_remaining_units * current.mark_price
