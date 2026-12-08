@@ -49,14 +49,49 @@ PAPER_RISK_UNAVAILABLE_REASONS = frozenset((
 ))
 
 
+# New diagnostic keys live outside D509's frozen legacy event whitelist.
+# They count attempts, not unique symbols, orders, or trading opportunities.
+_MARK_DETAILS = ("candidate_mark_missing", "held_mark_missing",
+                 "portfolio_reference_unavailable", "mark_reason_unspecified")
+D639_RISK_COUNTERS = frozenset(
+    f"{stage}_{detail}" for stage in ("admission","fill")
+    for detail in _MARK_DETAILS+("full_replay_avoided",)
+)
+
+
+def bounded_risk_diagnostics(value):
+    """Only fixed aggregate integer counters can reach the private receipt."""
+    if (type(value) is not dict or set(value)!=D639_RISK_COUNTERS
+            or any(type(n) is not int or not 0<=n<=5_000_000 for n in value.values())):
+        return None
+    for stage in ("admission","fill"):
+        if value[stage+"_full_replay_avoided"]>value[stage+"_candidate_mark_missing"]:
+            return None
+    return dict(sorted(value.items()))
+
+
 class PaperRiskUnavailable(DataGapError):
     """Bounded, non-sensitive reason for a local PAPER risk abstention."""
 
-    def __init__(self, reason: str):
-        if reason not in PAPER_RISK_UNAVAILABLE_REASONS:
-            raise DataValidationError("D568 invalid risk reason")
+    def __init__(self, reason: str, *, mark_detail=None, replay_skipped=False):
+        if (reason not in PAPER_RISK_UNAVAILABLE_REASONS
+                or type(replay_skipped) is not bool
+                or (mark_detail is not None and
+                    (reason!="paper_risk_mark_coverage_missing" or mark_detail not in _MARK_DETAILS))
+                or (replay_skipped and mark_detail!="candidate_mark_missing")):
+            raise DataValidationError("D639 invalid risk reason or diagnostic")
         self.reason = reason
+        self.mark_detail = mark_detail
+        self.replay_skipped = replay_skipped
         super().__init__(reason)
+
+    def diagnostic_counters(self,stage):
+        if stage not in ("admission","fill"):
+            raise DataValidationError("D639 invalid admission stage")
+        if self.reason!="paper_risk_mark_coverage_missing":
+            return ()
+        keys=(stage+"_"+(self.mark_detail or "mark_reason_unspecified"),)
+        return keys+(stage+"_full_replay_avoided",) if self.replay_skipped else keys
 
 
 @dataclass(frozen=True)
@@ -75,6 +110,7 @@ class DurablePaperRiskSnapshot:
     conditional_daily_loss_enabled: bool = False
     conditional_daily_loss_quote: Decimal | None = None
     portfolio_reference: ReferencePortfolioState | None = None
+    mark_coverage_detail: str | None = None
 
     def sanitized_report(self) -> dict[str, object]:
         return {
@@ -275,7 +311,8 @@ class DurablePaperRiskSource:
                 raise DataValidationError("D452 PAPER pending count exceeds bounds")
             symbol_total = Decimal(0)
             portfolio = Decimal(0)
-            marks_good = causal_mark_clock(quote,as_of_ms=now,max_age_ms=self._limit) is not None
+            marks_good = self._candidate_mark_ok(quote)
+            mark_detail = None if marks_good else "candidate_mark_missing"
             filled_exit_count = 0
             with localcontext(_EXACT_CONTEXT):
                 for p in positions:
@@ -290,6 +327,8 @@ class DurablePaperRiskSource:
                             or now - current.received_at_ms > self._limit
                             or causal_mark_clock(current,as_of_ms=now,max_age_ms=self._limit) is None):
                         marks_good = False
+                        if mark_detail is None:
+                            mark_detail = "held_mark_missing"
                         continue
                     notional = p.confirmed_remaining_units * current.mark_price
                     portfolio += notional
@@ -311,17 +350,17 @@ class DurablePaperRiskSource:
             reference=None
             if traces is not None and not trace_available:
                 marks_good=False
+                if mark_detail is None:
+                    mark_detail="portfolio_reference_unavailable"
             if traces is not None and trace_available:
                 from .j4_paper_protection_finance_d622 import MarkWitness
                 witness=tuple(MarkWitness(q.symbol,q.mark_price,q.mark_observed_at_ms,q.received_at_ms)
                     for q in self._quotes.values()
                     if type(q.mark_observed_at_ms) is int
                     and 0<q.mark_observed_at_ms<=q.exchange_at_ms<=q.received_at_ms<=now)
-                candidate_mark_ok=(type(quote.mark_observed_at_ms) is int
-                    and 0<quote.mark_observed_at_ms<=quote.exchange_at_ms
-                    and now-quote.mark_observed_at_ms<=self._limit)
-                if not candidate_mark_ok:
+                if not self._candidate_mark_ok(quote):
                     marks_good=False
+                    mark_detail="candidate_mark_missing"
                 else:
                     try:
                         reference=build_reference_state(tuple(traces),witnesses=witness,
@@ -330,6 +369,8 @@ class DurablePaperRiskSource:
                         reference=None
                     if reference is None:
                         marks_good=False
+                        if mark_detail is None:
+                            mark_detail="portfolio_reference_unavailable"
             return DurablePaperRiskSnapshot(
                 symbol_exposure_quote=symbol_total,
                 portfolio_exposure_quote=portfolio,
@@ -343,7 +384,27 @@ class DurablePaperRiskSource:
                 conditional_daily_loss_enabled=self._conditional_daily_loss,
                 conditional_daily_loss_quote=loss,
                 portfolio_reference=reference,
+                mark_coverage_detail=mark_detail,
             )
+
+    def _candidate_mark_ok(self,quote):
+        # The budget path already required an explicit field clock.
+        # Preserve the existing legacy offline-fixture fallback otherwise.
+        return causal_mark_clock(quote,as_of_ms=quote.received_at_ms,max_age_ms=self._limit,
+                    allow_legacy_fixture=self._portfolio_budget is None) is not None
+
+    def _require_candidate_mark_for_admission(self,quote):
+        """D639 negative-only fast path under the same post-ACK book lock.
+
+        A stale candidate alone proves that this attempt cannot be admitted.
+        Do NOT consult, cache or infer balances here. A valid candidate still
+        needs the complete checked AUTO2/AUTO4 replay, held marks and limits.
+        For pending fills, stale-mark denial may precede journal identity
+        errors; no reservation can be excluded or consumed on this path.
+        """
+        if not self._candidate_mark_ok(quote):
+            raise PaperRiskUnavailable("paper_risk_mark_coverage_missing",
+                    mark_detail="candidate_mark_missing",replay_skipped=True)
 
     def inspect(self, quote: BybitTickerQuote) -> DurablePaperRiskSnapshot:
         _checked_market(quote)
@@ -417,7 +478,12 @@ class DurablePaperRiskSource:
                     "cross_database_atomic_snapshot_claimed":False}
 
     def __call__(self, quote: BybitTickerQuote) -> PaperRiskObservation:
-        return self._observation(quote, self.inspect(quote))
+        _checked_market(quote)
+        with self._lock:
+            if self._quotes.get(quote.symbol)!=quote:
+                raise DataGapError("D452 no current post-ACK public ticker for risk")
+            self._require_candidate_mark_for_admission(quote)
+            return self._observation(quote,self._read_local(quote))
 
     def for_pending_fill(self, quote: BybitTickerQuote,
                          intent: PaperOrderIntent) -> PaperRiskObservation:
@@ -428,13 +494,18 @@ class DurablePaperRiskSource:
         with self._lock:
             if self._quotes.get(quote.symbol) != quote:
                 raise DataGapError("D570 no current post-ACK quote for pending fill")
+            if (not self._conditional_daily_loss or intent.symbol!=quote.symbol
+                    or intent.venue is not PaperVenue.BYBIT_V5):
+                raise DataValidationError("D570 fill risk must match local PAPER quote")
+            self._require_candidate_mark_for_admission(quote)
             state = self._read_local(quote, fill_intent=intent)
             return self._observation(quote, state)
 
     def _observation(self, quote: BybitTickerQuote,
                      state: DurablePaperRiskSnapshot) -> PaperRiskObservation:
         if not state.mark_coverage_complete:
-            raise PaperRiskUnavailable("paper_risk_mark_coverage_missing")
+            raise PaperRiskUnavailable("paper_risk_mark_coverage_missing",
+                    mark_detail=state.mark_coverage_detail)
         if state.realized_loss_known_zero:
             loss = Decimal(0)
         elif not self._conditional_daily_loss:

@@ -257,6 +257,7 @@ class PublicPaperCycle:
         self._router_event_budget = MAX_EVENTS
         self._local_paper_positions = False  # only the durable dynamic builder opts in
         self._counts: dict[str, int] = {}
+        self._risk_diagnostics: dict[str,int] = {}
         # Reuse existing durable order/position files. A bare coordinator
         # never initializes an account, credentials, or N50 ranking service.
         for filename in (_ORDER_FILE, _JOURNAL):
@@ -543,6 +544,7 @@ class PublicPaperCycle:
                     self._count("paper_open_expired_cancelled")
                 else:
                     self._count(outcome["status"])
+                    self._count_risk_diagnostics(outcome.get("d639_risk_diagnostics",()))
                 return outcome["status"]
             if quote.symbol not in self._symbols:
                 return "held_only_quote_processed"
@@ -604,6 +606,7 @@ class PublicPaperCycle:
                     self._count("paper_risk_unavailable")
                     if isinstance(exc, PaperRiskUnavailable):
                         self._count(exc.reason)
+                        self._count_risk_diagnostics(exc.diagnostic_counters("admission"))
                         if (self._local_paper_positions
                                 and exc.reason == "paper_risk_mark_coverage_missing"):
                             # The durable ledger has not been modified. A
@@ -694,7 +697,16 @@ class PublicPaperCycle:
             if self._router is not None:
                 self._router.begin_new_market_session()
 
+    def _count_risk_diagnostics(self,keys):
+        from .j4_durable_paper_risk_d452 import D639_RISK_COUNTERS
+        if (type(keys) is not tuple or len(keys)!=len(set(keys))
+                or any(k not in D639_RISK_COUNTERS for k in keys)):
+            raise DataValidationError("D639 unexpected risk diagnostic")
+        for key in keys:
+            self._risk_diagnostics[key]=self._risk_diagnostics.get(key,0)+1
+
     def sanitized_report(self) -> dict:
+        from .j4_durable_paper_risk_d452 import D639_RISK_COUNTERS
         with self._lock:
             return {
                 "schema_version": "j2-j4-provisional-n50-paper-cycle-d449-v1",
@@ -716,6 +728,8 @@ class PublicPaperCycle:
                 "held_paper_contract_count":
                     len(self._router.monitored_symbols) if self._router else 0,
                 "event_counts": dict(sorted(self._counts.items())),
+                "risk_diagnostics_d639":{k:self._risk_diagnostics.get(k,0)
+                                         for k in sorted(D639_RISK_COUNTERS)},
                 "historical_rest_warmup_enabled": self._rest_warmup is not None,
                 "paper_demo_depth_assumption_enabled": self._config.paper_demo_ignore_book_depth,
                 "marketwide_n50_independently_verified": False,

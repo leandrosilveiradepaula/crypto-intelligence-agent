@@ -359,6 +359,9 @@ class Provisional50PaperCycleTests(unittest.TestCase):
         counts=self.cycle.sanitized_report()["event_counts"]
         self.assertEqual(counts["paper_candidate_mark_retry_scheduled"],1)
         self.assertEqual(counts["paper_risk_mark_coverage_missing"],1)
+        detail=self.cycle.sanitized_report()["risk_diagnostics_d639"]
+        self.assertEqual(detail["admission_held_mark_missing"],1)
+        self.assertEqual(detail["admission_full_replay_avoided"],0)
         self.assertEqual(self.cycle._router.monitored_symbols,frozenset({"ETHUSDT",second}))
         self.assertEqual(self.cycle._router._last["ETHUSDT"],retained)
         self.assertEqual(self.cycle._router._seen,old._seen)
@@ -371,6 +374,41 @@ class Provisional50PaperCycleTests(unittest.TestCase):
         send(ticker(at=RECEIPT+2600,mark="107.3",seq=19))
         self.assertEqual(ledger.load(first_id).reserved_unfilled_units,Decimal("0.6"))
         self.assertFalse(self.cycle.sanitized_report()["orders_sent"])
+
+    def test_d639_candidate_and_pending_mark_retry_preserves_entry_and_expiry(self):
+        from crypto_intelligence_agent.j4_durable_paper_risk_d452 import DurablePaperRiskSource
+        risk=DurablePaperRiskSource(private_paper_directory=self.private,
+                                   allow_conditional_daily_loss=True)
+        self.cycle._risk=risk
+        self.cycle._local_paper_positions=True
+        self.cycle.configure_held_lease_budget(500000)
+        self.all_closes()
+        def send(q):
+            risk.observe_public_quote(q)
+            return self.cycle.on_public_quote(q)
+        def stale(at,seq):
+            q=ticker(at=at,seq=seq)
+            return replace(q,mark_observed_at_ms=q.received_at_ms-3001)
+        with patch.object(risk,"_read_local",wraps=risk._read_local) as read:
+            self.assertEqual(send(stale(RECEIPT,10)),"public_contract_or_paper_risk_unavailable")
+            read.assert_not_called()
+            self.assertEqual(send(stale(RECEIPT+500,11)),"paper_candidate_mark_retry_deferred")
+            self.assertEqual(send(ticker(at=RECEIPT+1000,seq=12)),"paper_open_pending_armed")
+            self.assertEqual(read.call_count,1)
+            self.assertEqual(send(stale(RECEIPT+1500,13)),"paper_entry_fill_risk_unavailable")
+            self.assertEqual(read.call_count,1)
+            self.assertEqual(self.cycle.sanitized_report()["pending_paper_open_count"],1)
+            self.assertEqual(send(ticker(at=RECEIPT+2000,seq=14)),
+                             "paper_position_routed_for_continuous_held_monitor")
+            self.assertEqual(read.call_count,2)
+        report=self.cycle.sanitized_report()
+        self.assertEqual(report["event_counts"]["paper_position_created"],1)
+        self.assertEqual(report["event_counts"]["paper_entry_fill_risk_unavailable"],1)
+        for stage in ("admission","fill"):
+            self.assertEqual(report["risk_diagnostics_d639"][stage+"_candidate_mark_missing"],1)
+            self.assertEqual(report["risk_diagnostics_d639"][stage+"_full_replay_avoided"],1)
+        self.assertNotIn("admission_candidate_mark_missing",report["event_counts"])
+        self.assertFalse(report["orders_sent"])
 
     def test_d499_held_noncausal_quote_abstains_without_stopping_50_symbol_research(self):
         self.all_closes()

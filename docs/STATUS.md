@@ -1,5 +1,9 @@
 # STATUS — Crypto Intelligence Agent
 
+## 08/12/2026 — D638 painel publicado; J6 D639 em desenvolvimento
+
+Painel D637 ativo na VPS, financeiro/histórico/Host validados, motor D636 preservado; acesso cliente SSH móvel ainda não testado. 246 posições fechadas,242 funding condicionalmente reconciliadas,4 posteriores fora. J1 17:00UTC50/50; recibo D636 próprio pendente na última leitura. D639 prepara abstention rápida de marca de candidato inválida e diagnóstico de admissão/fill separado, sem alterar gates/estratégia.
+
 ## 08/12/2026 — D637 integrada, D638 painel em preparação
 
 Motor D636 efetivo16:07UTC; 242/245 funding condicionalmente reconciliadas, dois planos completos,3 novas fechadas fora, global null. Segunda coorte completa D63316:00UTC. D637 CI verde/merge 6dbfc33302cf3e39bb4cff818ccfab5305c3ea1c, controles e financeiro prontos; preparar publicação somente painel D638 e túnel SSH existente. Sem restart motor ou perfil editado.

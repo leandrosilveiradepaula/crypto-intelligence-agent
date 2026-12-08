@@ -970,6 +970,7 @@ def materialize_observed_paper_entry(
             )
             if concurrent:
                 from .paper_risk_gate import evaluate_paper_risk
+                from .j4_durable_paper_risk_d452 import PaperRiskUnavailable
                 try:
                     current = concurrent_risk_source.for_pending_fill(quote, entry.intent)
                     if current.pending_open_orders != 0 or current.unresolved_open_exists:
@@ -992,6 +993,11 @@ def materialize_observed_paper_entry(
                         return _report("paper_entry_fill_risk_denied")
                     if not _preflight_new_route(home, planned):
                         return _report("paper_entry_fill_route_capacity")
+                except PaperRiskUnavailable as exc:
+                    # Preserve the legacy status for existing consumers. Only
+                    # bounded aggregate diagnostics, never an exception string.
+                    return {**_report("paper_entry_fill_risk_unavailable"),
+                            "d639_risk_diagnostics":exc.diagnostic_counters("fill")}
                 except (DataGapError, DataValidationError, OSError):
                     return _report("paper_entry_fill_risk_unavailable")
             from .paper_open_health import PaperOpenHealthDenied

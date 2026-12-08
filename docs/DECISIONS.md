@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 08/12/2026 — D639 eficiência causal sem novo critério de admissão
+
+Quando a marca do candidato já viola o mesmo contrato causal D452, rejeitar tentativa antes de replay integral, apenas após checar identidade da quote observada e sob lock existente. Nenhum dado cacheado para autorizar; toda tentativa com marca válida precisa do replay integral, marca de held, risco/kill switch, recibos/planos e gates normais. Manter inspect completo, expiry e prioridades. A precedência de diagnóstico de marca inválida pode anteceder erro de identidade do pending; nunca excluir reserva nem gravar fill nesse caminho. Separar motivos candidato/held/referência e contagens de replays evitados em campo opcional D459; manter event whitelist D509 compatível com painel D637 instalado. Sem parâmetros novos, loosening, API calls ou release nesta fase.
+
 ## 08/12/2026 — D638: publicação J5 isolada
 
 Publicar produto D637 exato, alterar apenas override do painel e acrescentar evidence-dir em leitura. Preservar 127.0.0.1:8766/Host, pesquisa idle e arquivos, perfil sob lock, rollback de override própria. Não depender de flat, slot de coleta ou restart motor. Reusar SSH autenticado não-root existente para dispositivo; nenhuma nova porta, proxy, VPN, chave ou gasto. Ver docs/J5_PANEL_PUBLICATION_D638.md.
