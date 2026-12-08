@@ -1,5 +1,9 @@
 # Especificação do produto
 
+## D629 — orçamento de carteira, saídas flexíveis e continuidade causal
+
+Política opcional PAPER risk.portfolio_budget com referência de banca, máximo de margem comprometida, drawdown em relação ao pico do fluxo realizado, exposição direcional absoluta e reserva de funding explícitos. Revalidar no OPEN e fill com recibos, custos congelados e Mark Price causal; não financiar novas entradas com lucro não realizado; não confundir patrimônio de referência pré-funding com conta da corretora. Correlação direcional ponderada e concentração diagnósticas com cobertura explícita. Reconciliação funding por plano congelado, líquido condicional da coorte/subconjunto, não substituir lacunas por zero. Editor/parser de 1–8 alvos e parcelas de posição inicial ou saldo restante, residual e trailing, proteção pós-parcial; manter prioridade de saídas e relógio próprio da marca em gaps. Ativação e publicação separadas; UI futura, sem alteração do perfil vigente.
+
 ## D624–D626 — aquisição financeira e proteção de continuidade PAPER
 
 Aquisição direcionada de taxas publicadas/marks de funding no supervisor existente, com estado/claim persistente independente da coleta anual e exclusão mútua do REST PAPER. Limites públicos Bybit por símbolo com risco condicional isolado, marks frescos e cobertura explícita. Supervisionar saldos já abertos durante bootstrap REST, encerrar observador anterior antes do novo escritor e quantificar lacunas na troca. Sem mudança de política ativa; opt-ins de release separados, sem proteção nativa, ordem real ou garantia de observação contínua.
