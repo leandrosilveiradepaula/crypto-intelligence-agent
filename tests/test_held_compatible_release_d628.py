@@ -80,3 +80,45 @@ class HeldSelectionEvidenceTests(unittest.TestCase):
             self.assertNotIn("private_entry_plan",repr(result))
             self.assertTrue(result["ready_for_compatible_held_selection"])
             self.assertFalse(result["ready_for_motor_selection"])
+
+
+class SuccessorFundingEvidenceTests(unittest.TestCase):
+    def test_exact_activated_plan_and_non_inflight_state_preserved(self):
+        from dataclasses import replace
+        from hashlib import sha256
+        from scripts import preflight_coordinated_paper_d627 as p
+        from crypto_intelligence_agent.j4_recent_funding_supervision_d624 import BatchState,ACTIVATION_SCHEMA
+        base=BatchState(p.PLAN)
+        activation={"schema":ACTIVATION_SCHEMA,"plan_sha256":p.PLAN,"motor_commit":p.D628_PREDECESSOR}
+        for batch in (base,replace(base,mode="ready",reason="batch_completed",last_slot_ms=1000,
+                                    deadline_ms=2000,batches=1,public_gets=21),
+                      replace(base,mode="halted",reason="network_or_evidence_failure",last_slot_ms=1000,
+                              deadline_ms=2000,batches=1,public_gets=7),
+                      replace(base,mode="complete",reason="no_pending_requests"),
+                      replace(base,mode="complete_with_gaps",reason="no_pending_requests")):
+            with self.subTest(mode=batch.mode):
+                raw=batch.encode()
+                evidence=p.successor_funding_snapshot(batch,activation,p.D628_PREDECESSOR)
+                self.assertEqual(evidence["funding_batch_sha256"],sha256(raw).hexdigest())
+                self.assertEqual(evidence["historical_funding_gets"],batch.public_gets)
+                self.assertEqual(evidence["funding_batch_mode"],batch.mode)
+                self.assertFalse(evidence["funding_reset_authorized"])
+                self.assertFalse(evidence["funding_retry_authorized"])
+                self.assertEqual(batch.encode(),raw)
+    def test_wrong_activation_plan_or_inflight_denied(self):
+        from dataclasses import replace
+        from scripts import preflight_coordinated_paper_d627 as p
+        from crypto_intelligence_agent.j4_recent_funding_supervision_d624 import BatchState,ACTIVATION_SCHEMA
+        from crypto_intelligence_agent.market_data import DataValidationError
+        base=BatchState(p.PLAN)
+        activation={"schema":ACTIVATION_SCHEMA,"plan_sha256":p.PLAN,"motor_commit":p.D628_PREDECESSOR}
+        for batch,marker,predecessor in (
+                (base,None,p.D628_PREDECESSOR),
+                (base,{**activation,"motor_commit":"0"*40},p.D628_PREDECESSOR),
+                (base,{**activation,"plan_sha256":"0"*64},p.D628_PREDECESSOR),
+                (replace(base,plan_sha256="0"*64),activation,p.D628_PREDECESSOR),
+                (base,activation,"0"*40),
+                (replace(base,mode="inflight",reason="batch_claimed",last_slot_ms=1000,
+                         deadline_ms=2000,batches=1),activation,p.D628_PREDECESSOR)):
+            with self.assertRaises(DataValidationError):
+                p.successor_funding_snapshot(batch,marker,predecessor)

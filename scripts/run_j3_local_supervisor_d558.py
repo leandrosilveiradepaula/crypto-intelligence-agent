@@ -333,13 +333,67 @@ def j1_quiescent_and_healthy():
     return deny("rotation_not_healthy_or_due")
 
 
-@contextmanager
-def history_lease():
+def _funding_retry_slot(at_ms):
+    """A read-only hint to retry LOCK_NB, never permission for a market GET."""
+    slot=window(at_ms)
+    if slot is None:
+        return None
+    from crypto_intelligence_agent.j4_recent_funding_supervision_d624 import (
+        read_activation,load_batch,
+    )
+    try:
+        activation=read_activation()
+        if activation is None:
+            return None
+        batch=load_batch(STATE,activation["plan_sha256"])
+        if batch.mode=="ready" and batch.last_slot_ms<slot[0]:
+            return slot
+    except (MarketDataError,OSError,ValueError,TypeError,KeyError):
+        pass
+    return None
+
+
+def _acquire_history_fd(fd, *, retry_funding=False, acquire=None,
+                        wall_ms=None, monotonic=None, sleeper=None):
+    """Use the rest of the existing start slot, not a new timer or GET.
+
+    Only initial lock acquisition can retry. The normal locked tick still
+    validates annual state, claim, exact runtime, J1, quota and deadline.
+    An interrupted body is never retried.
+    """
     from fcntl import LOCK_EX,LOCK_NB,flock
+    acquire=flock if acquire is None else acquire
+    wall_ms=now_ms if wall_ms is None else wall_ms
+    monotonic=time.monotonic if monotonic is None else monotonic
+    sleeper=time.sleep if sleeper is None else sleeper
+    try:
+        acquire(fd,LOCK_EX|LOCK_NB)
+        return
+    except BlockingIOError:
+        slot=_funding_retry_slot(wall_ms()) if retry_funding else None
+        if slot is None:
+            raise
+    # D558 starts claims only inside its three-minute start window.
+    # Bound monotonic waiting independently of the wall clock.
+    deadline=monotonic()+180
+    while window(wall_ms())==slot and monotonic()<deadline:
+        sleeper(min(.25,max(0,deadline-monotonic())))
+        if window(wall_ms())!=slot or monotonic()>=deadline:
+            break
+        try:
+            acquire(fd,LOCK_EX|LOCK_NB)
+            return
+        except BlockingIOError:
+            continue
+    raise BlockingIOError("D632 funding start slot closed or lock still busy")
+
+
+@contextmanager
+def history_lease(*,retry_funding=False):
     # Never create or replace the existing cross-executor lock.
     fd=_owner_file(LOCK.parent,LOCK.name)
     try:
-        flock(fd,LOCK_EX|LOCK_NB)
+        _acquire_history_fd(fd,retry_funding=retry_funding)
         yield
     finally:
         os.close(fd)
@@ -465,7 +519,7 @@ def initialize(a):
 def tick():
     # Reading state and all mutations are serialized by the original history lock.
     try:
-        with history_lease():
+        with history_lease(retry_funding=True):
             state=read_state()
             review=read_review(STATE,state)
             independent_mark=review is not None

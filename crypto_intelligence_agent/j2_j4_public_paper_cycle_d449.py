@@ -8,6 +8,7 @@ The caller must connect D449 to the existing validated D386/WS supervisors.
 """
 from __future__ import annotations
 
+from collections import deque
 from contextlib import ExitStack
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_DOWN, localcontext
@@ -159,6 +160,49 @@ def _read_observed_opens(path: Path):
         return tuple(items)
 
 
+class _FairCycleLock:
+    """FIFO admission to the existing reentrant, single-writer cycle lock.
+
+    A hot ticker must not repeatedly overtake an already waiting durable
+    close. No event, risk check, journal write or callback is moved outside
+    the serialized region. Reentrant calls by the current owner remain safe.
+    """
+    def __init__(self):
+        self._condition = threading.Condition(threading.Lock())
+        self._owner = None
+        self._depth = 0
+        self._waiters = deque()
+
+    def __enter__(self):
+        ident = threading.get_ident()
+        with self._condition:
+            if self._owner == ident:
+                self._depth += 1
+                return self
+            ticket = object()
+            self._waiters.append(ticket)
+            try:
+                self._condition.wait_for(
+                    lambda: self._owner is None and self._waiters[0] is ticket)
+            except BaseException:
+                self._waiters.remove(ticket)
+                self._condition.notify_all()
+                raise
+            self._waiters.popleft()
+            self._owner = ident
+            self._depth = 1
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        with self._condition:
+            if self._owner != threading.get_ident() or self._depth <= 0:
+                raise RuntimeError("D632 unowned PAPER cycle lock")
+            self._depth -= 1
+            if self._depth == 0:
+                self._owner = None
+                self._condition.notify_all()
+
+
 class PublicPaperCycle:
     """Route all held exits first; only then admit NEW PAPER entries.
 
@@ -200,7 +244,7 @@ class PublicPaperCycle:
         self._config = config
         self._contract = contract_for_quote
         self._risk = risk_for_quote
-        self._lock = threading.RLock()
+        self._lock = _FairCycleLock()
         self._closes: dict[str, tuple[int, int]] = {}
         self._ranked: tuple[_Candidate, ...] = ()
         self._prepared_close_ms: int | None = None
@@ -236,6 +280,12 @@ class PublicPaperCycle:
         self._positions = SQLitePaperPositionJournal(self._home / _JOURNAL)
         self._reload_held()
         self.recover_observed_openings()
+
+    @property
+    def held_symbols(self) -> frozenset[str]:
+        """Only remaining routed PAPER positions, not the research universe."""
+        with self._lock:
+            return self._router.monitored_symbols if self._router else frozenset()
 
     @property
     def monitored_symbols(self) -> frozenset[str]:

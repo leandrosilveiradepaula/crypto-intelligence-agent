@@ -125,7 +125,7 @@ def run_finite_n50_paper_streams(
     receive_buffers = []
     injections = kline_session_factory is not None
     if handoff_evidence is not None:
-        from .j4_held_warmup_handoff_d626 import HeldWarmupHandoff
+        from .j4_held_warmup_handoff_d626 import HeldWarmupHandoff, persist_handoff
         if (injections or type(handoff_evidence) is not HeldWarmupHandoff
                 or handoff_evidence.main_expected is None or handoff_evidence.joined_ms is None
                 or (handoff_evidence.worker is not None and handoff_evidence.worker.is_alive())):
@@ -217,9 +217,14 @@ def run_finite_n50_paper_streams(
             return
         funding_capture.observe(quote)
         try:
-            cycle.on_public_quote(quote)
-            if handoff_evidence is not None:
-                handoff_evidence.witness_primary(quote)
+            outcome = cycle.on_public_quote(quote)
+            if (handoff_evidence is not None
+                    and outcome not in ("held_quote_noncausal_abstained",
+                                        "noncohort_quote_ignored",
+                                        "stale_exchange_quote_abstain")
+                    and handoff_evidence.witness_primary(quote)):
+                # At most first + complete scope writes, not one fsync per tick.
+                persist_handoff(cycle._home,handoff_evidence)
         except Exception as exc:
             # Propagate rather than retry/ignore an unknown financial error.
             # Only fixed stage labels reach status/Console, never error text.
@@ -557,7 +562,8 @@ def run_dynamic_public_paper_lease_once(
     if risk_home is not None and contract_source is not None:
         contract_source.queue_risk_symbols(cycle.monitored_symbols)
     if handoff is not None:
-        handoff.begin_main(cycle.monitored_symbols)
+        handoff.begin_main(cycle.held_symbols)
+        persist_handoff(private_paper_directory,handoff)
     stage("dual_streams")
     lease = run_finite_n50_paper_streams(
         cycle=cycle, scope=pinned.selected.scope,

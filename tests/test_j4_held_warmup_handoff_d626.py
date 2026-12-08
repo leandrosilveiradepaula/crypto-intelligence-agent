@@ -62,3 +62,19 @@ class HeldWarmupTests(TestCase):
         self.assertEqual(h.report()["handoff_pairs_missing_witness"],1)
         with self.assertRaises(DataValidationError):
             h.begin_main(frozenset())
+
+    def test_live_checkpoint_only_first_and_complete_held_scope(self):
+        q=inputs("LONG")["quote"]
+        q=replace(q,mark_observed_at_ms=q.exchange_at_ms)
+        h=HeldWarmupHandoff(initial_symbols=frozenset(),operation=lambda s,w:None,
+                            wall_ms=lambda:q.received_at_ms).start()
+        h.stop_and_join()
+        symbols=frozenset({q.symbol,'ETHUSDT','SOLUSDT'})
+        h.begin_main(symbols)
+        self.assertFalse(h.witness_primary(replace(q,symbol='XRPUSDT')))
+        self.assertTrue(h.witness_primary(q))
+        self.assertFalse(h.witness_primary(q))
+        self.assertFalse(h.witness_primary(replace(q,symbol='ETHUSDT')))
+        self.assertTrue(h.witness_primary(replace(q,symbol='SOLUSDT')))
+        self.assertEqual(h.report()['primary_held_symbols_with_fresh_mark'],3)
+        self.assertFalse(h.report()['uninterrupted_coverage_verified'])

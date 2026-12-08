@@ -15,7 +15,7 @@ from crypto_intelligence_agent.j4_paper_portfolio_finance_d619 import read_trace
 from crypto_intelligence_agent.j4_automatic_entry_materializer_d448 import _read_routes,_expected_route
 from crypto_intelligence_agent.paper_open_health import audit_paper_open_health,PaperProtectionState
 from crypto_intelligence_agent.j4_paper_recent_funding_d621 import read_frozen_plan,confirm_frozen_inventory,assess_recent_funding
-from crypto_intelligence_agent.j4_recent_funding_supervision_d624 import load_batch,read_activation
+from crypto_intelligence_agent.j4_recent_funding_supervision_d624 import BatchState,ACTIVATION_SCHEMA,load_batch,read_activation
 from crypto_intelligence_agent.market_data import DataValidationError
 from crypto_intelligence_agent.paper_order_store import SQLitePaperOrderJournal,_TABLES as OT,_VERSION as OV
 from crypto_intelligence_agent.paper_position_reservations import _TABLES as PT,_VERSION as PV
@@ -25,6 +25,7 @@ from scripts.run_j2_j4_public_paper_resident_d453 import read_owner_paper_policy
 from scripts.run_j3_local_supervisor_d558 import read_state,STATE
 
 PLAN="c75970add1977a13cee71c57b5968f8b3a71b6ab83011d578e2504277ed9fdcc"
+D628_PREDECESSOR="7995f10ad57df81c3654a59810ff60f68a7d4147"
 BASE=Path("/home/cia-probe/agent")
 PAPER=BASE/"d487-profile-20261123/paper_live"
 POLICY=PAPER.parent/"strategy.json"
@@ -83,12 +84,32 @@ def compatible_held_report(*,traces,health,manifest,expected):
             "legacy_route_scope_only":True,"native_stop_verified":False,
             "continuous_coverage_verified":False}
 
-def check(*,compatible_held=False):
+def successor_funding_snapshot(batch,activation,predecessor):
+    """Read-only evidence for a successor, not permission to acquire funding.
+
+    Keep the exact frozen cohort, last claim, counters and terminal status.
+    An interrupted inflight batch needs separate owner review, not migration.
+    """
+    require(predecessor==D628_PREDECESSOR)
+    require(activation=={"schema":ACTIVATION_SCHEMA,"plan_sha256":PLAN,
+                         "motor_commit":predecessor})
+    require(type(batch) is BatchState and batch.plan_sha256==PLAN
+            and batch.mode in ("ready","halted","complete","complete_with_gaps"))
+    return {"predecessor_commit":predecessor,"funding_batch_sha256":sha256(batch.encode()).hexdigest(),
+            "funding_batch_mode":batch.mode,"funding_batch_reason":batch.reason,
+            "funding_batches":batch.batches,"historical_funding_gets":batch.public_gets,
+            "funding_last_slot_ms":batch.last_slot_ms,"funding_deadline_ms":batch.deadline_ms,
+            "funding_reset_authorized":False,"funding_retry_authorized":False}
+
+def check(*,compatible_held=False,successor_of_commit=None):
     require(os.name=="posix" and os.geteuid()!=0 and os.getuid()==os.geteuid())
     home=_private_directory(PAPER)
     policy=read_owner_paper_policy(POLICY)
     # A release of code must not silently activate a winner/runner policy.
     require(not policy.exits.protect_partial_profit)
+    if successor_of_commit is not None:
+        require(compatible_held is True and successor_of_commit==D628_PREDECESSOR
+                and policy.limits.portfolio_budget is None and policy.runner_trailing is None)
     profile_sha=sha256(POLICY.read_bytes()).hexdigest()
     before=preflight_paper_owner(paper_directory=PAPER,policy_file=POLICY)
     traces,digest=read_traces(home)
@@ -103,8 +124,13 @@ def check(*,compatible_held=False):
     annual_ok=(state.mode in ("complete","halted") and rest_allowed(state,time.time_ns()//1_000_000)
                and state.reason in ("annual_acquisition_complete","preflight_incomplete","no_progress"))
     batch=load_batch(STATE,PLAN)
-    require(batch.mode=="ready" and batch.batches==0 and batch.public_gets==0)
-    require(read_activation() is None)
+    activation=read_activation()
+    successor=None
+    if successor_of_commit is None:
+        require(batch.mode=="ready" and batch.batches==0 and batch.public_gets==0)
+        require(activation is None)
+    else:
+        successor=successor_funding_snapshot(batch,activation,successor_of_commit)
     intents,pending,idigest=intent_inventory(home)
     held=None
     if compatible_held:
@@ -128,6 +154,9 @@ def check(*,compatible_held=False):
         require(_inventory_digest(_inventory(db))==digest)
     require(intent_inventory(home)==(intents,pending,idigest))
     require(sha256(POLICY.read_bytes()).hexdigest()==profile_sha)
+    if successor is not None:
+        require(successor_funding_snapshot(load_batch(STATE,PLAN),read_activation(),
+                                           successor_of_commit)==successor)
     active=sum(t.remaining>0 for t in traces)
     require(before["historical_position_count"]==len(traces)
             and before["current_session_open_positions"]==active)
@@ -143,6 +172,7 @@ def check(*,compatible_held=False):
             **({"compatible_held_evidence":held,
                 "ready_for_compatible_held_selection":annual_ok and pending==0 and held["eligible"]}
                if compatible_held else {}),
+            **({"successor_funding_evidence":successor} if successor is not None else {}),
             "read_only":True,"public_gets":0,"orders_sent":False}
 
 def main():
@@ -150,7 +180,11 @@ def main():
     p.add_argument("--confirm-owner-readonly",action="store_true",required=True)
     p.add_argument("--check-compatible-held",action="store_true",
                    help="D628 explicit read-only evidence for separately approved held code selection")
+    p.add_argument("--successor-of-commit",choices=(D628_PREDECESSOR,),
+                   help="Rehearse successor of installed D628, preserve its funding state")
     a=p.parse_args()
-    print(json.dumps(check(compatible_held=a.check_compatible_held),sort_keys=True,separators=(",",":")))
+    print(json.dumps(check(compatible_held=a.check_compatible_held,
+                           successor_of_commit=a.successor_of_commit),
+                     sort_keys=True,separators=(",",":")))
 if __name__=="__main__":
     main()

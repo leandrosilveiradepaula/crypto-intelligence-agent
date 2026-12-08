@@ -542,6 +542,24 @@ def run_resident_paper_observer(
                 "missing_or_stale_tier","at_or_beyond_conditional_threshold",
                 "complete_active_reference_coverage","minimum_conditional_distance_pct",
                 "account_risk_tier_verified","liquidation_verified","orders_sent") if k in tier}
+            # D631 provenance is count-only; an unknown key or text cannot
+            # become private owner output, even on an injected lease.
+            for k in ("positions_using_formula_reconciled_schedule",
+                      "positions_threshold_deduction_derived",
+                      "positions_threshold_deduction_published"):
+                if type(tier.get(k)) is int and 0<=tier[k]<=4096:
+                    tier_summary[k]=tier[k]
+            if tier.get("deduction_reference_method")=="bybit_usdt_progressive_maintenance_formula":
+                tier_summary["deduction_reference_method"]=tier["deduction_reference_method"]
+            if tier.get("derived_deductions_are_published") is False:
+                tier_summary["derived_deductions_are_published"]=False
+            relations=tier.get("original_stop_relations")
+            if type(relations) is dict:
+                tier_summary["original_stop_relations"]={
+                    k:relations[k] for k in ("no_adverse_room_in_scenario",
+                        "stop_not_adverse_to_entry","liquidation_at_or_before_stop",
+                        "stop_before_liquidation")
+                    if type(relations.get(k)) is int and 0<=relations[k]<=4096}
             try:
                 _atomic_private_write(home,"paper-last-tier-reference-d625.json",
                     json.dumps({"schema":"d625-last-paper-tier-reference-v1",

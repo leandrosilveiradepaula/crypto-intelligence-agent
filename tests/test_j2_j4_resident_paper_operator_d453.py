@@ -426,6 +426,39 @@ class ResidentPaperOperatorTests(unittest.TestCase):
             "paper_cycle_callback_failed",
         )
 
+    def test_d632_tier_projection_retains_safe_provenance(self):
+        tier={
+            "status":"conditional_reference_complete","active_positions":3,
+            "positions_with_threshold":3,
+            "positions_using_formula_reconciled_schedule":3,
+            "positions_threshold_deduction_derived":2,
+            "positions_threshold_deduction_published":1,
+            "deduction_reference_method":"bybit_usdt_progressive_maintenance_formula",
+            "derived_deductions_are_published":False,
+            "original_stop_relations":{"stop_before_liquidation":3,"PRIVATE_SYMBOL":1,
+                                       "liquidation_at_or_before_stop":"SECRET"},
+            "account_risk_tier_verified":False,"liquidation_verified":False,"orders_sent":False,
+        }
+        primary={"status":"finite_public_paper_research_closed","orders_sent":False,
+                 "d625_tier_reference_at_lease_end":tier}
+        run_resident_paper_observer(
+            private_j2_directory=self.j2,private_paper_directory=self.paper,
+            config=SETTINGS,policy=ResidentPaperRunPolicy(self.budget,0,1),
+            primary_lease=lambda:primary,
+            held_fallback_lease=lambda:{"status":"no_held_paper_positions","orders_sent":False},
+            sleep=lambda _:None,clock_ms=lambda:1_800_000_000_000,
+            should_stop=lambda:False,**self.flags)
+        path=self.paper/"paper-last-tier-reference-d625.json"
+        report=json.loads(path.read_text())
+        reference=report["reference"]
+        self.assertEqual(reference["positions_threshold_deduction_derived"],2)
+        self.assertEqual(reference["positions_threshold_deduction_published"],1)
+        self.assertFalse(reference["derived_deductions_are_published"])
+        self.assertEqual(reference["original_stop_relations"],{"stop_before_liquidation":3})
+        self.assertNotIn("PRIVATE_SYMBOL",path.read_text())
+        self.assertNotIn("SECRET",path.read_text())
+        self.assertFalse(report["orders_sent"])
+
     def test_private_diagnostic_never_echoes_unknown_provider_error(self):
         def broken():
             raise RuntimeError("SECRET_PRIVATE_VENUE_DATA")
