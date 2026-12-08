@@ -49,7 +49,7 @@ def run(out_dir):
                     policy.chmod(0o600)
                     # A deliberately high-precision existing bps, not a recommendation.
                     raw=json.loads(policy.read_text())
-                    raw["paper"]["target_distances_bps"][0]="100.123456789"
+                    raw["paper"]["target_distances_bps"][0]="100.123456"
                     policy.write_text(json.dumps(raw),encoding="ascii")
                     initial=snapshot(policy)
                     calls=[];posts=[];forbidden=[];errors=[]
@@ -140,6 +140,7 @@ def run(out_dir):
                     expect(page.locator("#finance-metrics")).to_contain_text("Incompleto")
                     expect(page.locator("#finance-status")).to_contain_text("17 consultas pendentes")
                     page.locator("#financeiro").screenshot(path=str(out_dir/f"finance-{width}.png"))
+                    page.locator("#p-stop_roi").fill("25.12345678")
                     page.locator("#p-target-count").select_option("1")
                     page.locator("#p-partial1").fill("100")
                     page.locator("#p-trailing-enabled").uncheck()
@@ -150,6 +151,7 @@ def run(out_dir):
                     expect(page.locator("#status")).to_contain_text("Perfil salvo")
                     actual=snapshot(policy)
                     assert len(posts)==3 and len(actual["paper"]["tranches"])==1
+                    assert actual["paper"]["stop_distance_bps"]=="50.246914"
                     assert "risk" not in actual and "runner_trailing" not in actual["paper"]
                     assert "protect_partial_profit" not in actual["paper"]
                     expect(page.locator("#p-exit-step2")).to_be_hidden()

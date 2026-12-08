@@ -37,7 +37,19 @@ function formatted(v) {
   return x.toFixed(8).replace(/0+$/,"").replace(/\.$/,"");
 }
 function priceBpsFromMarginRoi(roi, leverage) {
-  return formatted(Number(roi) * 100 / leverage);
+  // ROI has up to 8 fractional places. Multiplication by 100 and
+  // conversion to 6 fractional bps cancels exactly: scaled ROI / leverage.
+  // Round only the new rate, half-even at the engine's six-place boundary.
+  const text=String(roi);
+  if(!/^(?:0|[1-9]\d*)(?:\.\d{1,8})?$/.test(text)||
+     !Number.isInteger(leverage)||leverage<1) throw new Error("ROI ou alavancagem inválidos.");
+  const [whole,frac=""]=text.split(".");
+  const numerator=BigInt(whole)*100000000n+BigInt(frac.padEnd(8,"0"));
+  const div=BigInt(leverage), rem=numerator%div;
+  let units=numerator/div;
+  if(rem*2n>div || (rem*2n===div && units%2n===1n)) units++;
+  const decimals=String(units%1000000n).padStart(6,"0").replace(/0+$/,"");
+  return String(units/1000000n)+(decimals?"."+decimals:"");
 }
 function marginRoiFromPriceBps(bps, leverage) {
   return formatted(Number(bps) * leverage / 100);
@@ -180,9 +192,10 @@ function refreshStopNote(){
   const root=$("p-stop-risk-note");
   try{
     const leverage=integer("p-leverage",100,1);
-    const roi=Number(numeric("p-stop_roi",leverage*10));
-    if(!(roi>0)) throw new Error("Informe um stop positivo.");
-    const move=(roi/leverage).toLocaleString("pt-BR",{maximumFractionDigits:8});
+    const bps=Number(originalOrConvertedRoi("p-stop_roi",snapshot?.paper?.stop_distance_bps,leverage));
+    if(!(bps>0)) throw new Error("Informe um stop positivo.");
+    const roi=bps*leverage/100;
+    const move=(bps/100).toLocaleString("pt-BR",{maximumFractionDigits:8});
     root.textContent="Distância bruta do stop: "+move+"% do preço. "+
       (roi>=100?"O movimento pode consumir ou superar a margem inicial antes dos custos. A liquidação pode ocorrer antes do stop. ":"Custos e liquidação não estão incluídos nessa distância. ")+
       "Simulação PAPER; não garante execução nem proteção.";
