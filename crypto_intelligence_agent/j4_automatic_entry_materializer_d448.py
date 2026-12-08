@@ -512,7 +512,7 @@ def _expected_route(planned: dict) -> dict:
     return route
 
 
-def _closed_archive_matches_plan(home: Path, planned: dict) -> bool:
+def _closed_archive_matches_plan(home: Path, planned: dict, *, manifest=None) -> bool:
     """Recognize terminal D502 custody; never resurrect a historical route.
 
     D502 checks the archive digest, owner and reconciled AUTO4 closure.
@@ -526,8 +526,8 @@ def _closed_archive_matches_plan(home: Path, planned: dict) -> bool:
         return False
     if archived != _expected_route(planned):
         raise DataValidationError("D613 archived PAPER route conflicts with saved plan")
-    named = [x for x in _read_route_manifest(home)
-             if x["position_id"] == planned["position_id"]]
+    rows = _read_route_manifest(home) if manifest is None else manifest
+    named = [x for x in rows if x["position_id"] == planned["position_id"]]
     if named and (len(named) != 1 or named[0] != archived):
         raise DataValidationError("D613 manifest conflicts with closed archive")
     return True
@@ -725,6 +725,116 @@ def recover_expired_paper_open(*, private_paper_directory: Path, expected_create
         os.close(lock)
 
 
+def _require_materialized_open(saved):
+    """The same immutable full-FILL contract for recovery and materialization."""
+    if (saved.snapshot.status is not PaperOrderStatus.FILLED
+            or len(saved.events) != 1
+            or saved.events[0].kind is not PaperOrderEventKind.FILL
+            or not saved.events[0].event_id.startswith(_FILL_PREFIX)
+            or saved.events[0].filled_units != saved.intent.requested_units
+            or saved.snapshot.filled_total_units != saved.intent.requested_units):
+        raise DataValidationError("D448 unresolved or foreign OPEN; never infer fill")
+
+
+def inspect_observed_open_recovery(home: Path):
+    """Verify existing registrations once per recovery, never infer a fill.
+
+    D425 serializes this bounded pass with the existing PAPER writers. Use
+    independent checked RO AUTO2/AUTO4 snapshots, not a persistent cache or
+    a cross-database atomicity claim. A missing position/route or a pending
+    opening must still go through the original materializer. Reuse D502
+    verification, the original immutable plan comparison and full AUTO4
+    replay; do not exempt a CLOSED row merely because an archive exists.
+    """
+    from .paper_position_inspection import _read_database
+    from .paper_order_store import _TABLES as OT, _VERSION as OV
+    from .paper_position_reservations import (
+        _TABLES as PT, _VERSION as PV, _PaperRecord, _balance,
+        _verify_original_registration,
+    )
+    from .paper_open_health import _order_margin_receipts
+    home = _private_directory(home)
+    lock = _owner_locked(home)
+    try:
+        order_path, position_path = _paths(home)
+        if order_path.resolve(strict=True) == position_path.resolve(strict=True):
+            raise DataValidationError("D634 independent PAPER journals required")
+        manifest = _read_routes(home)
+        by_position = {r["position_id"]: r for r in manifest}
+        if len(by_position) != len(manifest):
+            raise DataValidationError("D634 duplicate PAPER route")
+        results = []
+        with _read_database(order_path, OT, "paper_order_meta", OV) as orders, \
+             _read_database(position_path, PT, "paper_position_meta", PV) as positions:
+            names = orders.execute(
+                "SELECT intent_id FROM paper_order_intents WHERE effect='OPEN' "
+                "AND intent_id LIKE 'fixture_observed_open_%' "
+                "ORDER BY intent_id LIMIT 4097"
+            ).fetchall()
+            if len(names) > 4096:
+                raise DataValidationError("D449 open intent inventory over bounded limit")
+            receipts = _order_margin_receipts(orders)
+            for row in names:
+                entry = SQLitePaperOrderJournal._checked_entry(orders, row["intent_id"])
+                intent = entry.intent
+                if not intent.intent_id.startswith("fixture_observed_open_"):
+                    raise DataValidationError("D449 wrong observed PAPER intent")
+                if entry.snapshot.status not in (PaperOrderStatus.PENDING, PaperOrderStatus.FILLED):
+                    continue
+                if entry.snapshot.status is PaperOrderStatus.PENDING:
+                    results.append((entry, None))
+                    continue
+                _plan_filename(intent.intent_id)
+                receipt = receipts.get(intent.intent_id)
+                if receipt is None:
+                    raise DataValidationError("D448 missing PRE11 receipt")
+                receipt.verify_intent(intent)
+                planned = _read_plan(home, intent, receipt)
+                policy = _read_policy(planned["policy"])
+                archived = _closed_archive_matches_plan(home, planned, manifest=manifest)
+                _require_materialized_open(entry)
+                pid = planned["position_id"]
+                named = by_position.get(pid)
+                if named is not None and named != _expected_route(planned):
+                    raise DataValidationError("D448 existing PAPER route conflicts with saved plan")
+                present = positions.execute(
+                    "SELECT 1 FROM paper_positions WHERE position_id=?", (pid,)
+                ).fetchone()
+                if present is None:
+                    if archived or named is not None:
+                        raise DataValidationError("D634 route without existing PAPER position")
+                    results.append((entry, None))
+                    continue
+                expected = _PaperRecord(
+                    pid, planned["plan_version"], policy.synthetic_lot_step_units,
+                    intent, entry.events, SyntheticExitPlan(
+                        intent.requested_units, policy.tranches, policy.runner_floor_percent),
+                    entry.events[0].event_at_ms, (), receipt,
+                )
+                _balance(expected)
+                old = SQLitePaperPositionJournal._read(positions, pid)
+                _verify_original_registration(old, expected)
+                view = _balance(old)
+                if (view.opening_intent_id != intent.intent_id
+                        or view.leverage_at_intent != receipt.leverage_at_intent
+                        or view.requested_margin_quote != receipt.requested_margin_quote
+                        or view.plan_version != planned["plan_version"]):
+                    raise DataValidationError("D448 position receipt or plan does not match")
+                if archived:
+                    if (view.confirmed_remaining_units != 0
+                            or view.reserved_unfilled_units != 0
+                            or view.filled_exit_units != view.initial_confirmed_units):
+                        raise DataValidationError("D613 archived PAPER closure changed")
+                    results.append((entry, "paper_closed_position_already_archived"))
+                elif named is not None:
+                    results.append((entry, "paper_position_routed_for_continuous_held_monitor"))
+                else:
+                    results.append((entry, None))
+        return tuple(results)
+    finally:
+        os.close(lock)
+
+
 def materialize_observed_paper_entry(
     *, private_paper_directory: Path, intent_id: str,
     quote: BybitTickerQuote | None, as_of_ms: int,
@@ -896,13 +1006,7 @@ def materialize_observed_paper_entry(
                     return _report("paper_entry_fill_health_denied")
                 raise
             wrote_fill = True
-        if (saved.snapshot.status is not PaperOrderStatus.FILLED
-                or len(saved.events) != 1
-                or saved.events[0].kind is not PaperOrderEventKind.FILL
-                or not saved.events[0].event_id.startswith(_FILL_PREFIX)
-                or saved.events[0].filled_units != saved.intent.requested_units
-                or saved.snapshot.filled_total_units != saved.intent.requested_units):
-            raise DataValidationError("D448 unresolved or foreign OPEN; never infer fill")
+        _require_materialized_open(saved)
         plan = SyntheticExitPlan(
             initial_units=saved.intent.requested_units,
             tranches=policy.tranches,

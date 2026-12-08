@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## D634 — reduzir lacuna de transição do motor (08/12/2026)
+
+J4/J6: D633 efetivo, funding congelado completo, N50 J1 50/50, handoff held 2/2 com gap máximo116900ms. Validar recuperação consolidada de histórico sem múltiplos replays integrais, mantendo caminho original de recuperação incompleta. Testar arquivos adulterados, registro, crash, rota ausente, comparação sobre cópia real e tempo; observar primeiro fechamento D633 antes de novo release. Sem custo, ordens, perfil ou estratégia novos.
+
 ## D633 — seleção única da conclusão financeira (08/12/2026)
 
 J2/J4/J6: integrar D632 e preparar sucessor D628 no mesmo pacote, ensaio/CI/pins, gate administrativo local, depois comprovar execução nova e continuidade. Sem mudança de estratégia ou perfil; sem restart nem reset de funding. Ver docs/J4_FINANCIAL_SUCCESSOR_D633.md.

@@ -1,5 +1,9 @@
 # STATUS — Crypto Intelligence Agent
 
+## 08/12/2026 — D633 em execução e plano funding concluído
+
+Motor PID1187932/cwd D633, interlock true, D624 complete 219/219 condicionais/75 GETs/0 pendentes. N50 J1 13:00UTC 50/50. Handoff D633 2/2 pares de marks e join comprovados, lacuna máxima116.9s; coorte PAPER D633 ainda aguarda fechamento14:00UTC. D634 candidato acelera recuperação das operações existentes com as mesmas validações e nenhum novo ledger; sem release. Não declarar cobertura contínua, funding global ou rentabilidade.
+
 ## 08/12/2026 — conclusão financeira, publicação em preparação
 
 D629–D631 integradas em código; D632 validada em owner (107/107 e 47/47), preflight 3 posições abertas compatíveis. D633 prepara sucessor de código único, preservando diário e funding. D628 continua operacional; CI e gate local pendentes. Não declarar cobertura contínua, funding resolvido ou rentabilidade.

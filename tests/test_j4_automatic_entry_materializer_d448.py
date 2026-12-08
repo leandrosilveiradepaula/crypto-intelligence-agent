@@ -518,9 +518,18 @@ class D448PaperLifecycleTests(unittest.TestCase):
         scope,_=scope_and_symbols()
         history=self.home/"fixture-closed.sqlite"
         SQLiteOfflineClosedStreamJournal.create(history)
-        cycle=PublicPaperCycle(scope=scope,closed_journal_path=history,
-            private_paper_directory=self.home,config=SETTINGS,
-            contract_for_quote=contract,risk_for_quote=paper_risk)
+        # Both prior registrations are already durable. D634 must validate
+        # them, not recreate them or write an unnecessary route.
+        from crypto_intelligence_agent.j4_automatic_entry_materializer_d448 import inspect_observed_open_recovery
+        with patch.object(SQLitePaperPositionJournal,"create_position",
+                          side_effect=AssertionError("already registered")):
+            states=inspect_observed_open_recovery(self.home)
+            self.assertEqual({state for _,state in states},{
+                "paper_closed_position_already_archived",
+                "paper_position_routed_for_continuous_held_monitor"})
+            cycle=PublicPaperCycle(scope=scope,closed_journal_path=history,
+                private_paper_directory=self.home,config=SETTINGS,
+                contract_for_quote=contract,risk_for_quote=paper_risk)
         self.assertEqual(cycle._router.monitored_position_ids,(new_pid,))
         self.assertEqual(cycle.sanitized_report()["event_counts"]["recovered_archived_position"],1)
         self.assertEqual(self.positions.load(pid),closed)
@@ -541,9 +550,60 @@ class D448PaperLifecycleTests(unittest.TestCase):
         path.write_bytes(json.dumps(obj).encode("ascii"))
         with self.assertRaisesRegex(DataValidationError,"archived PAPER route conflicts"):
             self.complete(old,None,later.received_at_ms+2)
+        with self.assertRaisesRegex(DataValidationError,"archived PAPER route conflicts"):
+            inspect_observed_open_recovery(self.home)
         self.assertEqual((self.home/"paper-routes.json").read_bytes(),before)
         self.assertEqual(self.positions.load(new_pid),active_before)
         path.write_bytes(original)
+
+    def test_d634_recovery_requires_exact_registration_and_route(self):
+        from crypto_intelligence_agent.j4_automatic_entry_materializer_d448 import inspect_observed_open_recovery
+        intent,args=self.pending()
+        self.arm(intent)
+        q=self.fill_quote(args)
+        self.assertEqual(inspect_observed_open_recovery(self.home)[0][1],None)
+        self.complete(intent,q,q.received_at_ms)
+        manifest=self.home/"paper-routes.json"
+        original=manifest.read_bytes()
+        plan=next(self.home.glob("paper-entry-plan-*"))
+        original_plan=plan.read_bytes()
+        self.assertEqual(inspect_observed_open_recovery(self.home)[0][1],
+                         "paper_position_routed_for_continuous_held_monitor")
+        # Missing route still takes the original repair path, never creates
+        # another FILL or assumes a route was restored.
+        manifest.unlink()
+        self.assertIsNone(inspect_observed_open_recovery(self.home)[0][1])
+        recovered=self.complete(intent,None,q.received_at_ms+1)
+        self.assertEqual(recovered["status"],"paper_position_routed_for_continuous_held_monitor")
+        self.assertFalse(recovered["hypothetical_open_fill_written"])
+        self.assertEqual(manifest.read_bytes(),original)
+        from crypto_intelligence_agent.paper_position_reservations import _verify_original_registration
+        with patch("crypto_intelligence_agent.paper_position_reservations._verify_original_registration",
+                   side_effect=DataValidationError("fixture immutable registration conflict")):
+            with self.assertRaisesRegex(DataValidationError,"immutable registration conflict"):
+                inspect_observed_open_recovery(self.home)
+        # A valid-looking route cannot stand in for a corrupt original plan.
+        plan.write_bytes(b"{}")
+        with self.assertRaises(DataValidationError):
+            inspect_observed_open_recovery(self.home)
+        plan.write_bytes(original_plan)
+        self.assertEqual(manifest.read_bytes(),original)
+        self.assertEqual(len(self.orders.load(intent).events),1)
+
+    def test_d634_missing_autofour_registration_requires_original_recovery(self):
+        from crypto_intelligence_agent.j4_automatic_entry_materializer_d448 import inspect_observed_open_recovery
+        intent,args=self.pending()
+        self.arm(intent)
+        q=self.fill_quote(args)
+        with patch.object(SQLitePaperPositionJournal,"create_position",side_effect=OSError("fixture crash")):
+            with self.assertRaises(OSError):
+                self.complete(intent,q,q.received_at_ms)
+        self.assertEqual(self.orders.load(intent).snapshot.status,PaperOrderStatus.FILLED)
+        self.assertIsNone(inspect_observed_open_recovery(self.home)[0][1])
+        recovered=self.complete(intent,None,q.received_at_ms+1)
+        self.assertEqual(recovered["status"],"paper_position_routed_for_continuous_held_monitor")
+        self.assertFalse(recovered["hypothetical_open_fill_written"])
+        self.assertEqual(len(self.orders.load(intent).events),1)
 
     def test_manifest_routes_still_get_protective_stop_first(self):
         intent, args = self.pending()
