@@ -1,5 +1,9 @@
 # STATUS — Crypto Intelligence Agent
 
+## 08/12/2026 — D641 pacote coordenado pronto para CI/revisão
+
+D639/D640/D641 reunidos na #856. 84/84 testes owner PASS, preflight real compatível, painel financeiro v2/v3 em cópia validado (242 reconciliadas,4 pendentes incorporadas ao lote de3 consultas), nenhuma alteração real. Instalador único preparado, gate local root/TTY e limites explícitos ainda necessários. D636 e D637 permanecem ativos; CI geral pendente, browser aprovado no código ensaiado. Acesso móvel não comprovado; nenhum live/custo.
+
 ## 08/12/2026 — D640 candidata, funding automático
 
 Motor D636/painel D637 ativos; D639 integrada com CI pós-merge verde. D640 código e preflight owner63/63 PASS, 242 legadas/95 GETs preservados, quatro fechadas elegíveis/três consultas iniciais. Estado v3 não criado e autorização antiga intacta. UI distingue cobertura de fechadas e fora dos lotes. CI/revisão/publicação coordenada pendentes; acesso móvel autenticado ainda não testado. Sem ordens ou custo.

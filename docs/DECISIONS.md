@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 08/12/2026 — D641 seleção única de motor, painel e funding incremental
+
+Reunir D639/D640/D641 no mesmo pacote de produto, sem publicar D639 isoladamente. Reusar os helpers D627/D638 com pins comprovados. Painel dual v2/v3 primeiro sob lock do perfil e pesquisa idle; rollback somente override do painel antes de receipt. Depois guard/supervisor/motor/marker v3 sob D539/perfil, validar compatibilidade de rotas/diário e estados legados, inicializar estado rolling antes de marker, conservar rotação natural; rollback somente antes do drop de motor, após fronteira revisar sem desfazer motor possivelmente ativo. A autorização usa limites explícitos e conserva identidade em repin; valores usados em fixture não são seleção real. Corrigir hint de lock para novos lotes rolling sem criar timer, janela ou retry de GET. Não alterar perfil, estratégia, J1, SSH, ordens ou custo. Ver docs/J4_COORDINATED_ROLLING_RELEASE_D641.md.
+
 ## 08/12/2026 — D640 continuidade financeira sem deploy por coorte
 
 Autorização root v3 explícita ancora lotes legados completos, caps de lotes/posições/GETs, preserva v1/v2; supervisor existente D558 sob D539 congela somente fechadas elegíveis mais antigas disjuntas. Estado e claim em arquivo atômico separado, plano content-addressed durável antes do append, nenhum reset/recuperação implícita se estado faltar; halted/gaps não ultrapassados. Repin somente motor mantém autorização e estado, mas exige interlock real; alteração de política exige migração revisada, não zerar contador. Painel lê cadeia e distingue consultas pendentes de fechadas ainda fora. Sem novo timer, rede independente, estratégia, perfil ou ordens. Limites do ensaio não são parâmetros aprovados para release. Ver docs/J4_ROLLING_FUNDING_D640.md.

@@ -42,3 +42,17 @@ focais PASS, preflight D636 real compatível 246 posições/0 abertas/
 0 intents não finalizados; 242 funding legadas e 4 elegíveis/3 GETs
 pendentes, 95 GETs anteriores preservados, marker/estado inalterados.
 Nenhum GET de mercado ou execução de publicação durante o ensaio.
+
+## Evidências finais do código ensaiado
+
+Head f18d28d1de92e9184f69583a759be5048eb22418: job owner
+da00d78b2bdf4cb1a5bed71ead64560b exit0, 84/84 testes PASS, preflight
+real compatível: 246 posições, 0 abertas, 0 OPENs não finalizados, perfil
+inalterado, 242 legadas e 95 GETs preservados, 4 novas/3 GETs pendentes.
+Job bf6e38dfee6443a4a8d843389bc7edfb exit0: leitura financeira real v2
+comparada com fixture v3 vazia (mesmo resultado exceto flag), e v3 com
+novo lote em cópia privada. V3 pending: 242 reconciliadas/0 fora/3 GETs
+pendentes, pós-funding global null; valores pré-funding idênticos.
+Estado/evidência/perfil/diário reais preservados; estado v3 real ausente.
+Browser CI 48123943932 SUCCESS, geral 48123943776 ainda em execução
+na leitura. Seleção de produção PAPER e cliente móvel não executados.

@@ -109,6 +109,7 @@ class ContractTests(TestCase):
         self.assertEqual(sha256(obj.manifest(s.OLD_SUP,s.OLD,s.OLD_TREE)).hexdigest(),
                          "6045bc2f8071e15d42c445ad2c1b867429dd5c12fe819552f5efc9a42cbe39fc")
 
+    @skipUnless(os.name=="posix","Linux release requires the exact checkout blob bytes")
     def test_exact_reused_panel_helper_blob(self):
         h=Mock()
         root=Path(__file__).resolve().parents[1]
