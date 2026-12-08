@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 08/12/2026 — D638: publicação J5 isolada
+
+Publicar produto D637 exato, alterar apenas override do painel e acrescentar evidence-dir em leitura. Preservar 127.0.0.1:8766/Host, pesquisa idle e arquivos, perfil sob lock, rollback de override própria. Não depender de flat, slot de coleta ou restart motor. Reusar SSH autenticado não-root existente para dispositivo; nenhuma nova porta, proxy, VPN, chave ou gasto. Ver docs/J5_PANEL_PUBLICATION_D638.md.
+
 ## 08/12/2026 — D637 contrato de conclusão da interface
 
 Expor 1–8 alvos e bases de parciais, residual e proteção já suportados pelo motor, orçamento opcional completo sem defaults, edição explícita somente próximas sessões. Preservar bps do perfil quando ROI não foi editado. Polling leve de 10 registros recentes com todos os ativos fixados e API legada 50, paginação com revisão da ordenação; scorecard recente explicitamente parcial. Consulta financeira integral só sob demanda com banca de referência explícita; funding autorizado com path owner opt-in, nunca assumir zero nem saldo de conta. Sem novas pesquisas automáticas, sem mudança de perfil, motor, autenticação ou rede.
