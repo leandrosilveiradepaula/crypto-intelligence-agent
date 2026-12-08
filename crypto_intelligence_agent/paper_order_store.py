@@ -448,6 +448,12 @@ class SQLitePaperOrderJournal:
             if type(margin_receipt) is not PaperMarginIntentReceipt:
                 raise DataValidationError("typed PAPER margin receipt required")
             margin_receipt.verify_intent(intent)
+        if limits.portfolio_budget is not None:
+            terms=observation.portfolio_entry
+            if (margin_receipt is None or terms is None
+                    or terms.margin!=margin_receipt.requested_margin_quote
+                    or terms.leverage!=margin_receipt.leverage_at_intent):
+                raise DataValidationError("D629 budget admission requires matching PRE11 receipt")
         existing = conn.execute(
             "SELECT intent_id FROM paper_order_intents WHERE intent_id=?",
             (intent.intent_id,),

@@ -96,7 +96,7 @@ class IntrahourRunnerBridgeD395Tests(unittest.TestCase):
     def later(self,base,seconds,mark,cs):
         at=base.received_at_ms+seconds*1000
         return replace(
-            base,received_at_ms=at,exchange_at_ms=at-25,
+            base,received_at_ms=at,exchange_at_ms=at-25,mark_observed_at_ms=at-25,
             cross_sequence=cs,mark_price=D(mark),
             bid_price=D(mark)-D("0.01"),
             ask_price=D(mark)+D("0.01"),

@@ -12,6 +12,9 @@ from enum import Enum
 import re
 
 from .market_data import DataValidationError
+from .j4_portfolio_budget_d629 import (
+    PortfolioBudgetPolicy, ReferencePortfolioState, PortfolioEntryTerms, budget_reason,
+)
 from .synthetic_manual_exit_replay import _EXACT_CONTEXT, _utc_ms
 from .synthetic_order_lifecycle import (
     PaperOrderEffect, PaperOrderIntent, PaperVenue,
@@ -43,8 +46,11 @@ class PaperRiskLimits:
     max_realized_loss_today_quote: Decimal
     max_pending_open_orders: int
     max_market_age_ms: int
+    portfolio_budget: PortfolioBudgetPolicy | None = None
 
     def __post_init__(self) -> None:
+        if self.portfolio_budget is not None and type(self.portfolio_budget) is not PortfolioBudgetPolicy:
+            raise DataValidationError("D629 typed portfolio budget required")
         for field in (
             "max_order_notional_quote", "max_symbol_exposure_quote",
             "max_portfolio_exposure_quote", "max_realized_loss_today_quote",
@@ -77,8 +83,13 @@ class PaperRiskObservation:
     pending_open_orders: int
     unresolved_open_exists: bool
     kill_switch_active: bool
+    portfolio_reference: ReferencePortfolioState | None = None
+    portfolio_entry: PortfolioEntryTerms | None = None
 
     def __post_init__(self) -> None:
+        if ((self.portfolio_reference is not None and type(self.portfolio_reference) is not ReferencePortfolioState)
+                or (self.portfolio_entry is not None and type(self.portfolio_entry) is not PortfolioEntryTerms)):
+            raise DataValidationError("D629 typed reference observation required")
         if type(self.venue) is not PaperVenue:
             raise DataValidationError("paper venue must use explicit enum")
         if type(self.symbol) is not str or _SYMBOL.fullmatch(self.symbol) is None:
@@ -124,6 +135,11 @@ class PaperRiskReason(str, Enum):
     ORDER_NOTIONAL = "paper_order_notional_exceeded"
     SYMBOL_EXPOSURE = "paper_symbol_exposure_exceeded"
     PORTFOLIO_EXPOSURE = "paper_portfolio_exposure_exceeded"
+    PORTFOLIO_BUDGET_UNAVAILABLE = "paper_portfolio_budget_unavailable"
+    REFERENCE_CAPITAL = "paper_reference_capital_insufficient"
+    COMMITTED_MARGIN = "paper_committed_margin_exceeded"
+    REFERENCE_DRAWDOWN = "paper_reference_drawdown_exceeded"
+    DIRECTIONAL_EXPOSURE = "paper_directional_exposure_exceeded"
 
 
 @dataclass(frozen=True)
@@ -198,6 +214,12 @@ def evaluate_paper_risk(
             reason = PaperRiskReason.SYMBOL_EXPOSURE
         elif observation.portfolio_exposure_quote + notional > limits.max_portfolio_exposure_quote:
             reason = PaperRiskReason.PORTFOLIO_EXPOSURE
+        elif limits.portfolio_budget is not None:
+            refusal=budget_reason(policy=limits.portfolio_budget,state=observation.portfolio_reference,
+                terms=observation.portfolio_entry,side=intent.position_side.value,
+                units=intent.requested_units,mark=observation.mark_price_quote,
+                observed_at_ms=observation.observed_at_ms,gross=observation.portfolio_exposure_quote)
+            reason=PaperRiskReason(refusal) if refusal else PaperRiskReason.OPEN_ALLOWED_PAPER_ONLY
         else:
             reason = PaperRiskReason.OPEN_ALLOWED_PAPER_ONLY
 

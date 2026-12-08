@@ -247,3 +247,81 @@ def read_causal_entry_correlation(traces, *, history_directory: Path,
     archives=read_comparison_archives(history_directory,now_ms=_time(cutoff_ms))
     return {**causal_entry_correlation(traces,archives,returns=returns),
             "bounded_recent_archive_count":len(archives)}
+
+
+def held_concentration(traces,archives,*,cutoff_ms,returns=23,maximum_archive_age_ms=2*HOUR):
+    """Current held exposure at frozen entry notional, not current mark equity.
+
+    Select ONE common causal archive for the held universe when possible.
+    Missing pairs stay missing; no synthetic history and no veto. This is a
+    descriptive weighted pair statistic, not volatility, covariance or VaR.
+    """
+    cutoff=_time(cutoff_ms)
+    if (type(returns) is not int or not 3<=returns<=121
+            or type(maximum_archive_age_ms) is not int
+            or not HOUR<=maximum_archive_age_ms<=24*HOUR):
+        raise DataValidationError("D629 invalid held correlation window")
+    if type(traces) is not tuple or len(traces)>4096:
+        raise DataValidationError("D629 bounded trace inventory required")
+    from .j4_paper_portfolio_finance_d619 import _validate_trace
+    ids=set()
+    with localcontext(_EXACT_CONTEXT):
+        for t in traces:
+            _validate_trace(t)
+            if t.position_id in ids or t.checkpoint_ms>cutoff:
+                raise DataValidationError("D629 duplicate or future held trace")
+            ids.add(t.position_id)
+        held=tuple(t for t in traces if t.remaining>0)
+        if len(held)>100:
+            raise DataValidationError("D629 held pair budget exceeded")
+        weights={t.position_id:t.remaining*t.entry_price for t in held}
+        gross=sum(weights.values(),Decimal(0))
+        by_symbol=defaultdict(lambda:Decimal(0))
+        for t in held:
+            by_symbol[t.symbol]+=weights[t.position_id]
+        long=sum((weights[t.position_id] for t in held if t.side=="LONG"),Decimal(0))
+        short=gross-long
+        candidates=[a for a in archives if a.source_mode=="public_rest_observed_unverified"
+                    and a.captured_at_ms<=cutoff
+                    and 0<=cutoff-a.window_end_ms<=maximum_archive_age_ms]
+        common=[a for a in candidates if set(by_symbol)<=set(a.symbols)]
+        chosen=max(common,key=lambda a:(a.captured_at_ms,a.window_end_ms),default=None)
+        if chosen is None and candidates:
+            chosen=max(candidates,key=lambda a:(a.captured_at_ms,a.window_end_ms))
+        pairs=len(held)*(len(held)-1)//2
+        observed=0;total_weight=known_weight=weighted=Decimal(0)
+        coefficients=[]
+        for i,left in enumerate(held):
+            for right in held[i+1:]:
+                weight=weights[left.position_id]*weights[right.position_id]
+                total_weight+=weight
+                rho=None if chosen is None else _pair_returns(chosen,left,right,returns=returns)
+                if rho is None:
+                    continue
+                observed+=1
+                known_weight+=weight
+                weighted+=weight*rho
+                coefficients.append(rho)
+        fmt=lambda x:format(x,"f")
+        complete=pairs>0 and observed==pairs
+        return {"status":"held_entry_notional_concentration_diagnostic",
+                "cutoff_ms":cutoff,"active_positions":len(held),
+                "gross_remaining_entry_notional_quote":fmt(gross),
+                "long_remaining_entry_notional_quote":fmt(long),
+                "short_remaining_entry_notional_quote":fmt(short),
+                "largest_symbol_share_pct":_q(100*max(by_symbol.values())/gross) if gross else None,
+                "pairs":pairs,"evaluated_pairs":observed,"missing_pairs":pairs-observed,
+                "pair_weight_coverage_pct":_q(100*known_weight/total_weight) if total_weight else None,
+                "covered_weighted_directional_correlation":_q(weighted/known_weight) if known_weight else None,
+                "complete_weighted_directional_correlation":_q(weighted/known_weight) if complete else None,
+                "max_observed_directional_correlation":_q(max(coefficients)) if coefficients else None,
+                "complete_pair_coverage":complete,
+                "archive_sha256":None if chosen is None else chosen.digest_sha256,
+                "mark_to_market_verified":False,"risk_gate_applied":False,"orders_sent":False,"public_gets":0}
+
+
+def read_portfolio_correlations(traces,*,history_directory:Path,cutoff_ms:int,returns=23):
+    archives=read_comparison_archives(history_directory,now_ms=_time(cutoff_ms))
+    return {"causal_entry_correlation":{**causal_entry_correlation(traces,archives,returns=returns),
+                                     "bounded_recent_archive_count":len(archives)},
+            "held_concentration":held_concentration(traces,archives,cutoff_ms=cutoff_ms,returns=returns)}

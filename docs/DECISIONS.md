@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 08/12/2026 — conclusão integrada do motor D629
+
+PO prioriza conjuntamente finanças, gestão de vencedoras, risco de carteira e continuidade antes de interface e nova pesquisa. Implementar orçamento PAPER opt-in por banca, margem, drawdown em relação ao pico do fluxo realizado, direção e reserva de funding, sem valores implícitos e sem financiar entradas com ganhos não realizados. A admissão e o fill consultam o mesmo diário com marca causal; preservar saídas REDUCE_ONLY. Correlação/concentração inicialmente diagnósticas, sem limite escolhido pelo agente. Funding por coorte exata, cobertura parcial explícita; nenhuma ausência vira custo zero. Saídas configuráveis 1–8 (limite já existente no motor), bases mistas, residual e proteção pós-parcial causal. Preservar perfil instalado e parâmetros/planos das posições; nenhum opt-in ou release novo nesta jornada de código. Validação de execução D628 e compatibilidade motor/painel antes de propor ativação. Sem ordens reais, custo ou otimização estratégica. Ver docs/J4_INTEGRATED_MOTOR_COMPLETION_D629.md.
+
 ## 08/12/2026 — alternativa D628 proposta para publicação com posições PAPER compatíveis
 
 A espera de carteira flat pode impedir publicação indefinidamente. Preparar alternativa de código (não aprovar release pelo PO): flag administrativa distinta, somente após comprovação de compatibilidade de diário e recuperação D616/D627, com rotas legadas sem runner/opt-in, health integral reconciliado, nenhuma OPEN pendente, originais D448/AUTO2/AUTO4 e manifesto correspondentes, readback estável, mesmo gate N50/annual/locks/root TTY. Default D627 flat inalterado. Escolha alternativa exige aprovação explícita no único comando local; não forçar fechamento, parar motor, alterar perfil ou reduzir controle de admissão. D624 não inicia antes do PID novo efetivo; rollover pode ter lacunas. Ver docs/J4_HELD_COMPATIBLE_RELEASE_D628.md.

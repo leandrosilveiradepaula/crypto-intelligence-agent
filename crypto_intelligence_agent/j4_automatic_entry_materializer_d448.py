@@ -868,6 +868,12 @@ def materialize_observed_paper_entry(
                         current,
                         mark_price_quote=max(quote.mark_price, event.hypothetical_reference_price_quote),
                     )
+                    if concurrent_risk_limits.portfolio_budget is not None:
+                        from .j4_portfolio_budget_d629 import PortfolioEntryTerms
+                        current=replace(current,portfolio_entry=PortfolioEntryTerms(
+                            receipt.requested_margin_quote,receipt.leverage_at_intent,
+                            max(quote.mark_price,quote.ask_price,quote.bid_price),
+                            policy.entry_fee_bps,policy.entry_adverse_slippage_bps))
                     decision = evaluate_paper_risk(
                         entry.intent, concurrent_risk_limits, current,
                         decision_at_ms=quote.received_at_ms,

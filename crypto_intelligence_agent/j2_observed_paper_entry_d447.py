@@ -5,7 +5,7 @@ trading signal, exchange order, private API, or change to J1.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal, localcontext
 from hashlib import sha256
 from pathlib import Path
@@ -257,12 +257,22 @@ def reserve_observed_paper_entry(
         return ObservedPaperEntryResult("hypothetical_target_cost_veto", **measures)
     if buffer <= 0:
         return ObservedPaperEntryResult("hypothetical_stop_margin_veto", **measures)
+    if limits.portfolio_budget is not None:
+        from .j4_portfolio_budget_d629 import PortfolioEntryTerms
+        observation=replace(observation,portfolio_entry=PortfolioEntryTerms(
+            margin.margin_quote,margin.settings.for_new_positions,
+            max(quote.mark_price,quote.bid_price,quote.ask_price),
+            policy.entry_fee_bps,policy.entry_adverse_slippage_bps))
     assessment = assess_paper_margin_open(
         intent, margin.settings, margin.margin_quote, margin.contract,
         limits, observation, decision_at_ms=now,
         max_contract_age_ms=margin.max_contract_age_ms,
     )
     if not assessment.allowed_for_paper_research_only:
+        if limits.portfolio_budget is not None:
+            from .j4_portfolio_budget_d629 import REASONS
+            if assessment.risk_reason.value in REASONS:
+                return ObservedPaperEntryResult("paper_risk_denied_"+assessment.risk_reason.value,**measures)
         return ObservedPaperEntryResult(
             "paper_margin_denied_" + assessment.reason.value, **measures,
         )

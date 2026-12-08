@@ -353,3 +353,26 @@ class BybitPublicTickerBook:
             "orders_sent": False,
             "live_trading_authorized": False,
         }
+
+
+def causal_mark_clock(quote: BybitTickerQuote,*,as_of_ms:int,max_age_ms:int,
+                      earliest_ms:int=0,allow_legacy_fixture=True):
+    """Use the mark field clock, not a BBO-only delta's exchange timestamp.
+
+    D385 snapshots always carry a mark witness. Old directly constructed
+    offline quote fixtures can lack it; retain that fixture contract only
+    when explicitly permitted. Do not authenticate a venue or infer a mark.
+    """
+    if (type(quote) is not BybitTickerQuote or type(as_of_ms) is not int
+            or type(max_age_ms) is not int or max_age_ms<=0
+            or type(earliest_ms) is not int or earliest_ms<0
+            or type(allow_legacy_fixture) is not bool):
+        raise DataValidationError("D629 invalid mark clock contract")
+    at=quote.mark_observed_at_ms
+    if at is None and allow_legacy_fixture:
+        at=quote.exchange_at_ms
+    if (type(at) is not int or not 0<at<=quote.exchange_at_ms<=quote.received_at_ms<=as_of_ms
+            or at<earliest_ms or as_of_ms-at>max_age_ms
+            or as_of_ms-quote.received_at_ms>max_age_ms):
+        return None
+    return at

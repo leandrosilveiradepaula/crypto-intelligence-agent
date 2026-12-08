@@ -13,7 +13,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
-from .bybit_public_ticker_state_d385 import BybitTickerQuote, SOURCE
+from .bybit_public_ticker_state_d385 import BybitTickerQuote, SOURCE, causal_mark_clock
 from .market_data import DataValidationError, DataGapError
 from .paper_position_inspection import inspect_paper_position
 from .paper_position_reservations import SQLitePaperPositionJournal
@@ -29,6 +29,8 @@ from .synthetic_position_state import SyntheticSide
 class PaperEmergencyStopRule:
     stop_mark_price: Decimal
     max_quote_age_ms: int = 3_000
+    # A newly tightened ratchet may not trigger from a pre-partial mark.
+    minimum_mark_at_ms: int = 0
 
     def __post_init__(self) -> None:
         price = self.stop_mark_price
@@ -37,7 +39,9 @@ class PaperEmergencyStopRule:
                 or price.as_tuple().exponent < -24):
             raise DataValidationError("PAPER stop requires positive bounded mark Decimal")
         if (type(self.max_quote_age_ms) is not int
-                or not 100 <= self.max_quote_age_ms <= 30_000):
+                or not 100 <= self.max_quote_age_ms <= 30_000
+                or type(self.minimum_mark_at_ms) is not int
+                or not 0<=self.minimum_mark_at_ms<=253_402_300_799_999):
             raise DataValidationError("PAPER emergency stop quote age invalid")
 
 
@@ -139,6 +143,9 @@ def step_paper_emergency_stop(
             or not quote.has_positive_book_depth
             or quote.bid_price <= 0 or quote.ask_price <= 0
             or quote.bid_price > quote.ask_price):
+        return report(PaperEmergencyStopState.STALE)
+    if causal_mark_clock(quote,as_of_ms=cutoff,max_age_ms=rule.max_quote_age_ms,
+                         earliest_ms=max(b.opened_at_ms,rule.minimum_mark_at_ms)) is None:
         return report(PaperEmergencyStopState.STALE)
     mark = quote.mark_price
     if type(mark) is not Decimal or not mark.is_finite() or mark <= 0:

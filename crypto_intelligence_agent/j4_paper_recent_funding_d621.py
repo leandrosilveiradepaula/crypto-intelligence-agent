@@ -214,7 +214,7 @@ def assess_recent_funding(traces, *, evidence_directory: Path | None,
         else:
             complete=_funding_pages(home,req,source_mode,pending=pending,observed=rows,count=count)
         covered[req.symbol].append((req,complete,tuple(rows)))
-    lower=upper=Decimal(0)
+    lower=upper=covered_cashflow=Decimal(0)
     events=0
     resolved=0
     needed_marks=set()
@@ -275,10 +275,15 @@ def assess_recent_funding(traces, *, evidence_directory: Path | None,
             lower+=Decimal(result["conditional_signed_funding_cost_low_quote"])
             upper+=Decimal(result["conditional_signed_funding_cost_high_quote"])
             events+=result["observed_exposed_events"]
+            from .j4_paper_portfolio_finance_d619 import _flows
+            covered_cashflow+=sum((g-f-s for _,_,g,f,s in _flows(t)),Decimal(0))
             resolved+=1
     active=len(traces)-len(closed)
     status["active_position_not_finalized"]=active
     full=bool(traces) and resolved==len(traces)
+    with localcontext(_EXACT_CONTEXT):
+        net_low=covered_cashflow-upper
+        net_high=covered_cashflow-lower
     # Mark coverage above is only event-boundary coverage, not complete bars.
     return {"schema_version":"d621-recent-funding-reconciliation-v1",
             "source_mode":source_mode,"closed_positions":len(closed),"active_positions":active,
@@ -291,6 +296,11 @@ def assess_recent_funding(traces, *, evidence_directory: Path | None,
             "covered_subset_cost_high_quote":format(upper,"f") if resolved else None,
             "conditional_funding_cost_low_quote":format(lower,"f") if full else None,
             "conditional_funding_cost_high_quote":format(upper,"f") if full else None,
+            "covered_subset_cashflow_before_funding_quote":format(covered_cashflow,"f") if resolved else None,
+            "covered_subset_conditional_net_after_funding_low_quote":format(net_low,"f") if resolved else None,
+            "covered_subset_conditional_net_after_funding_high_quote":format(net_high,"f") if resolved else None,
+            "conditional_net_after_funding_low_quote":format(net_low,"f") if full else None,
+            "conditional_net_after_funding_high_quote":format(net_high,"f") if full else None,
             "funding_calendar_verified":False,"funding_settlement_verified":False,
             "mark_coverage_is_boundary_only":True,"orders_sent":False,"public_gets":0},tuple(sorted(pending))
 
@@ -482,3 +492,30 @@ def read_frozen_plan(evidence_directory: Path, digest: str):
     if result[2]!=digest:
         raise DataValidationError("D621 plan filename differs from identity")
     return result
+
+
+def assess_frozen_funding_against_inventory(traces,*,evidence_directory:Path,plan_sha256:str):
+    """Read exact approved cohort and compare to current inventory.
+
+    Never re-plan enlarged symbol windows as new positions arrive. Keep
+    unresolved new/active positions explicitly outside the old cohort.
+    This performs zero GETs and never changes the supervisor's active plan.
+    """
+    fixed,cutoff,digest,original=read_frozen_plan(evidence_directory,plan_sha256)
+    confirm_frozen_inventory(fixed,traces)
+    report,_=assess_recent_funding(fixed,evidence_directory=evidence_directory,
+                                  closed_before_ms=cutoff)
+    complete_current=bool(traces) and len(fixed)==len(traces) and report["all_filled_positions_conditionally_covered"]
+    return {**report,
+            "frozen_plan_sha256":digest,"original_inventory_sha256":original,
+            "frozen_cutoff_ms":cutoff,"frozen_positions":len(fixed),
+            "frozen_cohort_conditionally_covered":report["all_filled_positions_conditionally_covered"],
+            "current_positions":len(traces),"current_closed_positions":sum(not t.remaining for t in traces),
+            "current_active_positions":sum(bool(t.remaining) for t in traces),
+            "outside_frozen_cohort":len(traces)-len(fixed),
+            "outside_frozen_cohort_closed":sum(not t.remaining for t in traces)-len(fixed),
+            "all_filled_positions_conditionally_covered":complete_current,
+            **{k:report[k] if complete_current else None for k in (
+                 "conditional_funding_cost_low_quote","conditional_funding_cost_high_quote",
+                 "conditional_net_after_funding_low_quote","conditional_net_after_funding_high_quote")},
+            "current_inventory_matches_frozen_closed_traces":True,"public_gets":0}

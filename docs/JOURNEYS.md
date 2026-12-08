@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## D629 — jornada integrada de conclusão do motor (08/12/2026)
+
+J3/J4: reconciliação da coorte D621 e referência financeira causal, tiers D625; política de capital opt-in na admissão/fill, diagnóstico de concentração; 1–8 parciais e proteção/trailing/residual combinados. J6: relógio de Mark Price distinto de BBO, recuperação e handoff, testes LONG/SHORT e diário real em leitura. Código 259b80dce0c098d2a88128419b088b4aa2cac1cb, 252/252 testes owner aprovados, CI/revisão/merge pendentes. Aceite operacional separado: observar rollover D628, aquisição D624 e evidências D625/D626; não repetir instalador. Compatibilidade painel/perfil e parâmetros explícitos antes de ativar orçamento/proteção. UI e nova otimização estratégica permanecem depois. #796, #809 e docs/OPERATIONAL_STATE.md.
+
 ## Entrega funcional PAPER — prioridade do PO em 07/12/2026
 
 J1/D602: concluir publicação coordenada do código N50, manter universo e fechar 50/50; evidência real do fechamento 14:00 UTC após D384 já PASS. J5: eliminar latência do painel (23s em /api/paper-session), histórico paginado, manter leitura íntegra, configurar acesso privado autenticado e UX mobile. J2/J4: validar funcionalidade existente por fluxo entrada automática PAPER → posição → stop/alvos/parciais/runner → histórico; não exigir ganho. J6: recuperação/reinício, estado/alertas, demonstração integrada e aceite funcional. J3/J7: novas pesquisas e seleção de estratégias pausadas; resultados preservados. Não reabrir base anual ou D549, não usar live, manter perfil atual e gates de segurança. #796 entrega integrada; #788 estabilidade N50.
