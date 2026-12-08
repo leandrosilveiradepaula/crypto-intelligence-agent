@@ -92,8 +92,8 @@ def check(*,compatible_held=False):
     profile_sha=sha256(POLICY.read_bytes()).hexdigest()
     before=preflight_paper_owner(paper_directory=PAPER,policy_file=POLICY)
     traces,digest=read_traces(home)
-    frozen,cutoff,plan,original=read_frozen_plan(EVIDENCE,PLAN)
-    require(plan==PLAN and len(frozen)==219 and cutoff==1796685600000)
+    frozen,cutoff,funding_plan_digest,original=read_frozen_plan(EVIDENCE,PLAN)
+    require(funding_plan_digest==PLAN and len(frozen)==219 and cutoff==1796685600000)
     confirm_frozen_inventory(frozen,traces)
     funding,_=assess_recent_funding(frozen,evidence_directory=EVIDENCE,closed_before_ms=cutoff)
     require(funding["planned_funding_root_requests"]==47 and funding["public_gets"]==0)
@@ -119,9 +119,9 @@ def check(*,compatible_held=False):
              _read_database(home/"paper-positions.sqlite",PT,"paper_position_meta",PV) as positions:
             require(_inventory_digest(_inventory(positions))==digest)
             for pid,t in active.items():
-                checked,plan=_trace_from_checked(home,orders,positions,pid)
+                checked,entry_plan=_trace_from_checked(home,orders,positions,pid)
                 require(checked==t)
-                expected[pid]=_expected_route(plan)
+                expected[pid]=_expected_route(entry_plan)
         held=compatible_held_report(traces=traces,health=health,manifest=manifest,expected=expected)
         require(_read_routes(home)==manifest)
     with _read_database(home/"paper-positions.sqlite",PT,"paper_position_meta",PV) as db:
@@ -134,7 +134,7 @@ def check(*,compatible_held=False):
     return {"status":"d627_owner_rehearsal_checked","positions":len(traces),"open_positions":active,
             "open_intents":intents,"unfinished_open_intents":pending,"inventory_sha256":digest,
             "intent_inventory_sha256":idigest,"profile_sha256":profile_sha,
-            "funding_plan_sha256":plan,"frozen_positions":len(frozen),
+            "funding_plan_sha256":funding_plan_digest,"frozen_positions":len(frozen),
             "funding_root_requests":funding["planned_funding_root_requests"],
             "funding_pending_requests":funding["pending_requests"],
             "annual_terminal_eligible":annual_ok,"annual_mode":state.mode,

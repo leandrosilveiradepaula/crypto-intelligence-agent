@@ -32,3 +32,47 @@ class HeldSelectionEvidenceTests(unittest.TestCase):
             self.assertFalse(self.check(manifest=routes)["eligible"])
         for route in ({**self.route,"protect_partial_profit":True},{**self.route,"runner":{"file":"runner"}}):
             self.assertFalse(self.check(manifest=[route],expected={"a":route})["eligible"])
+
+
+    def test_owner_report_keeps_funding_digest_not_private_entry_plan(self):
+        from contextlib import nullcontext
+        from pathlib import Path
+        from unittest.mock import patch
+        import tempfile
+        from scripts import preflight_coordinated_paper_d627 as p
+        private_entry={"private_entry_plan":"must-not-be-in-report"}
+        profile=NS(exits=NS(protect_partial_profit=False))
+        with tempfile.TemporaryDirectory() as tmp:
+            home=Path(tmp)
+            policy=home/"strategy.json";policy.write_bytes(b"fixture policy")
+            with patch.multiple(p,PAPER=home,POLICY=policy), \
+                 patch.object(p.os,"name","posix"), \
+                 patch.object(p.os,"getuid",return_value=1000,create=True), \
+                 patch.object(p.os,"geteuid",return_value=1000,create=True), \
+                 patch.object(p,"_private_directory",return_value=home), \
+                 patch.object(p,"read_owner_paper_policy",return_value=profile), \
+                 patch.object(p,"preflight_paper_owner",return_value={
+                    "historical_position_count":2,"current_session_open_positions":1}), \
+                 patch.object(p,"read_traces",return_value=(self.traces,"i"*64)), \
+                 patch.object(p,"read_frozen_plan",return_value=((None,)*219,1796685600000,p.PLAN,"o"*64)), \
+                 patch.object(p,"confirm_frozen_inventory"), \
+                 patch.object(p,"assess_recent_funding",return_value=({
+                    "planned_funding_root_requests":47,"pending_requests":47,"public_gets":0},())), \
+                 patch.object(p,"read_state",return_value=NS(mode="halted",reason="no_progress")), \
+                 patch.object(p,"read_review",return_value=None), \
+                 patch.object(p,"rest_allowed",return_value=True), \
+                 patch.object(p,"load_batch",return_value=NS(mode="ready",batches=0,public_gets=0)), \
+                 patch.object(p,"read_activation",return_value=None), \
+                 patch.object(p,"intent_inventory",return_value=(2,0,"j"*64)), \
+                 patch.object(p,"_read_routes",return_value=[self.route,self.closed]), \
+                 patch.object(p,"audit_paper_open_health",return_value=self.health), \
+                 patch.object(p,"_read_database",side_effect=lambda *a:nullcontext(None)), \
+                 patch.object(p,"_inventory",return_value=()), \
+                 patch.object(p,"_inventory_digest",return_value="i"*64), \
+                 patch.object(p,"_trace_from_checked",return_value=(self.traces[0],private_entry)), \
+                 patch.object(p,"_expected_route",return_value=self.route):
+                result=p.check(compatible_held=True)
+            self.assertEqual(result["funding_plan_sha256"],p.PLAN)
+            self.assertNotIn("private_entry_plan",repr(result))
+            self.assertTrue(result["ready_for_compatible_held_selection"])
+            self.assertFalse(result["ready_for_motor_selection"])
