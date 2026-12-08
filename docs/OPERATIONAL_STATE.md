@@ -1,5 +1,9 @@
 # Estado operacional — J1 D360 aceita para pesquisa; J2/J3 prospectiva em preparação (15/11/2026 UTC)
 
+## 08/12/2026 — D635 integrada; D636 publicação complementar
+
+D635 merge56df1d426f4fc38aac33bc55223e5fb53138aa7b, head a860a6db209d10fe0a64423a04dcb05552f95380, CI48075313843/48075313860 SUCCESS, revisão6241964047, head→merge sem delta. D634 merge83423d2053f3017660fc180fb3aecb9099e71997. N50 J1 14:00UTC 50/50, zero faltantes/GET; command1ca274efdafa00f5fd7a6368671716ba898dd361eb6626694f5b713ea663c012. PAPER D633 primeira lease 14:00:32UTC primary_failure_category provider_rate_limit_no_retry/stage rest_warmup, sem close callbacks; job e9b660e9abff40be95fe976c973383b0 exit0. Processo atual PID1197764 desde14:00:41UTC, warmup subsequente D461 end1796738400000/capture1796738542915,1200 velas/50, job c69d0d0654ce4ba79e23308ddee80868 exit0; não afirmar coorte PAPER ou buffer resolvidos. D636 prepara publicação única D634/D635: predecessor D633 e recibos conferidos command5f229a40519910364b1cc937c4fc9a2f44c2077627e0035881a375fae88464c1, primary219/75GET preservado e supplement23/17requests congelado; estado separado inicializado apenas sob gate e locks, v2 root, nenhum reset, restart, GET pelo instalador. Validar testes e preflight; preservar perfil e estratégia. Não criar novo coletor nem forçar execução. Sem custo/ordens.
+
 ## 08/12/2026 — D634 integrada; D635 complemento de funding
 
 D634 integrada em 83423d2053f3017660fc180fb3aecb9099e71997, head ce696185567764d35eb1a2095954272004f6c826, CI48072417012/48072417027 SUCCESS, revisão6241732156, comparação head→merge sem delta. Job owner5cb97cdc89904b6ca7d27c67a479e613 exit0: 4/4 focais,242 posições/247 intents/462 sidecars,44.738260s→1.056219s (97.6391% menos), paridade integral, original/perfil/funding intactos. Job amplo anterior timeout120s, não contado como PASS. Motor D633 PID1187932 ativo; primeira coorte própria14:00UTC ainda não observada.
