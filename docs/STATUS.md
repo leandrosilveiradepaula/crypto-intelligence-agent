@@ -1,5 +1,9 @@
 # STATUS — Crypto Intelligence Agent
 
+## 08/12/2026 — D636 primeiro ciclo aceito; D639 melhoria em validação
+
+PAPER 17:00UTC50/50,961593 tick callbacks,1 entrada,0 candidate expired, sem overflow; terceiro fechamento completo consecutivo. D639 ensaio em cópia246 registros: rejeição de mark vencido903.94ms→0.0131ms (3 amostras), paridade com marca válida,26 testes PASS. Diagnóstico adicional separado mantém painel D637. Acesso móvel autenticado ainda não demonstrado; publicação D639 não executada.
+
 ## 08/12/2026 — D638 painel publicado; J6 D639 em desenvolvimento
 
 Painel D637 ativo na VPS, financeiro/histórico/Host validados, motor D636 preservado; acesso cliente SSH móvel ainda não testado. 246 posições fechadas,242 funding condicionalmente reconciliadas,4 posteriores fora. J1 17:00UTC50/50; recibo D636 próprio pendente na última leitura. D639 prepara abstention rápida de marca de candidato inválida e diagnóstico de admissão/fill separado, sem alterar gates/estratégia.
