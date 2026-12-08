@@ -11,7 +11,9 @@ import time
 from crypto_intelligence_agent.j3_local_supervisor_d558 import rest_allowed
 from crypto_intelligence_agent.j3_independent_mark_d592 import read_review,effective_state
 from crypto_intelligence_agent.j4_private_paper_ws_operator_d425 import _private_directory
-from crypto_intelligence_agent.j4_paper_portfolio_finance_d619 import read_traces,_inventory,_inventory_digest
+from crypto_intelligence_agent.j4_paper_portfolio_finance_d619 import read_traces,_inventory,_inventory_digest,_trace_from_checked
+from crypto_intelligence_agent.j4_automatic_entry_materializer_d448 import _read_routes,_expected_route
+from crypto_intelligence_agent.paper_open_health import audit_paper_open_health,PaperProtectionState
 from crypto_intelligence_agent.j4_paper_recent_funding_d621 import read_frozen_plan,confirm_frozen_inventory,assess_recent_funding
 from crypto_intelligence_agent.j4_recent_funding_supervision_d624 import load_batch,read_activation
 from crypto_intelligence_agent.market_data import DataValidationError
@@ -46,7 +48,42 @@ def intent_inventory(home):
         digest=sha256(json.dumps(all_rows,separators=(",",":")).encode()).hexdigest()
         return len(rows),pending,digest
 
-def check():
+def compatible_held_report(*,traces,health,manifest,expected):
+    """Only known legacy routes; no inference from presence of a position.
+
+    Closed manifest rows can coexist with active ones. The entire financial
+    inventory must reconcile; pending reduce-only exits, unknown/unprotected
+    positions and unsupported held policies cannot authorize this selection.
+    """
+    positions={t.position_id:t for t in traces}
+    active={pid for pid,t in positions.items() if t.remaining>0}
+    states={}
+    healthy=True
+    for item in health.fills:
+        pid=item.position_id
+        if pid not in positions or pid in states:
+            healthy=False
+        states[pid]=item.protection_state
+    healthy=healthy and set(states)==set(positions) and all(
+        state is (PaperProtectionState.PROTECTED_HYPOTHETICAL_ONLY if pid in active
+                  else PaperProtectionState.CLOSED_FLAT_HYPOTHETICAL_ONLY)
+        for pid,state in states.items())
+    routed={r["position_id"]:r for r in manifest}
+    unique=len(routed)==len(manifest)
+    matches=0
+    for pid in active:
+        route=routed.get(pid)
+        if (route is not None and route==expected.get(pid)
+                and "protect_partial_profit" not in route and route.get("runner") is None):
+            matches+=1
+    eligible=(bool(positions) and healthy and unique and set(routed)<=set(positions)
+              and set(expected)==active and matches==len(active))
+    return {"eligible":eligible,"positions":len(positions),"held_positions":len(active),
+            "matching_legacy_held_routes":matches,"all_local_health_reconciled":healthy,
+            "legacy_route_scope_only":True,"native_stop_verified":False,
+            "continuous_coverage_verified":False}
+
+def check(*,compatible_held=False):
     require(os.name=="posix" and os.geteuid()!=0 and os.getuid()==os.geteuid())
     home=_private_directory(PAPER)
     policy=read_owner_paper_policy(POLICY)
@@ -69,6 +106,24 @@ def check():
     require(batch.mode=="ready" and batch.batches==0 and batch.public_gets==0)
     require(read_activation() is None)
     intents,pending,idigest=intent_inventory(home)
+    held=None
+    if compatible_held:
+        # Read-only current eligibility, not a reservation or a service
+        # transition. Compare every held route to its original AUTO2/AUTO4
+        # receipt and sidecar, never to the current profile.
+        manifest=_read_routes(home)
+        health=audit_paper_open_health(home/"paper-orders.sqlite",home/"paper-positions.sqlite")
+        active={t.position_id:t for t in traces if t.remaining>0}
+        expected={}
+        with _read_database(home/"paper-orders.sqlite",OT,"paper_order_meta",OV) as orders, \
+             _read_database(home/"paper-positions.sqlite",PT,"paper_position_meta",PV) as positions:
+            require(_inventory_digest(_inventory(positions))==digest)
+            for pid,t in active.items():
+                checked,plan=_trace_from_checked(home,orders,positions,pid)
+                require(checked==t)
+                expected[pid]=_expected_route(plan)
+        held=compatible_held_report(traces=traces,health=health,manifest=manifest,expected=expected)
+        require(_read_routes(home)==manifest)
     with _read_database(home/"paper-positions.sqlite",PT,"paper_position_meta",PV) as db:
         require(_inventory_digest(_inventory(db))==digest)
     require(intent_inventory(home)==(intents,pending,idigest))
@@ -85,12 +140,17 @@ def check():
             "annual_terminal_eligible":annual_ok,"annual_mode":state.mode,
             "annual_reason":state.reason,"partial_profit_protection_enabled":False,
             "ready_for_motor_selection":annual_ok and active==0 and pending==0,
+            **({"compatible_held_evidence":held,
+                "ready_for_compatible_held_selection":annual_ok and pending==0 and held["eligible"]}
+               if compatible_held else {}),
             "read_only":True,"public_gets":0,"orders_sent":False}
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--confirm-owner-readonly",action="store_true",required=True)
+    p.add_argument("--check-compatible-held",action="store_true",
+                   help="D628 explicit read-only evidence for separately approved held code selection")
     a=p.parse_args()
-    print(json.dumps(check(),sort_keys=True,separators=(",",":")))
+    print(json.dumps(check(compatible_held=a.check_compatible_held),sort_keys=True,separators=(",",":")))
 if __name__=="__main__":
     main()

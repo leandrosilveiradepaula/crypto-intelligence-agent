@@ -119,3 +119,25 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(manifest.read_bytes(),old_manifest)
                 self.assertFalse(drop.exists())
                 self.assertFalse(backupfile.exists())
+
+
+    def test_flat_gate_default_and_separate_held_approval(self):
+        result={"ready_for_motor_selection":False,"ready_for_compatible_held_selection":True,
+                "annual_terminal_eligible":True,"unfinished_open_intents":0,
+                "open_positions":3,"positions":241,
+                "compatible_held_evidence":{"eligible":True,"positions":241,"held_positions":3,
+                    "matching_legacy_held_routes":3,"all_local_health_reconciled":True,
+                    "legacy_route_scope_only":True,"native_stop_verified":False,
+                    "continuous_coverage_verified":False}}
+        self.assertFalse(release.selection_eligible(result))
+        self.assertTrue(release.selection_eligible(result,compatible_held=True))
+        for changed in ({"unfinished_open_intents":1},{"annual_terminal_eligible":False},
+                        {"open_positions":2},{"compatible_held_evidence":None}):
+            self.assertFalse(release.selection_eligible({**result,**changed},compatible_held=True))
+        for changed in ({"matching_legacy_held_routes":2},{"all_local_health_reconciled":False},
+                        {"native_stop_verified":True},{"continuous_coverage_verified":True}):
+            self.assertFalse(release.selection_eligible({**result,"compatible_held_evidence":
+                {**result["compatible_held_evidence"],**changed}},compatible_held=True))
+        self.assertTrue(release.selection_eligible({"ready_for_motor_selection":True}))
+        self.assertNotIn("compatible_held_selection_explicitly_approved",release.selection_receipt(COMMIT,TREE))
+        self.assertTrue(release.selection_receipt(COMMIT,TREE,compatible_held=True)["compatible_held_selection_explicitly_approved"])

@@ -294,21 +294,46 @@ def j1_ready():
     # N50 close/rotation boundary while switching the guard tree.
     require(120<=now%3600<=3480,"hour_boundary_too_close")
 
-def readback(repo):
+def readback(repo,*,compatible_held=False):
+    args=("--check-compatible-held",) if compatible_held else ()
     out=owner(VENV,"-B","-m","scripts.preflight_coordinated_paper_d627",
-              "--confirm-owner-readonly",cwd=repo,timeout=90)
+              "--confirm-owner-readonly",*args,cwd=repo,timeout=90)
     result=json.loads(out)
     require(result["status"]=="d627_owner_rehearsal_checked" and result["read_only"] is True
             and result["orders_sent"] is False and result["public_gets"]==0
             and result["funding_plan_sha256"]==PLAN,"owner_readback_invalid")
     return result
 
-def selected(commit,tree):
+def selection_eligible(result,*,compatible_held=False):
+    if result.get("ready_for_motor_selection") is True:
+        return True
+    if not compatible_held:
+        return False
+    evidence=result.get("compatible_held_evidence")
+    return (type(evidence) is dict
+            and result.get("ready_for_compatible_held_selection") is True
+            and result.get("annual_terminal_eligible") is True
+            and result.get("unfinished_open_intents")==0
+            and type(result.get("open_positions")) is int and 1<=result["open_positions"]<=50
+            and evidence.get("eligible") is True
+            and evidence.get("positions")==result.get("positions")
+            and evidence.get("held_positions")==result["open_positions"]
+            and evidence.get("matching_legacy_held_routes")==result["open_positions"]
+            and evidence.get("all_local_health_reconciled") is True
+            and evidence.get("legacy_route_scope_only") is True
+            and evidence.get("native_stop_verified") is False
+            and evidence.get("continuous_coverage_verified") is False)
+
+def selection_receipt(commit,tree,*,compatible_held=False):
+    return {"schema":"d627-coordinated-selection-v1","commit":commit,"tree":tree,
+            "plan_sha256":PLAN,"motor_restarted":False,"orders_sent":False,
+            **({"compatible_held_selection_explicitly_approved":True} if compatible_held else {})}
+
+def selected(commit,tree,*,compatible_held=False):
     if not RECEIPT.exists():
         return False
     raw=root_bytes(RECEIPT,8192);d=json.loads(raw)
-    require(d=={"schema":"d627-coordinated-selection-v1","commit":commit,"tree":tree,
-                "plan_sha256":PLAN,"motor_restarted":False,"orders_sent":False},"receipt_conflict")
+    require(d==selection_receipt(commit,tree,compatible_held=compatible_held),"receipt_conflict")
     pin(NEW_MOTOR,commit,tree);pin(NEW_SUP,commit,tree);pin(GUARD,commit,tree)
     require(root_bytes(MANIFEST)==manifest(commit,tree) and root_bytes(ACTIVATION)==activation(commit)
             and root_bytes(M_DROP)==motor_drop() and root_bytes(S_DROP)==supervisor_drop()
@@ -338,7 +363,8 @@ def rollback_preselection(commit,tree,previous):
     BACKUP.unlink();fsync_dir(BACKUP.parent)
     cmd(CTL,"daemon-reload",timeout=45)
 
-def publish(commit,tree):
+def publish(commit,tree,*,compatible_held=False):
+    require(type(compatible_held) is bool,"explicit_scope_required")
     require(os.name=="posix" and fcntl is not None and pwd is not None
             and os.geteuid()==os.getuid()==0 and sys.stdin.isatty()
             and socket.gethostname()=="srv1319424","local_admin_terminal_required")
@@ -346,7 +372,7 @@ def publish(commit,tree):
     lock=Path("/run/cia-paper-d519-cutover.lock")
     os.mkdir(lock,0o700)
     try:
-        if selected(commit,tree):
+        if selected(commit,tree,compatible_held=compatible_held):
             require(Path(__file__).read_bytes()==root_bytes(NEW_SUP/REL),"installer_blob_mismatch")
             print("D627_ALREADY_SELECTED=YES");return
         baseline()
@@ -355,17 +381,18 @@ def publish(commit,tree):
         require(Path(__file__).read_bytes()==root_bytes(NEW_SUP/REL),"installer_blob_mismatch")
         stage(NEW_MOTOR,commit,tree,NEW_SUP)
         stage(GUARD_BACKUP,commit,tree,NEW_SUP)
-        first=readback(NEW_MOTOR)
+        first=readback(NEW_MOTOR,compatible_held=compatible_held)
         print("D627_STAGED_OWNER_READBACK="+json.dumps(first,sort_keys=True),flush=True)
-        require(first["ready_for_motor_selection"] is True,"owner_flat_terminal_gate")
+        require(selection_eligible(first,compatible_held=compatible_held),
+                "owner_compatible_held_gate" if compatible_held else "owner_flat_terminal_gate")
         with existing_owner_lock(HOME/"d539-history.lock"), \
              existing_owner_lock(HOME/"d487-profile-20261123/.paper-profile.lock"):
             baseline();j1_ready()
             before=motor_identity()
             require(before[2]==OLD_MOTOR and before[3]==expected_argv(OLD_ARGS),"prior_runtime_changed")
-            second=readback(NEW_MOTOR)
-            require(second["ready_for_motor_selection"] is True
-                    and first["profile_sha256"]==second["profile_sha256"],"owner_flat_terminal_gate")
+            second=readback(NEW_MOTOR,compatible_held=compatible_held)
+            require(selection_eligible(second,compatible_held=compatible_held)
+                    and first["profile_sha256"]==second["profile_sha256"],"owner_selection_gate")
             # Preserve old selector pin and all code; no historical state reset.
             previous=root_bytes(MANIFEST)
             atomic_file(BACKUP,previous)
@@ -379,10 +406,10 @@ def publish(commit,tree):
                 verified=json.loads(owner(VENV,"-I","-B",SELECTOR,"inspect",timeout=45))
                 require(verified["status"]=="release_pin_verified" and verified["commit"]==commit
                         and verified["tree"]==tree and verified["orders_sent"] is False,"selector_readback")
-                # Recheck flat/terminal and old runtime immediately before
-                # selecting the new motor. Never signal or stop it.
-                last=readback(NEW_MOTOR)
-                require(last["ready_for_motor_selection"] is True
+                # Recheck the explicitly approved gate and old runtime
+                # immediately before selection. No forced exit or restart.
+                last=readback(NEW_MOTOR,compatible_held=compatible_held)
+                require(selection_eligible(last,compatible_held=compatible_held)
                         and last["profile_sha256"]==second["profile_sha256"]
                         and motor_identity()==before,"owner_or_motor_changed")
                 atomic_file(M_DROP,motor_drop())
@@ -400,9 +427,10 @@ def publish(commit,tree):
                 # D624 verifies the actual new active PID/cwd/argv on EACH
                 # claim and GET; old/inactive/transitioning motor defers.
                 atomic_file(ACTIVATION,activation(commit))
-                receipt={"schema":"d627-coordinated-selection-v1","commit":commit,"tree":tree,
-                         "plan_sha256":PLAN,"motor_restarted":False,"orders_sent":False}
+                receipt=selection_receipt(commit,tree,compatible_held=compatible_held)
                 atomic_file(RECEIPT,canonical(receipt))
+                if compatible_held:
+                    print("D628_COMPATIBLE_HELD_SCOPE=EXPLICITLY_APPROVED")
                 print("D627_COORDINATED_SELECTION=PASS")
                 print("D627_FUNDING_AUTHORIZATION=DEFER_UNTIL_VERIFIED_NEW_RUNTIME")
                 print("D627_MOTOR_RESTARTED=NO")
@@ -425,13 +453,16 @@ def publish(commit,tree):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--confirm-coordinated-paper-code-only",action="store_true",required=True)
+    scope=p.add_mutually_exclusive_group(required=True)
+    scope.add_argument("--confirm-coordinated-paper-code-only",action="store_true")
+    scope.add_argument("--confirm-compatible-held-paper-code-only",action="store_true",
+                       help="D628 separate local admin approval: preserve compatible legacy held PAPER positions")
     p.add_argument("host",choices=("srv1319424",))
     p.add_argument("commit")
     p.add_argument("tree")
     a=p.parse_args()
     os.umask(0o077)
-    try:publish(a.commit,a.tree)
+    try:publish(a.commit,a.tree,compatible_held=a.confirm_compatible_held_paper_code_only)
     except (OSError,ValueError,KeyError,ReleaseStop,subprocess.SubprocessError) as exc:
         # No private journal or arbitrary subprocess output is printed.
         reason=str(exc) if isinstance(exc,ReleaseStop) else type(exc).__name__
