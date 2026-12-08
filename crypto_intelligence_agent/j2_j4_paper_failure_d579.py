@@ -21,7 +21,7 @@ _TRANSPORT = frozenset((
     "provider_http_error_no_retry", "network_error_no_retry", "invalid_provider_json",
     "origin_or_media_type_rejected", "response_size_rejected",
     "response_body_type_or_size_rejected", "origin_or_get_budget_rejected",
-    "unexpected_market_data_query_rejected",
+    "unexpected_market_data_query_rejected", "shared_public_rest_lease_busy",
 ))
 CATEGORIES = _TRANSPORT | frozenset((
     "not_reported", "data_gap", "data_validation", "other_market_data",

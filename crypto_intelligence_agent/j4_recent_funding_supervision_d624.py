@@ -1,0 +1,271 @@
+"""D624: recent funding within the existing D558 tick and shared D539 lease.
+
+Root-controlled activation, exact frozen D621 plan, terminal annual state,
+matching deployed J1 guard and PAPER motor interlock are prerequisites.
+The module never starts services, reuses the existing timer and writes
+only private funding evidence and a separate durable progress state.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, replace
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+
+from .bybit_public_j1_transport import BoundedBybitPublicClient, J1BybitCaptureError
+from .j3_local_supervisor_d558 import rest_allowed, window
+from .j3_long_history_d528 import canonical
+from .j4_automatic_entry_materializer_d448 import _read_owner_bytes, _atomic_private_write
+from .j4_paper_portfolio_finance_d619 import read_traces
+from .j4_paper_recent_funding_d621 import (
+    read_frozen_plan, confirm_frozen_inventory, assess_recent_funding, advance_recent_funding,
+)
+from .j4_private_paper_ws_operator_d425 import _private_directory
+from .j4_shared_rest_lease_d624 import HISTORY_LOCK
+from .market_data import DataValidationError
+
+ACTIVATION=Path("/opt/cia-collection-supervisor/d624-funding-activation.json")
+GUARD_REPO=Path("/opt/cia-collection-supervisor/repo")
+STATE_NAME="d624-recent-funding-state.json"
+SCHEMA="d624-recent-funding-state-v1"
+ACTIVATION_SCHEMA="d624-reviewed-recent-funding-v1"
+PAPER_SERVICE="cia-paper-research-d498.service"
+_SHA=re.compile(r"[a-f0-9]{64}\Z")
+_GIT=re.compile(r"[a-f0-9]{40}\Z")
+MAX_BATCHES=64
+
+
+def _require(ok):
+    if not ok:
+        raise DataValidationError("D624 reviewed funding coordination contract mismatch")
+
+
+def _root_bytes(path,limit):
+    _require(isinstance(path,Path) and path.is_absolute())
+    for parent in reversed(path.parents):
+        s=parent.lstat()
+        _require(stat.S_ISDIR(s.st_mode) and s.st_uid==0 and not s.st_mode&0o022)
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC)
+    with os.fdopen(fd,"rb") as f:
+        s=os.fstat(f.fileno())
+        _require(stat.S_ISREG(s.st_mode) and s.st_uid==0 and s.st_nlink==1
+                 and not s.st_mode&0o022 and 0<s.st_size<=limit)
+        raw=f.read(limit+1)
+        _require(len(raw)==s.st_size)
+        return raw
+
+
+def decode_activation(raw):
+    try:
+        _require(type(raw) is bytes and 0<len(raw)<=4096)
+        p=json.loads(raw)
+        _require(type(p) is dict and set(p)=={"schema","plan_sha256","motor_commit"}
+                 and p["schema"]==ACTIVATION_SCHEMA
+                 and type(p["plan_sha256"]) is str and _SHA.fullmatch(p["plan_sha256"])
+                 and type(p["motor_commit"]) is str and _GIT.fullmatch(p["motor_commit"])
+                 and raw==canonical(p))
+        return p
+    except (TypeError,ValueError,KeyError,UnicodeError,RecursionError) as exc:
+        raise DataValidationError("D624 invalid activation") from exc
+
+
+def read_activation():
+    if not ACTIVATION.exists() and not ACTIVATION.is_symlink():
+        return None
+    return decode_activation(_root_bytes(ACTIVATION,4096))
+
+
+@dataclass(frozen=True)
+class BatchState:
+    plan_sha256: str
+    mode: str="ready"
+    last_slot_ms: int=0
+    deadline_ms: int=0
+    batches: int=0
+    public_gets: int=0
+    reason: str="initialized"
+
+    def encode(self):
+        _require(type(self.plan_sha256) is str and _SHA.fullmatch(self.plan_sha256)
+                 and self.mode in ("ready","inflight","halted","complete","complete_with_gaps")
+                 and self.reason in ("initialized","batch_claimed","batch_completed","no_pending_requests",
+                                     "interrupted_claim","network_or_evidence_failure","batch_cap")
+                 and all(type(x) is int and x>=0 for x in
+                         (self.last_slot_ms,self.deadline_ms,self.batches,self.public_gets))
+                 and 0<=self.batches<=MAX_BATCHES and self.public_gets<=self.batches*50
+                 and (self.last_slot_ms==self.deadline_ms==0 if self.batches==0
+                      else self.last_slot_ms<self.deadline_ms<=self.last_slot_ms+20*60_000)
+                 and (self.mode!="inflight" or self.reason=="batch_claimed"))
+        return canonical({"schema":SCHEMA,"state":asdict(self)})
+
+
+def decode_batch(raw):
+    try:
+        _require(type(raw) is bytes and 0<len(raw)<=8192)
+        obj=json.loads(raw)
+        state=BatchState(**obj["state"])
+        _require(obj["schema"]==SCHEMA and raw==state.encode())
+        return state
+    except (ValueError,TypeError,KeyError,UnicodeError,RecursionError) as exc:
+        raise DataValidationError("D624 invalid batch state") from exc
+
+
+def load_batch(home,plan):
+    home=_private_directory(home)
+    p=home/STATE_NAME
+    if not p.exists() and not p.is_symlink():
+        return BatchState(plan)
+    state=decode_batch(_read_owner_bytes(home,STATE_NAME,8192))
+    _require(state.plan_sha256==plan)
+    return state
+
+
+def save_batch(home,state):
+    _atomic_private_write(_private_directory(home),STATE_NAME,state.encode())
+
+
+def rest_guard_allows(home,activation,now):
+    """Defer J1 during the durable funding claim. A terminal stale claim
+    cannot strand J1 after its bounded slot and release of the D539 lease.
+    Never authorize another funding attempt from this read-only guard.
+    """
+    if activation is None:
+        return True
+    state=load_batch(home,activation["plan_sha256"])
+    if state.mode!="inflight":
+        return True
+    if now<state.deadline_ms:
+        return False
+    # Even after a clock/deadline overrun, never waive an actually held lock.
+    from .j4_shared_rest_lease_d624 import motor_rest_lease
+    try:
+        with motor_rest_lease():
+            return True
+    except J1BybitCaptureError:
+        return False
+
+
+def claim_batch(state,now):
+    state.encode()
+    slot=window(now)
+    if (state.mode!="ready" or slot is None or slot[0]<=state.last_slot_ms
+            or state.batches>=MAX_BATCHES):
+        return None
+    return replace(state,mode="inflight",reason="batch_claimed",
+                   last_slot_ms=slot[0],deadline_ms=slot[1],batches=state.batches+1)
+
+
+def settle_batch(state,*,gets,pending,resolved_complete):
+    state.encode()
+    _require(state.mode=="inflight" and type(gets) is int and 0<=gets<=50
+             and type(pending) is int and pending>=0 and type(resolved_complete) is bool)
+    if pending:
+        mode,reason=("halted","batch_cap") if state.batches>=MAX_BATCHES else ("ready","batch_completed")
+    else:
+        mode,reason=("complete" if resolved_complete else "complete_with_gaps","no_pending_requests")
+    result=replace(state,mode=mode,reason=reason,public_gets=state.public_gets+gets)
+    result.encode()
+    return result
+
+
+def verify_installed_interlock(activation,command,expected_guard,*,current_repo):
+    """Refuse new GETs until the coordinated administrative release exists."""
+    from scripts.run_j3_local_supervisor_d558 import _exact_systemd_command
+    for unit in ("cia-j1-rest-hourly.service","cia-j1-n50-ws-rotate.service"):
+        _require(_exact_systemd_command(command("show","-P","ExecCondition",unit),expected_guard))
+    for rel in ("scripts/run_j3_local_supervisor_d558.py",
+                "crypto_intelligence_agent/j4_recent_funding_supervision_d624.py",
+                "crypto_intelligence_agent/j4_shared_rest_lease_d624.py"):
+        a=_root_bytes(GUARD_REPO/rel,1_000_000)
+        b=_root_bytes(current_repo/rel,1_000_000)
+        _require(sha256(a).digest()==sha256(b).digest())
+    # An old service with only a new checkout on disk cannot authorize GETs.
+    work=Path(command("show","-P","WorkingDirectory",PAPER_SERVICE))
+    _require(work.is_absolute() and work.parent==Path("/opt/cia-paper-product"))
+    s=work.lstat()
+    _require(stat.S_ISDIR(s.st_mode) and s.st_uid==0 and not s.st_mode&0o022)
+    args=command("show","-P","ExecStart",PAPER_SERVICE)
+    _require("--serialize-rest-with-history" in args.split())
+    actual=subprocess.run(["/usr/bin/git","-c","safe.directory="+str(work),"-C",str(work),
+                           "rev-parse","--verify","HEAD"],capture_output=True,text=True,check=True,timeout=10).stdout.strip()
+    _require(actual==activation["motor_commit"])
+    for rel in ("crypto_intelligence_agent/bybit_public_j1_transport.py",
+                "crypto_intelligence_agent/j4_shared_rest_lease_d624.py"):
+        _require(sha256(_root_bytes(work/rel,1_000_000)).digest()
+                 ==sha256(_root_bytes(current_repo/rel,1_000_000)).digest())
+    pid=command("show","-P","MainPID",PAPER_SERVICE)
+    _require(pid.isdecimal())
+    if int(pid)>0:
+        _require(Path("/proc").joinpath(pid,"cwd").resolve(strict=True)==work)
+        cmd=Path("/proc").joinpath(pid,"cmdline").read_bytes().split(b"\0")
+        _require(b"--serialize-rest-with-history" in cmd)
+    else:
+        _require(command("show","-P","ActiveState",PAPER_SERVICE) in ("inactive","failed"))
+    return True
+
+
+def tick_recent(*,activation,annual_state,state_home,evidence_home,paper_home,
+                now_ms,j1_gate,interlock_verified,emit):
+    """Called ONLY from the existing tick inside its D539 history lease."""
+    plan=activation["plan_sha256"]
+    state=load_batch(state_home,plan)
+    if state.mode=="inflight":
+        state=replace(state,mode="halted",reason="interrupted_claim")
+        save_batch(state_home,state)
+    if state.mode!="ready":
+        emit(status="d624_"+state.mode,reason=state.reason,public_gets=0)
+        return 0
+    now=now_ms()
+    # Do not alter or reinterpret annual coverage/terminal state.
+    if (annual_state.mode not in ("complete","halted") or not rest_allowed(annual_state,now)
+            or annual_state.reason not in ("annual_acquisition_complete","preflight_incomplete","no_progress")):
+        emit(status="d624_deferred_annual_state",public_gets=0)
+        return 0
+    claim=claim_batch(state,now)
+    if claim is None:
+        emit(status="d624_outside_slot_or_already_claimed",public_gets=0)
+        return 0
+    if interlock_verified() is not True or j1_gate() is not True:
+        emit(status="d624_deferred_shared_guard",public_gets=0)
+        return 0
+    fixed,cutoff,digest,_=read_frozen_plan(evidence_home,plan)
+    _require(digest==plan)
+    current,_=read_traces(paper_home)
+    confirm_frozen_inventory(fixed,current)
+    before,pending=assess_recent_funding(fixed,evidence_directory=evidence_home,closed_before_ms=cutoff)
+    if not pending:
+        result=replace(state,mode="complete" if before["all_filled_positions_conditionally_covered"]
+                       else "complete_with_gaps",reason="no_pending_requests")
+        save_batch(state_home,result)
+        emit(status="d624_"+result.mode,public_gets=0,report=before)
+        return 0
+    # Recheck immediately before the durable claim and any real GET.
+    now=now_ms()
+    if window(now)!=window(claim.last_slot_ms) or now>=claim.deadline_ms-30_000 or not j1_gate():
+        emit(status="d624_deferred_slot_elapsed",public_gets=0)
+        return 0
+    save_batch(state_home,claim)
+    client=BoundedBybitPublicClient(min_interval_seconds=10,allow_derivatives_history_research=True)
+    try:
+        report=advance_recent_funding(traces=fixed,evidence_directory=evidence_home,
+               closed_before_ms=cutoff,client=client,max_gets=50,wall_ms=now_ms,
+               deadline_ms=claim.deadline_ms,guard=lambda:interlock_verified() and j1_gate(),
+               supervisor_network_authorized=True)
+        after=settle_batch(claim,gets=client.requests_attempted,pending=report["pending_requests"],
+                          resolved_complete=report["all_filled_positions_conditionally_covered"])
+    except (DataValidationError,J1BybitCaptureError,OSError,ValueError,TypeError,ArithmeticError,
+            RuntimeError,subprocess.SubprocessError) as exc:
+        after=replace(claim,mode="halted",reason="network_or_evidence_failure",
+                      public_gets=claim.public_gets+client.requests_attempted)
+        save_batch(state_home,after)
+        emit(status="d624_halted",reason=after.reason,error_type=type(exc).__name__,
+             public_gets=client.requests_attempted,automatic_retry=False,committed_pages_preserved=True)
+        return 1
+    save_batch(state_home,after)
+    emit(status="d624_"+after.mode,reason=after.reason,report=report,
+         public_gets=client.requests_attempted,annual_state_unchanged=True)
+    return 0

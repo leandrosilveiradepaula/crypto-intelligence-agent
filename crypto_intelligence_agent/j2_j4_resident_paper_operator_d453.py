@@ -124,6 +124,7 @@ def run_held_paper_without_n50(
     session_factory: Callable | None = None,
     clock_args: dict | None = None,
     stop_requested: Callable[[], bool] | None = None,
+    on_accepted_held_quote: Callable | None=None,
 ) -> dict:
     """Keep existing PAPER stops/partials listening if N50 REST is unavailable.
 
@@ -152,6 +153,8 @@ def run_held_paper_without_n50(
             or budget.max_seconds > 180
             or not isinstance(private_paper_directory, Path)):
         raise DataValidationError("D453 bounded held-only budget and owner path required")
+    if on_accepted_held_quote is not None and not callable(on_accepted_held_quote):
+        raise DataValidationError("D626 typed held quote witness required")
     if paper_stop_requested(stop_requested):
         return {**denied, "status": "held_paper_lease_stopped",
                 "session_continues_after_return": False}
@@ -207,6 +210,8 @@ def run_held_paper_without_n50(
                 noncausal_abstentions[0] += 1
                 return
             callbacks_accepted[0] += 1
+            if on_accepted_held_quote is not None:
+                on_accepted_held_quote(quote)
         finally:
             os.close(fd)
     report = supervise_public_tickers(
@@ -277,6 +282,9 @@ def run_resident_paper_observer(
     should_stop: Callable | None = None,
     rest_warmup_filename: str | None = None,
     auto_capture_rest_warmup: bool = False,
+    serialize_rest_with_history: bool = False,
+    observe_public_risk_tiers: bool = False,
+    observe_held_during_warmup: bool = False,
 ) -> dict:
     """Repeat real D451/D450 + D452 across leases with fail-closed held fallback.
 
@@ -312,6 +320,12 @@ def run_resident_paper_observer(
     progress = PaperPrimaryProgress()
     last_held = held_summary(None)
     offline = primary_lease is not None or held_fallback_lease is not None
+    if type(observe_held_during_warmup) is not bool or (offline and observe_held_during_warmup):
+        raise DataValidationError("D626 real-only held warmup observation flag")
+    if (type(observe_public_risk_tiers) is not bool or (observe_public_risk_tiers and not serialize_rest_with_history)):
+        raise DataValidationError("D625 coordinated public risk observation required")
+    if type(serialize_rest_with_history) is not bool or (offline and serialize_rest_with_history):
+        raise DataValidationError("D624 real-only shared REST flag")
     if offline:
         if (not callable(primary_lease) or not callable(held_fallback_lease)
                 or not all(callable(x) for x in (sleep, clock_ms, should_stop))
@@ -334,6 +348,9 @@ def run_resident_paper_observer(
             rest_warmup_filename=rest_warmup_filename,
             auto_capture_rest_warmup=auto_capture_rest_warmup,
             stop_requested=should_stop, primary_progress=progress,
+            **({"serialize_rest_with_history":True} if serialize_rest_with_history else {}),
+            **({"observe_public_risk_tiers":True} if observe_public_risk_tiers else {}),
+            **({"observe_held_during_warmup":True} if observe_held_during_warmup else {}),
         )
         held_fallback_lease = lambda: run_held_paper_without_n50(
             private_paper_directory=home,
@@ -517,6 +534,23 @@ def run_resident_paper_observer(
             "real_orders_sent": False,
             "protected_positions_at_venue": False,
         }
+        if type(envelope.get("d625_tier_reference_at_lease_end")) is dict:
+            # Only aggregate diagnostic fields, never symbols/position IDs.
+            tier=envelope["d625_tier_reference_at_lease_end"]
+            tier_summary={k:tier[k] for k in (
+                "status","as_of_ms","active_positions","positions_with_threshold","missing_or_stale_mark",
+                "missing_or_stale_tier","at_or_beyond_conditional_threshold",
+                "complete_active_reference_coverage","minimum_conditional_distance_pct",
+                "account_risk_tier_verified","liquidation_verified","orders_sent") if k in tier}
+            try:
+                _atomic_private_write(home,"paper-last-tier-reference-d625.json",
+                    json.dumps({"schema":"d625-last-paper-tier-reference-v1",
+                        "observed_at_ms":clock_ms(),"reference":tier_summary,
+                        "orders_sent":False,"session_continues_after_return":False},
+                        sort_keys=True,separators=(",",":")).encode("ascii"))
+            except (OSError,DataValidationError):
+                print(json.dumps({"status":"d625_auxiliary_evidence_write_failed",
+                                  "orders_sent":False}),flush=True)
         _atomic_private_write(
             home, _LEASE_DIAGNOSTICS_FILE,
             json.dumps(summary, sort_keys=True, separators=(",", ":")).encode("ascii"),

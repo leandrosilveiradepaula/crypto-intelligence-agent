@@ -327,6 +327,7 @@ def capture_rest_n50_24h(
     client: BoundedBybitPublicClient | None = None,
     wall_ms=None, history_hours: int = 24, stop_requested=None,
     resume_rate_limited_warmup: bool = False,
+    serialize_rest_with_history: bool = False,
 ) -> RestN50History:
     """Capture 50 complete rows in one UTC window with atomic all-or-none write.
 
@@ -352,6 +353,8 @@ def capture_rest_n50_24h(
     ):
         raise DataValidationError("D461 unsupported market provenance")
     injected = client is not None
+    if type(serialize_rest_with_history) is not bool or (injected and serialize_rest_with_history):
+        raise DataValidationError("D624 real-only REST serialization flag")
     if injected:
         if (type(client) is not BoundedBybitPublicClient
                 or client.transport is None or not callable(wall_ms)
@@ -363,7 +366,7 @@ def capture_rest_n50_24h(
                 or os.geteuid() == 0):
             raise DataValidationError("D461 public REST requires nonroot real owner")
         wall_ms = lambda: time.time_ns() // 1_000_000
-        client = BoundedBybitPublicClient()
+        client = BoundedBybitPublicClient(serialize_with_history=True) if serialize_rest_with_history else BoundedBybitPublicClient()
     check_paper_stop(stop_requested)
     started = wall_ms()
     if type(started) is not int or started < snapshot.ticker_received_ms:

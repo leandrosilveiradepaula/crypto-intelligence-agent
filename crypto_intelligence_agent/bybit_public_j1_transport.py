@@ -246,6 +246,15 @@ def research_mark_url(symbol: str, interval: str, start: int, end: int) -> str:
         "/v5/market/kline?","/v5/market/mark-price-kline?",1)
 
 
+def risk_limit_url(symbol: str) -> str:
+    """D625 symbol-specific public linear risk parameters, not account data."""
+    if type(symbol) is not str or _SYMBOL.fullmatch(symbol) is None:
+        raise J1BybitCaptureError("invalid_public_risk_limit_symbol")
+    return BASE_URL + "/v5/market/risk-limit?" + urlencode((
+        ("category","linear"),("symbol",symbol),
+    ))
+
+
 class BoundedBybitPublicClient:
     def __init__(
         self, transport: Callable[[str, int], bytes] | None = None,
@@ -253,6 +262,8 @@ class BoundedBybitPublicClient:
         allow_five_minute_research: bool = False,
         allow_long_history_research: bool = False,
         allow_derivatives_history_research: bool = False,
+        serialize_with_history: bool = False,
+        allow_risk_tier_research: bool = False,
     ):
         # D311: bounded, optional conservative pacing for the N50 hourly
         # worker. This does not modify the 372-request capture path, allow
@@ -267,6 +278,11 @@ class BoundedBybitPublicClient:
             raise ValueError("explicit_long_history_research_flag_required")
         if type(allow_derivatives_history_research) is not bool:
             raise ValueError("explicit_derivatives_history_research_flag_required")
+        if (type(serialize_with_history) is not bool or type(allow_risk_tier_research) is not bool
+                or (serialize_with_history and transport is not None)):
+            raise ValueError("invalid_explicit_rest_coordination")
+        self.serialize_with_history=serialize_with_history
+        self.allow_risk_tier_research=allow_risk_tier_research
         self.allow_derivatives_history_research = allow_derivatives_history_research
         self.allow_long_history_research = allow_long_history_research
         self.allow_five_minute_research = allow_five_minute_research
@@ -287,6 +303,16 @@ class BoundedBybitPublicClient:
         return self.last_provider_quota.sanitized_fields()
 
     def get(self, url: str) -> tuple[bytes, dict]:
+        if self.serialize_with_history:
+            # One real motor request holds the EXISTING D539 history lease.
+            # The supervisor already holds it around its whole batch.
+            # Rejection occurs before accounting an attempted GET.
+            from .j4_shared_rest_lease_d624 import motor_rest_lease
+            with motor_rest_lease():
+                return self._get(url)
+        return self._get(url)
+
+    def _get(self, url: str) -> tuple[bytes, dict]:
         parsed = urlsplit(url)
         queries = parse_qs(parsed.query, keep_blank_values=True)
         if (parsed.scheme != "https" or parsed.netloc != "api.bybit.com"
@@ -314,6 +340,11 @@ class BoundedBybitPublicClient:
         elif parsed.path == "/v5/market/tickers":
             # Only one public aggregate endpoint, no optional filter params.
             allowed = url == tickers_url()
+        elif parsed.path == "/v5/market/risk-limit" and self.allow_risk_tier_research:
+            allowed = (set(queries)=={"category","symbol"}
+                       and len(queries["symbol"])==1
+                       and _SYMBOL.fullmatch(queries["symbol"][0]) is not None
+                       and url==risk_limit_url(queries["symbol"][0]))
         elif parsed.path == "/v5/market/funding/history" and self.allow_derivatives_history_research:
             allowed = False
             if set(queries) == {"category","symbol","startTime","endTime","limit"}:
@@ -374,6 +405,7 @@ class BoundedBybitPublicClient:
             and "symbol" in queries else
             "instrument_universe" if parsed.path.endswith("instruments-info")
             else "ticker_review_proxy" if parsed.path.endswith("tickers")
+            else "research_risk_limit" if parsed.path.endswith("risk-limit")
             else "research_funding_history" if parsed.path.endswith("funding/history")
             else "research_mark_price_kline" if parsed.path.endswith("mark-price-kline")
             else "research_closed_kline_5m" if queries.get("interval") == ["5"]

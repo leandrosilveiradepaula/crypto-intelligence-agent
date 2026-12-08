@@ -332,6 +332,11 @@ def advance_recent_funding(*, traces, evidence_directory: Path, closed_before_ms
             if (type(now) is not int or now<req.end or now>=deadline_ms-30_000
                     or guard() is not True):
                 break
+            # Guard may invoke systemd/git readback; recheck deadline AFTER it.
+            checked=wall_ms()
+            if type(checked) is not int or checked<now or checked>=deadline_ms-30_000:
+                break
+            now=checked
             if client.requests_attempted>=500:
                 break
             raw,payload=client.get(req.url())

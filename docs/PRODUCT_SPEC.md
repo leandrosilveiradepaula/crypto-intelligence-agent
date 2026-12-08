@@ -1,5 +1,9 @@
 # Especificação do produto
 
+## D624–D626 — aquisição financeira e proteção de continuidade PAPER
+
+Aquisição direcionada de taxas publicadas/marks de funding no supervisor existente, com estado/claim persistente independente da coleta anual e exclusão mútua do REST PAPER. Limites públicos Bybit por símbolo com risco condicional isolado, marks frescos e cobertura explícita. Supervisionar saldos já abertos durante bootstrap REST, encerrar observador anterior antes do novo escritor e quantificar lacunas na troca. Sem mudança de política ativa; opt-ins de release separados, sem proteção nativa, ordem real ou garantia de observação contínua.
+
 ## D621–D623 — carteira financeira e gestão de vencedoras
 
 Reconciliação funding recente por janela agrupada de fills fechados; plano privado persistente e revalidação do diário; mark 5m apenas eventos publicados relevantes. Não assumir custo zero com falta de dados. Opção de proteção `paper.protect_partial_profit` para novas posições PAPER, default false, stop mais protetor somente após parcial confirmada e fluxo positivo, conforme taxas/slippage congelados; manter stop original, reconstruir após restart e preservar D388/D395 prioridade. Diagnóstico mark-to-market condicional sobre livro pós-ACK, sem usar marca vencida ou incompleta; cenário de liquidação isolada não é tier atual. Ativação e publicação separadas, sem ordens reais.

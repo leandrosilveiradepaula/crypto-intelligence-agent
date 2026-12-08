@@ -207,6 +207,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--policy-file", required=True, type=Path)
     parser.add_argument("--rest-warmup-filename", type=str)
     parser.add_argument("--auto-capture-rest-warmup", action="store_true")
+    parser.add_argument("--observe-held-during-warmup",action="store_true",
+                        help="D626 held-only observation during REST startup; joined before primary writer")
+    parser.add_argument("--observe-public-risk-tiers",action="store_true",
+                        help="D625 optional public risk evidence using the same coordinated REST worker")
+    parser.add_argument("--serialize-rest-with-history",action="store_true",
+                        help="D624 reviewed coordinated release only: share existing history REST lease")
     parser.add_argument("--lease-seconds", type=int, default=60)
     parser.add_argument("--public-ws-sessions", type=int, default=3,
                         help="1..3 bounded public WSS transport attempts per lease")
@@ -282,6 +288,9 @@ def main(argv: list[str] | None = None) -> int:
         should_stop=lambda: stopping["requested"],
         rest_warmup_filename=args.rest_warmup_filename,
         auto_capture_rest_warmup=args.auto_capture_rest_warmup,
+        **({"serialize_rest_with_history":True} if args.serialize_rest_with_history else {}),
+        **({"observe_public_risk_tiers":True} if args.observe_public_risk_tiers else {}),
+        **({"observe_held_during_warmup":True} if args.observe_held_during_warmup else {}),
     )
     print(json.dumps(report, sort_keys=True, separators=(",", ":")))
     return 0 if (report["status"] == "bounded_run_completed"
