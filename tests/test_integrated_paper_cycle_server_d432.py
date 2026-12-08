@@ -95,13 +95,14 @@ class D432HTTPTests(unittest.TestCase):
     def test_disabled_and_sanitized_on_failure(self):
         cls = server.LoopbackPanelHandler
         original = cls.paper_watch_directory
+        # Bind an isolated socket; keep the production Host policy under test.
+        httpd = server.HTTPServer((server.HOST, 0), cls)
         cls.paper_watch_directory = None
-        httpd = server.HTTPServer((server.HOST, server.PORT), cls)
         worker = Thread(target=httpd.serve_forever, daemon=True)
         worker.start()
         try:
             def request(host=None):
-                with closing(HTTPConnection(server.HOST,server.PORT,timeout=4)) as client:
+                with closing(HTTPConnection(server.HOST,httpd.server_port,timeout=4)) as client:
                     client.request("GET","/api/integrated-paper-cycle",
                                    headers={"Host":host or f"{server.HOST}:{server.PORT}"})
                     r=client.getresponse()

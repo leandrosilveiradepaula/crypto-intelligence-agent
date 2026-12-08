@@ -244,7 +244,7 @@ class PublicMarketOptinTests(unittest.TestCase):
 class LoopbackHTTPTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server = HTTPServer((panel.HOST, panel.PORT),
+        cls.server = HTTPServer((panel.HOST, 0),
                                 panel.LoopbackPanelHandler)
         cls.worker = Thread(target=cls.server.serve_forever, daemon=True)
         cls.worker.start()
@@ -257,12 +257,11 @@ class LoopbackHTTPTests(unittest.TestCase):
 
     def get(self, method: str, path: str, host: str | None = None,
             origin: str | None = None):
-        headers = {}
-        if host is not None:
-            headers["Host"] = host
+        # The socket is ephemeral; exercise the unchanged production Host allowlist.
+        headers = {"Host": host if host is not None else f"{panel.HOST}:{panel.PORT}"}
         if origin is not None:
             headers["Origin"] = origin
-        with closing(HTTPConnection(panel.HOST, panel.PORT, timeout=4)) as connection:
+        with closing(HTTPConnection(panel.HOST, self.server.server_port, timeout=4)) as connection:
             connection.request(method, path, headers=headers)
             response = connection.getresponse()
             return response.status, dict(response.getheaders()), response.read()
