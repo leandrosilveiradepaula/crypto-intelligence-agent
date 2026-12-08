@@ -143,6 +143,13 @@ def _serialize(record: _PaperRecord) -> str:
     return value
 
 
+def _verify_original_registration(old: _PaperRecord, expected: _PaperRecord) -> None:
+    """One canonical equality for existing AUTO4 registration, not its exits."""
+    original = replace(old, as_of_ms=expected.as_of_ms, exits=())
+    if _serialize(original) != _serialize(expected):
+        raise DataValidationError("conflicting paper position registration")
+
+
 def _deserialize(payload: str) -> _PaperRecord:
     if type(payload) is not str or len(payload.encode("utf-8")) > _MAX_PAYLOAD_BYTES:
         raise DataValidationError("paper position data exceeds limit")
@@ -623,11 +630,7 @@ class SQLitePaperPositionJournal:
                 # A restart can replay registration after one or more exits.
                 # Only opening facts and the immutable plan need to match; a
                 # later checkpoint / saved exits must never be reset.
-                original_registration = replace(
-                    old, as_of_ms=record.as_of_ms, exits=(),
-                )
-                if _serialize(original_registration) != payload:
-                    raise DataValidationError("conflicting paper position registration")
+                _verify_original_registration(old, record)
                 return _balance(old)
             try:
                 con.execute(

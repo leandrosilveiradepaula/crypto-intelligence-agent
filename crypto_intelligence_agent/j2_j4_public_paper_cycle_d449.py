@@ -30,7 +30,8 @@ from .j2_observed_paper_entry_d447 import (
 )
 from .j4_automatic_entry_materializer_d448 import (
     PaperEntryExitPolicy, arm_observed_paper_entry,
-    materialize_observed_paper_entry, validate_entry_runner, validate_entry_exit_lots,
+    materialize_observed_paper_entry, inspect_observed_open_recovery,
+    validate_entry_runner, validate_entry_exit_lots,
 )
 from .paper_runner_trailing import PaperRunnerTrailPolicy
 from .j4_private_paper_ws_operator_d425 import (
@@ -327,11 +328,17 @@ class PublicPaperCycle:
         sidecar with possibly changed user settings.
         """
         with self._lock:
-            for entry in _read_observed_opens(self._home / _ORDER_FILE):
-                if entry.snapshot.status not in (
-                    PaperOrderStatus.PENDING, PaperOrderStatus.FILLED,
-                ):
+            for entry, verified in inspect_observed_open_recovery(self._home):
+                if verified == "paper_closed_position_already_archived":
+                    self._count("recovered_archived_position")
                     continue
+                if verified == "paper_position_routed_for_continuous_held_monitor":
+                    # The manifest was already loaded and all immutable
+                    # registration facts rechecked in the bounded RO pass.
+                    self._count("recovered_position")
+                    continue
+                if verified is not None:
+                    raise DataValidationError("D634 unknown verified recovery state")
                 try:
                     # D448 verifies strategy, exact receipt and existing AUTO2.
                     result = materialize_observed_paper_entry(

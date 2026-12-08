@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 08/12/2026 — D634 eliminar revalidações de startup sem relaxar contratos
+
+O handoff real D633 comprovou marks antes/depois em 2/2 held, mas lacuna máxima116900ms. A recuperação de entradas já registradas repete a validação integral de AUTO2/manifest para cada posição. Decisão técnica: uma inspeção RO delimitada pelo D425, mesmos checks de sidecar/recibo, arquivo D502, registro AUTO4 canônico e manifest, sem cache persistente ou afirmação de atomicidade entre DBs. Só registros já duráveis e rotas exatas podem evitar materialização repetida; recuperar pendentes, órfãos de crash e rotas faltantes pelo caminho original. Medir ganho em cópia do diário real e paridade, antes de qualquer nova publicação. Preservar D633 ativo, mesma estratégia e funding completo sem reset.
+
 ## 08/12/2026 — D633 seleção coordenada sucessora
 
 Reutilizar primitivas de publicação D627 verificadas por digest no predecessor D628. Um único instalador local para D629–D632, preservar estado D624 mesmo se houver progresso ou halted, sem reset/retry, mesma coorte e perfil. Substituir referências de código e manter configurações dos serviços; rollback apenas antes do drop-in motor, seleção sob gate root/TTY. Ver docs/J4_FINANCIAL_SUCCESSOR_D633.md.
