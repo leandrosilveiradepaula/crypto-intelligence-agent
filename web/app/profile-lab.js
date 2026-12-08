@@ -176,6 +176,18 @@ function refreshExitAllocation() {
     root.textContent="Sobre a posição inicial: "+values.map((v,i)=>"saída "+(i+1)+" "+fmt(v)).join(" · ")+" · residual "+fmt(remaining)+". Antes de custos e lote (visualização arredondada).";
   } catch(e) {root.textContent="Plano inválido: "+e.message;}
 }
+function refreshStopNote(){
+  const root=$("p-stop-risk-note");
+  try{
+    const leverage=integer("p-leverage",100,1);
+    const roi=Number(numeric("p-stop_roi",leverage*10));
+    if(!(roi>0)) throw new Error("Informe um stop positivo.");
+    const move=(roi/leverage).toLocaleString("pt-BR",{maximumFractionDigits:8});
+    root.textContent="Distância bruta do stop: "+move+"% do preço. "+
+      (roi>=100?"O movimento pode consumir ou superar a margem inicial antes dos custos. A liquidação pode ocorrer antes do stop. ":"Custos e liquidação não estão incluídos nessa distância. ")+
+      "Simulação PAPER; não garante execução nem proteção.";
+  }catch(e){root.textContent="Stop inválido: "+e.message;}
+}
 function refreshExitCount() {
   const count=exitCount();
   for(let i=1;i<=8;i++){
@@ -215,12 +227,14 @@ function refreshBudget(){
   }catch(e){$("budget-preview").textContent="Orçamento inválido: "+e.message;}
 }
 function originalOrConvertedRoi(id,original,leverage){
-  const v=numeric(id, id==="p-stop_roi"?100:5000);
-  // Preserve exact frozen bps when a displayed ROI was not edited and
-  // leverage did not change. Avoid losing precision on unrelated saves.
+  // D448 bounds a stop/target to 1000 bps of underlying movement.
+  // ROI is only a presentation unit; it must not impose another cap.
+  const v=numeric(id,leverage*10);
   if(original!==undefined && snapshot?.paper?.leverage===leverage &&
       v===marginRoiFromPriceBps(original,leverage)) return String(original);
-  return priceBpsFromMarginRoi(v,leverage);
+  const bps=priceBpsFromMarginRoi(v,leverage);
+  if(!(Number(bps)>0&&Number(bps)<=1000)) throw new Error("Distância de stop/alvo deve ser positiva e de até 10% do preço.");
+  return bps;
 }
 function fill(model) {
   RESEARCH_INT.forEach(k => $("r-"+k).value = model.research[k]);
@@ -252,7 +266,7 @@ function fill(model) {
   for(const k of BUDGET_FIELDS) $("p-budget-"+k).value=budget?.[k]??"";
   if(budget&&!$("finance-bankroll").value) $("finance-bankroll").value=budget.reference_bankroll_quote;
   refreshBudget();
-  refreshExitCount();
+  refreshExitCount();refreshStopNote();
   const trail=model.paper.runner_trailing;
   $("p-trailing-enabled").checked=Boolean(trail);
   $("p-trail-activation").value=trail?.activation_bps??"0";
@@ -1347,11 +1361,12 @@ document.addEventListener("DOMContentLoaded",()=>{
     $(id).addEventListener("change",refreshExitAllocation);
   }
   $("p-target-count").addEventListener("change",refreshExitCount);
+  for(const id of ["p-stop_roi","p-leverage"]) $(id).addEventListener("input",refreshStopNote);
   $("p-trailing-enabled").addEventListener("change",refreshTrailingFields);
   $("p-budget-enabled").addEventListener("change",refreshBudget);
   for(const k of BUDGET_FIELDS) $("p-budget-"+k).addEventListener("input",refreshBudget);
   $("finance-refresh").addEventListener("click",loadFinance);
-  refreshExitCount();refreshTrailingFields();refreshBudget();
+  refreshExitCount();refreshTrailingFields();refreshBudget();refreshStopNote();
   $("matrix-refresh").addEventListener("click",refreshMatrix);
   $("lab-history-refresh").addEventListener("click",()=>loadLabHistory());
   $("lab-history-more").addEventListener("click",()=>loadLabHistory(true));

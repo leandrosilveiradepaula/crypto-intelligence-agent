@@ -94,6 +94,9 @@ def run(out_dir):
                     assert snapshot(policy)["paper"]["target_distances_bps"]==initial["paper"]["target_distances_bps"]
                     assert "risk" not in posts[-1]["edits"]
                     assert "protect_partial_profit" not in posts[-1]["edits"]["paper"]
+                    page.locator("#p-stop_roi").fill("125")
+                    expect(page.locator("#p-stop-risk-note")).to_contain_text("2,5% do preço")
+                    expect(page.locator("#p-stop-risk-note")).to_contain_text("liquidação pode ocorrer antes")
                     page.locator("#p-target-count").select_option("8")
                     for i in range(1,9):
                         page.locator(f"#p-target{i}_roi").fill(str(i*50))
@@ -121,6 +124,7 @@ def run(out_dir):
                     actual=snapshot(policy);cfg=read_owner_paper_policy(policy)
                     assert len(actual["paper"]["tranches"])==8 and cfg.exits.runner_floor_percent==Decimal(5)
                     assert cfg.exits.protect_partial_profit is True
+                    assert cfg.exits.stop_distance_bps==Decimal(250)
                     assert actual["risk"]["portfolio_budget"]==BUDGET
                     expect(page.locator("#p-exit-step8")).to_be_visible()
                     page.locator("#saidas").screenshot(path=str(out_dir/f"eight-exits-{width}.png"))
