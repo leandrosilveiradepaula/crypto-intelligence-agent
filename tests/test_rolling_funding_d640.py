@@ -91,6 +91,7 @@ class ContractTests(TestCase):
         from scripts.serve_paper_profile_lab_d487 import _paper_finance_read
         from test_product_panel_d637 import FinancePanelTests
         report=FinancePanelTests().report()
+        report["funding"]["outside_frozen_cohort_closed"]=1
         args=dict(directory=Path("paper"),bankroll=Decimal(200),funding_directory=Path("evidence"))
         with patch.object(sup,"read_activation",return_value=ACT), \
              patch.object(roll,"plan_chain",return_value=(A,B,C)), \
@@ -99,6 +100,8 @@ class ContractTests(TestCase):
             result=_paper_finance_read(**args)
             self.assertEqual(read.call_args.kwargs["recent_funding_supplemental_plan_sha256s"],(B,C))
             self.assertIsNone(result["conditional_cashflow_after_funding_low_quote"])
+            self.assertTrue(result["funding_rolling_enabled"])
+            self.assertEqual(result["funding_outside_frozen_cohort_closed"],1)
         with patch.object(sup,"read_activation",return_value=ACT), \
              patch.object(roll,"plan_chain",side_effect=[(A,B,C),(A,B,C,D)]), \
              patch("crypto_intelligence_agent.j4_paper_portfolio_finance_d619.read_portfolio",

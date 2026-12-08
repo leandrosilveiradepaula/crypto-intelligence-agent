@@ -568,7 +568,7 @@ def _paper_history_page(*, directory: Path, offset: int, limit: int,
 def _paper_finance_read(*,directory:Path,bankroll:Decimal,funding_directory:Path|None=None):
     """Explicit full read; no automatic refresh, market calls or profile writes."""
     from crypto_intelligence_agent.j4_paper_portfolio_finance_d619 import read_portfolio
-    from crypto_intelligence_agent.j4_recent_funding_supervision_d624 import read_activation
+    from crypto_intelligence_agent.j4_recent_funding_supervision_d624 import read_activation,ROLLING_ACTIVATION_SCHEMA
     from crypto_intelligence_agent.j4_rolling_funding_d640 import authorized_plan_chain
     activation=read_activation() if funding_directory is not None else None
     chain=authorized_plan_chain(activation) if activation is not None else ()
@@ -597,6 +597,8 @@ def _paper_finance_read(*,directory:Path,bankroll:Decimal,funding_directory:Path
             "funding_evidence_configured":activation is not None,
             "funding_resolved_closed_positions":funding.get("resolved_closed_positions"),
             "funding_pending_requests":funding.get("pending_requests"),
+            "funding_outside_frozen_cohort_closed":funding.get("outside_frozen_cohort_closed"),
+            "funding_rolling_enabled":activation is not None and activation["schema"]==ROLLING_ACTIVATION_SCHEMA,
             "public_gets":0,"profile_modified":False}
 
 

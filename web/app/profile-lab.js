@@ -485,11 +485,12 @@ async function loadFinance(){
       ["Fluxo pré-funding (USDT)",fmt(d.cashflow_before_funding_quote)],
       ["Saldo de referência pré-funding (USDT)",fmt(d.reference_balance_before_funding_quote)],
       ["Drawdown do fluxo realizado (USDT)",fmt(d.realized_cashflow_drawdown_quote)],
-      ["Funding reconciliado",d.funding_resolved_closed_positions===null?"Sem dados":d.funding_resolved_closed_positions+" / "+d.positions],
+      ["Funding reconciliado (encerradas)",d.funding_resolved_closed_positions==null?"Sem dados":d.funding_resolved_closed_positions+" / "+d.position_results.closed],
       ["Fluxo após funding condicional (USDT)",d.conditional_cashflow_after_funding_low_quote===null?"Incompleto":fmt(d.conditional_cashflow_after_funding_low_quote)+" a "+fmt(d.conditional_cashflow_after_funding_high_quote)]
     ]) decisionMetric(root,title,value);
     note.textContent="Leitura sob demanda de "+d.positions+" posições e "+d.fill_events+" fills, banca de referência "+fmt(d.reference_bankroll_quote)+" USDT. "+
-      (d.funding_evidence_configured?"Funding por coortes autorizadas; "+(d.funding_pending_requests??"sem número de")+" consultas pendentes. ":"Funding não configurado neste painel. ")+
+      (d.funding_evidence_configured?(d.funding_rolling_enabled?"Funding incremental autorizado; ":"Funding por coortes autorizadas; ")+(d.funding_pending_requests??"sem número de")+" consultas pendentes nos lotes. "+
+         (Number.isSafeInteger(d.funding_outside_frozen_cohort_closed)?d.funding_outside_frozen_cohort_closed+" posições encerradas ainda fora dos lotes. ":""):"Funding não configurado neste painel. ")+
       "Valores hipotéticos; saldo real, liquidação e settlement não verificados. Atualize para uma nova leitura.";
   }catch(e){root.replaceChildren();note.textContent="Financeiro indisponível: "+e.message+". Nenhum valor presumido.";}
   finally{button.disabled=false;}

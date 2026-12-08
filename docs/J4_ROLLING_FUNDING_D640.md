@@ -47,3 +47,12 @@ A primeira tentativa de job usou cwd não aceito (job_unavailable);
 reexecução no checkout autorizado funcionou. Painel ProtectSystem=strict,
 sem InaccessiblePaths e ProtectHome=no; leitura v3 deve ser ensaiada na
 seleção, sem ampliar acesso. D639 CI pós-merge completa SUCCESS.
+
+Head 5da20e0093d0e5176003d9f5313ba122b9e4a499: job owner
+65a651bdde64420892b4d40692e5f675 exit0, 63/63 PASS; preflight owner real
+confirmou 242 posições/95 GETs legados, 4 elegíveis/3 GETs pendentes,
+estado v3 ainda inexistente, marker e lotes legados inalterados, zero GET
+e modo somente leitura. Os valores 8 coortes/16 posições por coorte/
+128 novas/500 GETs foram parâmetros de ensaio, não seleção autorizada.
+Nova projeção J5 distingue posições fechadas fora do lote e consultas
+pendentes dentro do lote; cobertura sobre encerradas, nunca saldo real.
