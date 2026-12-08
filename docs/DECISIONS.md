@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 08/12/2026 UTC — D627 seleção coordenada e autorização condicional de funding
+
+Uma publicação administrativa local/TTY, mesmo SHA/tree para motor/selector/guard, sem restart forçado; manter N50/painel, locks, dados, perfil e gate flat/intents terminais. O marker root D624 passa a representar autorização condicional para o plano congelado, não início de coleta. Antes de claim e de cada GET exigir interlock de versão, guard e novo PID ativo/cwd/argv/start estável; transição antiga ou PID0 não autoriza GET. Não criar timer, root worker ou acesso; selector existente, backup e fronteira rollback D615 preservados. A operação é de código PAPER, não habilita opt-in de parciais no perfil ou live. Ver docs/J4_COORDINATED_FINANCIAL_RELEASE_D627.md.
+
 ## 07/12/2026 — D624–D626 coordenação, tiers públicos e continuidade
 
 PO autoriza todas tarefas técnicas elegíveis em unidades longas enquanto ausente. D624 reusar D558/D539 e guard J1: ativação root por plano congelado e commit exato, claim independente de estado anual, coordenação REST real opt-in no motor, sem novo timer, sem cooldown adicional arbitrário, preservar pages e parar em erro. D625 risco público atual por símbolo no mesmo worker D463, default off, diagnóstico condicional com tiers finitos e dedução explícita, nunca confundir com tier/conta real ou reescrever histórico. D626 held-only durante preparação REST, unir thread antes de carregar/reconciliar primary; marcar gaps e rotas recuperadas não observadas, sem segundo escritor financeiro. Nova release conjunta obrigatoriamente admin local com guard, supervisor e motor coerentes; ativar somente após pin/processo real. Nada de alteração de perfil, novo serviço, testnet, live ou gasto. Ver docs/J4_FUNDING_RISK_CONTINUITY_D624_D626.md.
