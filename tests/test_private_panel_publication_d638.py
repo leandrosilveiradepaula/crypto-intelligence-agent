@@ -12,6 +12,11 @@ spec=importlib.util.spec_from_file_location("d638_panel",PATH)
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
 class PanelReleaseTests(TestCase):
+    def setUp(self):
+        # Transaction fixtures never use a host listener.
+        patcher=patch.object(m,"idle_research")
+        self.idle=patcher.start()
+        self.addCleanup(patcher.stop)
     def fixture(self,home):
         h=Mock()
         h.CTL="/usr/bin/systemctl";h.OWNER="cia-probe";h.VENV="/fixture/python"
@@ -69,6 +74,14 @@ class PanelReleaseTests(TestCase):
                 with self.assertRaises(m.ReleaseStop):r.select()
                 h.cmd.assert_not_called()
                 self.assertFalse(m.RECEIPT.exists())
+    def test_recheck_research_immediately_before_stop(self):
+        with TemporaryDirectory() as d:
+            home=Path(d);h,r,before=self.fixture(home)
+            self.idle.side_effect=m.ReleaseStop("research_job_not_idle")
+            with patch.multiple(m,DROP=home/"drop",RECEIPT=home/"receipt"), \
+                 patch.object(m,"snapshot_panel",return_value=before):
+                with self.assertRaises(m.ReleaseStop):r.select()
+                h.cmd.assert_not_called()
     def test_preserve_profile_archives_and_inventory(self):
         with TemporaryDirectory() as d:
             _,_,before=self.fixture(Path(d))

@@ -91,8 +91,11 @@ def get(path,expected=200,*,host=None):
         def redirect_request(self,*args,**kwargs):return None
     req=Request("http://127.0.0.1:8766"+path,headers={"Host":host} if host else {})
     opener=build_opener(ProxyHandler({}),NoRedirect())
+    # Annual report projection is CPU-limited by the existing 15% service
+    # quota. Bound slow report reads separately from interactive requests.
+    timeout=45 if path.startswith("/api/annual-research/") else 12
     try:
-        with opener.open(req,timeout=8) as res:code,raw=res.status,res.read(4000001)
+        with opener.open(req,timeout=timeout) as res:code,raw=res.status,res.read(4000001)
     except HTTPError as exc:code,raw=exc.code,exc.read(4000001)
     require(code==expected and 0<len(raw)<=4000000,"panel_http_contract")
     return raw
@@ -104,13 +107,17 @@ def readonly(d):
     require(type(d) is dict and d.get("orders_sent") is False,"paper_readback_not_verified")
     return d
 
+def idle_research():
+    j=readonly(data("/api/combination-research"))
+    require(j.get("status")=="idle" and j.get("profile_modified") is False,"research_job_not_idle")
+
+
 def snapshot_panel(*,modern=False):
     p=readonly(data("/api/profile"))
     require(p.get("applies_to")=="future_paper_sessions_only" and
             type(p.get("revision")) is str and HEX64.fullmatch(p["revision"]),"profile_readback")
     # A restart is not allowed to discard a live in-memory research job.
-    j=readonly(data("/api/combination-research"))
-    require(j.get("status")=="idle" and j.get("profile_modified") is False,"research_job_not_idle")
+    idle_research()
     a=readonly(data("/api/combination-research/history?offset=0"))
     require(a.get("status")=="available" and a.get("unavailable_on_page")==0,
             "research_archive_not_verified")
@@ -252,6 +259,7 @@ class PanelRelease:
             before=snapshot_panel()
             require(before["profile"]==staged["revision"],"profile_changed")
             self.runtime(False);other=self.other_config()
+            idle_research()
             # Only the panel unit is stopped, then started. No history lock,
             # hour gate, J1 pause or interference with held positions.
             try:
