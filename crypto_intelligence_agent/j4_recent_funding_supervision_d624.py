@@ -33,6 +33,7 @@ GUARD_REPO=Path("/opt/cia-collection-supervisor/repo")
 STATE_NAME="d624-recent-funding-state.json"
 SCHEMA="d624-recent-funding-state-v1"
 ACTIVATION_SCHEMA="d624-reviewed-recent-funding-v1"
+COHORT_ACTIVATION_SCHEMA="d635-reviewed-funding-cohorts-v2"
 PAPER_SERVICE="cia-paper-research-d498.service"
 _SHA=re.compile(r"[a-f0-9]{64}\Z")
 _GIT=re.compile(r"[a-f0-9]{40}\Z")
@@ -63,11 +64,23 @@ def decode_activation(raw):
     try:
         _require(type(raw) is bytes and 0<len(raw)<=4096)
         p=json.loads(raw)
-        _require(type(p) is dict and set(p)=={"schema","plan_sha256","motor_commit"}
-                 and p["schema"]==ACTIVATION_SCHEMA
+        _require(type(p) is dict
                  and type(p["plan_sha256"]) is str and _SHA.fullmatch(p["plan_sha256"])
                  and type(p["motor_commit"]) is str and _GIT.fullmatch(p["motor_commit"])
                  and raw==canonical(p))
+        if p["schema"]==ACTIVATION_SCHEMA:
+            _require(set(p)=={"schema","plan_sha256","motor_commit"})
+        elif p["schema"]==COHORT_ACTIVATION_SCHEMA:
+            _require(set(p)=={"schema","plan_sha256","motor_commit",
+                             "primary_batch_sha256","supplemental_plan_sha256s"}
+                     and type(p["primary_batch_sha256"]) is str
+                     and _SHA.fullmatch(p["primary_batch_sha256"])
+                     and type(p["supplemental_plan_sha256s"]) is list
+                     and bool(p["supplemental_plan_sha256s"]))
+            from .j4_funding_cohorts_d635 import validate_plan_chain
+            validate_plan_chain((p["plan_sha256"],*p["supplemental_plan_sha256s"]))
+        else:
+            _require(False)
         return p
     except (TypeError,ValueError,KeyError,UnicodeError,RecursionError) as exc:
         raise DataValidationError("D624 invalid activation") from exc
@@ -114,18 +127,84 @@ def decode_batch(raw):
         raise DataValidationError("D624 invalid batch state") from exc
 
 
-def load_batch(home,plan):
+def _batch_name(plan, *, supplemental=False):
+    _require(type(plan) is str and _SHA.fullmatch(plan) and type(supplemental) is bool)
+    return "d635-funding-state-"+plan+".json" if supplemental else STATE_NAME
+
+
+def load_batch(home,plan,*,supplemental=False):
     home=_private_directory(home)
-    p=home/STATE_NAME
+    name=_batch_name(plan,supplemental=supplemental)
+    p=home/name
     if not p.exists() and not p.is_symlink():
+        # An approved supplemental cohort MUST be initialized before its
+        # root marker is published. Missing progress is never a reset.
+        _require(not supplemental)
         return BatchState(plan)
-    state=decode_batch(_read_owner_bytes(home,STATE_NAME,8192))
+    state=decode_batch(_read_owner_bytes(home,name,8192))
     _require(state.plan_sha256==plan)
     return state
 
 
-def save_batch(home,state):
-    _atomic_private_write(_private_directory(home),STATE_NAME,state.encode())
+def save_batch(home,state,*,supplemental=False):
+    home=_private_directory(home)
+    name=_batch_name(state.plan_sha256,supplemental=supplemental)
+    if supplemental:
+        load_batch(home,state.plan_sha256,supplemental=True)
+    _atomic_private_write(home,name,state.encode())
+
+
+def initialize_supplemental_batch(home,plan,*,activation):
+    """Before root approval, under the existing history lease; no market GET.
+
+    An already approved pin cannot be reinitialized, even when its file is
+    missing. An unapproved existing file is never overwritten.
+    """
+    home=_private_directory(home)
+    _require(activation==read_activation() and type(activation) is dict)
+    _require(plan not in (activation["plan_sha256"],*activation.get("supplemental_plan_sha256s",[])))
+    primary=load_batch(home,activation["plan_sha256"])
+    _require(primary.mode=="complete")
+    if activation.get("schema")==COHORT_ACTIVATION_SCHEMA:
+        current,_,_=active_funding_batch(home,activation)
+        _require(current.mode=="complete")
+    name=_batch_name(plan,supplemental=True)
+    raw=BatchState(plan).encode()
+    fd=os.open(home/name,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+    with os.fdopen(fd,"wb") as f:
+        f.write(raw);f.flush();os.fsync(f.fileno())
+    dfd=os.open(home,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:os.fsync(dfd)
+    finally:os.close(dfd)
+    return load_batch(home,plan,supplemental=True)
+
+
+def active_funding_batch(home,activation):
+    """One selected claim stream for all cohorts; preserve prior terminal state.
+
+    In v2 the original completed batch is pinned byte-for-byte, and all
+    additional batches are separate, mandatory files. Never skip a halted
+    or incomplete prior cohort or claim twice in the same global start slot.
+    """
+    primary=load_batch(home,activation["plan_sha256"])
+    if activation.get("schema")!=COHORT_ACTIVATION_SCHEMA:
+        return primary,False,0
+    _require(primary.mode=="complete" and sha256(primary.encode()).hexdigest()==
+             activation["primary_batch_sha256"])
+    selected=None
+    prior=primary.last_slot_ms
+    for plan in activation["supplemental_plan_sha256s"]:
+        state=load_batch(home,plan,supplemental=True)
+        if state.batches:
+            _require(selected is None and state.last_slot_ms>prior)
+        if selected is not None:
+            _require(state==BatchState(plan))
+            continue
+        if state.mode!="complete":
+            selected=(state,True,prior)
+        else:
+            prior=max(prior,state.last_slot_ms)
+    return selected if selected is not None else (state,True,prior)
 
 
 def rest_guard_allows(home,activation,now):
@@ -135,7 +214,7 @@ def rest_guard_allows(home,activation,now):
     """
     if activation is None:
         return True
-    state=load_batch(home,activation["plan_sha256"])
+    state,_,_=active_funding_batch(home,activation)
     if state.mode!="inflight":
         return True
     if now<state.deadline_ms:
@@ -177,9 +256,12 @@ def verify_installed_interlock(activation,command,expected_guard,*,current_repo)
     from scripts.run_j3_local_supervisor_d558 import _exact_systemd_command
     for unit in ("cia-j1-rest-hourly.service","cia-j1-n50-ws-rotate.service"):
         _require(_exact_systemd_command(command("show","-P","ExecCondition",unit),expected_guard))
-    for rel in ("scripts/run_j3_local_supervisor_d558.py",
-                "crypto_intelligence_agent/j4_recent_funding_supervision_d624.py",
-                "crypto_intelligence_agent/j4_shared_rest_lease_d624.py"):
+    guard_paths=("scripts/run_j3_local_supervisor_d558.py",
+                 "crypto_intelligence_agent/j4_recent_funding_supervision_d624.py",
+                 "crypto_intelligence_agent/j4_shared_rest_lease_d624.py")
+    if activation.get("schema")==COHORT_ACTIVATION_SCHEMA:
+        guard_paths+=("crypto_intelligence_agent/j4_funding_cohorts_d635.py",)
+    for rel in guard_paths:
         a=_root_bytes(GUARD_REPO/rel,1_000_000)
         b=_root_bytes(current_repo/rel,1_000_000)
         _require(sha256(a).digest()==sha256(b).digest())
@@ -236,11 +318,16 @@ def observed_motor_runtime(command,work,args):
 def tick_recent(*,activation,annual_state,state_home,evidence_home,paper_home,
                 now_ms,j1_gate,interlock_verified,emit):
     """Called ONLY from the existing tick inside its D539 history lease."""
-    plan=activation["plan_sha256"]
-    state=load_batch(state_home,plan)
+    state,supplemental,prior_slot=active_funding_batch(state_home,activation)
+    plan=state.plan_sha256
+    def save(value):
+        if supplemental:
+            save_batch(state_home,value,supplemental=True)
+        else:
+            save_batch(state_home,value)
     if state.mode=="inflight":
         state=replace(state,mode="halted",reason="interrupted_claim")
-        save_batch(state_home,state)
+        save(state)
     if state.mode!="ready":
         emit(status="d624_"+state.mode,reason=state.reason,public_gets=0)
         return 0
@@ -251,21 +338,36 @@ def tick_recent(*,activation,annual_state,state_home,evidence_home,paper_home,
         emit(status="d624_deferred_annual_state",public_gets=0)
         return 0
     claim=claim_batch(state,now)
-    if claim is None:
+    if claim is None or claim.last_slot_ms<=prior_slot:
         emit(status="d624_outside_slot_or_already_claimed",public_gets=0)
         return 0
     if interlock_verified() is not True or j1_gate() is not True:
         emit(status="d624_deferred_shared_guard",public_gets=0)
         return 0
-    fixed,cutoff,digest,_=read_frozen_plan(evidence_home,plan)
-    _require(digest==plan)
-    current,_=read_traces(paper_home)
-    confirm_frozen_inventory(fixed,current)
+    if supplemental:
+        from .j4_funding_cohorts_d635 import read_cohorts
+        current,_=read_traces(paper_home)
+        cohorts=read_cohorts(current,evidence_directory=evidence_home,
+             plan_sha256s=(activation["plan_sha256"],*activation["supplemental_plan_sha256s"]))
+        fixed=cutoff=None
+        for rows,end,digest,_ in cohorts:
+            if digest==plan:
+                fixed,cutoff=rows,end
+                break
+            previous,pending=assess_recent_funding(rows,evidence_directory=evidence_home,
+                                                   closed_before_ms=end)
+            _require(previous["all_filled_positions_conditionally_covered"] and not pending)
+        _require(fixed is not None and cutoff is not None)
+    else:
+        fixed,cutoff,digest,_=read_frozen_plan(evidence_home,plan)
+        _require(digest==plan)
+        current,_=read_traces(paper_home)
+        confirm_frozen_inventory(fixed,current)
     before,pending=assess_recent_funding(fixed,evidence_directory=evidence_home,closed_before_ms=cutoff)
     if not pending:
         result=replace(state,mode="complete" if before["all_filled_positions_conditionally_covered"]
                        else "complete_with_gaps",reason="no_pending_requests")
-        save_batch(state_home,result)
+        save(result)
         emit(status="d624_"+result.mode,public_gets=0,report=before)
         return 0
     # Recheck immediately before the durable claim and any real GET.
@@ -276,7 +378,7 @@ def tick_recent(*,activation,annual_state,state_home,evidence_home,paper_home,
     if window(now)!=window(claim.last_slot_ms) or now>=claim.deadline_ms-30_000:
         emit(status="d624_deferred_slot_elapsed",public_gets=0)
         return 0
-    save_batch(state_home,claim)
+    save(claim)
     client=BoundedBybitPublicClient(min_interval_seconds=10,allow_derivatives_history_research=True)
     try:
         report=advance_recent_funding(traces=fixed,evidence_directory=evidence_home,
@@ -289,11 +391,11 @@ def tick_recent(*,activation,annual_state,state_home,evidence_home,paper_home,
             RuntimeError,subprocess.SubprocessError) as exc:
         after=replace(claim,mode="halted",reason="network_or_evidence_failure",
                       public_gets=claim.public_gets+client.requests_attempted)
-        save_batch(state_home,after)
+        save(after)
         emit(status="d624_halted",reason=after.reason,error_type=type(exc).__name__,
              public_gets=client.requests_attempted,automatic_retry=False,committed_pages_preserved=True)
         return 1
-    save_batch(state_home,after)
+    save(after)
     emit(status="d624_"+after.mode,reason=after.reason,report=report,
          public_gets=client.requests_attempted,annual_state_unchanged=True)
     return 0

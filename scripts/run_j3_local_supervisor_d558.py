@@ -339,14 +339,14 @@ def _funding_retry_slot(at_ms):
     if slot is None:
         return None
     from crypto_intelligence_agent.j4_recent_funding_supervision_d624 import (
-        read_activation,load_batch,
+        read_activation,active_funding_batch,
     )
     try:
         activation=read_activation()
         if activation is None:
             return None
-        batch=load_batch(STATE,activation["plan_sha256"])
-        if batch.mode=="ready" and batch.last_slot_ms<slot[0]:
+        batch,_,prior_slot=active_funding_batch(STATE,activation)
+        if batch.mode=="ready" and max(batch.last_slot_ms,prior_slot)<slot[0]:
             return slot
     except (MarketDataError,OSError,ValueError,TypeError,KeyError):
         pass
