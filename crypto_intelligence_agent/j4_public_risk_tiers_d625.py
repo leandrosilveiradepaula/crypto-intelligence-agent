@@ -103,7 +103,9 @@ def parse_snapshot(payload,*,symbol,received_at_ms,source_mode,raw_sha256):
     """Exact symbol-specific page. Nonempty cursor is incomplete evidence.
 
     Public maintenance/initial margin are ratios, not bps or percentages.
-    A missing deduction is explicitly unknown, including the lowest tier.
+    A missing deduction stays null in the immutable public evidence.
+    A separate D631 calculation may derive it from the official piecewise
+    maintenance formula; never promote that result to an observed API field.
     Do not extrapolate above the venue's finite largest public limit.
     """
     try:
@@ -209,50 +211,84 @@ def _tier_at(snapshot,notional):
     return None
 
 
-def _continuity(snapshot):
-    first=snapshot.tiers[0]
-    if first.mm_deduction_quote!=0:
-        return False
-    with localcontext(_EXACT_CONTEXT):
-        for a,b in zip(snapshot.tiers,snapshot.tiers[1:]):
-            if b.mm_deduction_quote is None or b.mm_deduction_quote!=(
-                    a.mm_deduction_quote+a.limit_quote*(b.maintenance_ratio-a.maintenance_ratio)):
-                return False
-    return True
+def formula_deduction_reference(snapshot):
+    """D631: derive missing deductions from the official USDT formula.
 
+    https://www.bybit.com/en/help-center/article/Maintenance-Margin-USDT-Contract
+    Start at tier 1 with zero deduction, then add the previous tier's
+    limit times the change in MMR. All published values must agree EXACTLY;
+    one contradiction invalidates the entire conditional schedule.
 
-def conditional_position_threshold(t,w,snapshot):
-    """Piecewise D585 threshold using the public schedule as a scenario.
-
-    Match candidate threshold's notional to its own finite bracket. Leverage,
-    extra margin and taker fee remain the frozen/assumed PAPER parameters.
-    If observed tier cannot be reconciled, return unknown rather than zero.
+    Return (reference deductions, number of missing published fields).
+    The original archive is immutable. No derived value is represented as
+    exchange-published, an actual account tier, or a verified liquidation.
     """
+    _require(type(snapshot) is RiskSnapshot and bool(snapshot.tiers))
+    values=[]
+    missing=sum(t.mm_deduction_quote is None for t in snapshot.tiers)
+    running=ZERO
+    with localcontext(_EXACT_CONTEXT):
+        for i,tier in enumerate(snapshot.tiers):
+            if i:
+                prior=snapshot.tiers[i-1]
+                running+=prior.limit_quote*(tier.maintenance_ratio-prior.maintenance_ratio)
+            if tier.mm_deduction_quote is not None and tier.mm_deduction_quote!=running:
+                return None,missing
+            values.append(running)
+    return tuple(values),missing
+
+
+def _continuity(snapshot):
+    """Legacy predicate: every deduction was explicitly published and agrees."""
+    values,missing=formula_deduction_reference(snapshot)
+    return values is not None and missing==0
+
+
+@dataclass(frozen=True)
+class ConditionalTierThreshold:
+    state: str
+    distance_pct: Decimal | None = None
+    schedule_uses_derived_deduction: bool = False
+    threshold_uses_derived_deduction: bool = False
+    original_stop_relation: str | None = None
+
+
+def _conditional_position_threshold_detail(t,w,snapshot):
+    """Piecewise D585 isolated scenario with explicit deduction provenance."""
     with localcontext(_EXACT_CONTEXT):
         current=_tier_at(snapshot,t.remaining*w.price)
         if current is None:
-            return "outside_public_limit",None
+            return ConditionalTierThreshold("outside_public_limit")
         if Decimal(t.leverage)>current.max_leverage or Decimal(1)/t.leverage<current.initial_ratio:
-            return "leverage_exceeds_public_reference",None
-        if not _continuity(snapshot):
-            return "deduction_missing_or_discontinuous",None
+            return ConditionalTierThreshold("leverage_exceeds_public_reference")
+        deductions,missing=formula_deduction_reference(snapshot)
+        if deductions is None:
+            return ConditionalTierThreshold("deduction_published_conflict")
         candidates=[]
-        for tier in snapshot.tiers:
+        for tier,deduction in zip(snapshot.tiers,deductions):
             try:
                 scenario=reference_isolated_liquidation(side=t.side,leverage=t.leverage,
                     entry_price=t.entry_price,units=t.remaining,
                     maintenance_bps=tier.maintenance_ratio*10000,
-                    mm_deduction_quote=tier.mm_deduction_quote,extra_margin_quote=ZERO,
+                    mm_deduction_quote=deduction,extra_margin_quote=ZERO,
                     taker_bps=t.exit_fee_bps,stop_mark_price=t.stop)
             except DataValidationError:
                 continue
             price=scenario.reference_liquidation_price_quote
             if price is not None and _tier_at(snapshot,t.remaining*price)==tier:
-                candidates.append(price)
+                candidates.append((price,tier.mm_deduction_quote is None,scenario.stop_relation))
         if len(candidates)!=1:
-            return "threshold_unavailable",None
+            return ConditionalTierThreshold("threshold_unavailable")
+        price,threshold_derived,stop_relation=candidates[0]
         sign=Decimal(1 if t.side=="LONG" else -1)
-        return "conditional_tier_threshold",sign*(w.price-candidates[0])/w.price*100
+        return ConditionalTierThreshold("conditional_tier_threshold",
+                sign*(w.price-price)/w.price*100,missing>0,threshold_derived,stop_relation)
+
+
+def conditional_position_threshold(t,w,snapshot):
+    """Preserve the D625 pair interface; use detail for report provenance."""
+    result=_conditional_position_threshold_detail(t,w,snapshot)
+    return result.state,result.distance_pct
 
 
 def reference_public_tier_risk(traces,*,witnesses,snapshots,as_of_ms,max_mark_age_ms=3000,
@@ -277,6 +313,7 @@ def reference_public_tier_risk(traces,*,witnesses,snapshots,as_of_ms,max_mark_ag
         observed[s.symbol]=s
     counts=Counter()
     distances=[]
+    stop_relations=Counter()
     ids=set()
     with localcontext(_EXACT_CONTEXT):
         for t in traces:
@@ -295,17 +332,27 @@ def reference_public_tier_risk(traces,*,witnesses,snapshots,as_of_ms,max_mark_ag
             if snap is None or as_of_ms-snap.received_at_ms>max_tier_age_ms:
                 counts["missing_or_stale_tier"]+=1
                 continue
-            state,distance=conditional_position_threshold(t,w,snap)
-            counts[state]+=1
-            if distance is not None:
-                distances.append(distance)
-                counts["at_or_beyond_conditional_threshold"]+=distance<=0
+            result=_conditional_position_threshold_detail(t,w,snap)
+            counts[result.state]+=1
+            if result.distance_pct is not None:
+                distances.append(result.distance_pct)
+                counts["at_or_beyond_conditional_threshold"]+=result.distance_pct<=0
+                counts["positions_using_formula_reconciled_schedule"]+=result.schedule_uses_derived_deduction
+                counts["positions_threshold_deduction_derived"]+=result.threshold_uses_derived_deduction
+                counts["positions_threshold_deduction_published"]+=not result.threshold_uses_derived_deduction
+                stop_relations[result.original_stop_relation]+=1
     active=counts["active_positions"]
     return {"schema_version":"d625-public-tier-reference-risk-v1",
             "source_mode":source_mode,**dict(counts),"active_positions":active,
             "status":"no_active_positions" if not active else "conditional_reference_complete"
                      if active==len(distances) else "conditional_reference_incomplete",
             "positions_with_threshold":len(distances),
+            "positions_using_formula_reconciled_schedule":counts["positions_using_formula_reconciled_schedule"],
+            "positions_threshold_deduction_derived":counts["positions_threshold_deduction_derived"],
+            "positions_threshold_deduction_published":counts["positions_threshold_deduction_published"],
+            "original_stop_relations":dict(stop_relations),
+            "deduction_reference_method":"bybit_usdt_progressive_maintenance_formula",
+            "derived_deductions_are_published":False,
             "complete_active_reference_coverage":bool(active) and active==len(distances),
             "minimum_conditional_distance_pct":_v(min(distances)) if distances and active==len(distances) else None,
             "public_schedule_is_historical":False,"account_risk_tier_verified":False,

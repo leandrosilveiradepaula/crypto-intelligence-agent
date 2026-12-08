@@ -187,12 +187,64 @@ class TierTests(TestCase):
         self.assertFalse(q["liquidation_verified"])
         for change in ({"witnesses":()},{"snapshots":()},{"witnesses":(replace(w,exchange_ms=E-4000),)}):
             self.assertIsNone(reference_public_tier_risk(**{**args,**change})["minimum_conditional_distance_pct"])
+        # D631: missing fields remain absent in evidence; documented
+        # deductions are a labeled calculation, never a published value.
         p=payload();p["result"]["list"][0]["mmDeduction"]=""
-        self.assertEqual(reference_public_tier_risk(**{**args,"snapshots":(snap(p),)})["deduction_missing_or_discontinuous"],1)
+        missing=snap(p);raw=missing.encode()
+        q2=reference_public_tier_risk(**{**args,"snapshots":(missing,)})
+        self.assertEqual(q2["positions_with_threshold"],1)
+        self.assertEqual(q2["minimum_conditional_distance_pct"],q["minimum_conditional_distance_pct"])
+        self.assertEqual(q2["positions_using_formula_reconciled_schedule"],1)
+        self.assertEqual(q2["positions_threshold_deduction_derived"],1)
+        self.assertEqual(q2["positions_threshold_deduction_published"],0)
+        self.assertFalse(q2["derived_deductions_are_published"])
+        self.assertEqual(missing.encode(),raw)
+        self.assertIsNone(decode_snapshot(raw).tiers[0].mm_deduction_quote)
+        p["result"]["list"][1]["mmDeduction"]="4"
+        conflict=reference_public_tier_risk(**{**args,"snapshots":(snap(p),)})
+        self.assertEqual(conflict["deduction_published_conflict"],1)
+        self.assertIsNone(conflict["minimum_conditional_distance_pct"])
         with self.assertRaises(DataValidationError):
             reference_public_tier_risk(**{**args,"source_mode":PUBLIC})
         outside=replace(w,price=D(5000))
         self.assertEqual(reference_public_tier_risk(**{**args,"witnesses":(outside,)})["outside_public_limit"],1)
+
+    def test_d631_progressive_deduction_upper_tier_and_conflict(self):
+        from crypto_intelligence_agent.j4_public_risk_tiers_d625 import formula_deduction_reference
+        p=payload()
+        p["result"]["list"][0].pop("mmDeduction")
+        p["result"]["list"][1].pop("mmDeduction")
+        p["result"]["list"].append({
+            "symbol":"BTCUSDT","id":3,"riskLimitValue":"3000",
+            "maintenanceMargin":"0.015","initialMargin":"0.025",
+            "maxLeverage":"40","mmDeduction":"15","isLowestRisk":0})
+        s=snap(p)
+        self.assertEqual(formula_deduction_reference(s),((D(0),D(5),D(15)),2))
+        self.assertEqual([x.mm_deduction_quote for x in s.tiers],[None,None,D(15)])
+        # A sizeable LONG in tier 2; liquidation threshold remains in tier 2.
+        original=active()
+        t=replace(original,units=D(15),exits=(),remaining=D(15),margin=D(30),
+                  leverage=50)
+        w=MarkWitness(t.symbol,D(100),E-100,E-50)
+        args=dict(traces=(t,),witnesses=(w,),snapshots=(s,),as_of_ms=E,source_mode=FIXTURE)
+        r=reference_public_tier_risk(**args)
+        self.assertEqual(r["positions_with_threshold"],1)
+        self.assertEqual(r["positions_threshold_deduction_derived"],1)
+        self.assertEqual(sum(r["original_stop_relations"].values()),1)
+        p["result"]["list"][0]["mmDeduction"]="0"
+        p["result"]["list"][1]["mmDeduction"]="5"
+        complete=reference_public_tier_risk(**{**args,"snapshots":(snap(p),)})
+        self.assertEqual(r["minimum_conditional_distance_pct"],complete["minimum_conditional_distance_pct"])
+        self.assertEqual(complete["positions_threshold_deduction_published"],1)
+        self.assertEqual(complete["positions_using_formula_reconciled_schedule"],0)
+        # Contradiction in a tier not used by the position still invalidates
+        # the entire schedule; no silently corrected publication.
+        p["result"]["list"][2]["mmDeduction"]="14"
+        bad=snap(p)
+        self.assertEqual(formula_deduction_reference(bad)[0],None)
+        result=reference_public_tier_risk(**{**args,"snapshots":(bad,)})
+        self.assertEqual(result["deduction_published_conflict"],1)
+        self.assertFalse(result["complete_active_reference_coverage"])
 
     @skipUnless(os.name=="posix" and hasattr(os,"geteuid") and os.geteuid()!=0,"owner POSIX")
     def test_private_archive_causal_and_no_fixture_promotion(self):
