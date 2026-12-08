@@ -58,6 +58,13 @@ class ContractTests(TestCase):
                 roll.encode_states(ACT,BASES,bad)
         self.assertEqual(roll.remaining_gets(ACT,states),1)
         self.assertFalse(roll.can_append(ACT,states))
+        successor={**ACT,"motor_commit":"f"*40}
+        self.assertEqual(roll.state_name(ACT),roll.state_name(successor))
+        self.assertEqual(roll.decode_states(raw,successor,BASES),states)
+        different={**ACT,"rolling":{**POLICY,"max_public_gets":5}}
+        self.assertNotEqual(roll.state_name(ACT),roll.state_name(different))
+        with self.assertRaises(DataValidationError):
+            roll.decode_states(raw,different,BASES)
 
     def test_proposal_excludes_existing_active_and_unclosed_windows(self):
         a=closed();b=replace(closed("SHORT"),position_id="old2")
@@ -201,6 +208,31 @@ class OwnerLifecycleTests(TestCase):
             with self.assertRaises(DataValidationError):
                 roll.initialize(self.state,self.act,predecessor=self.old)
             self.assertFalse(path.exists())
+        self.check_legacy()
+
+    def test_previous_gap_prevents_append_even_with_complete_batch(self):
+        with patch.object(sup,"read_activation",return_value=self.act), \
+             patch.object(sup,"read_traces",return_value=(self.traces,F)), \
+             patch.object(roll,"assess_recent_funding",return_value=(
+                 {"all_filled_positions_conditionally_covered":False},("missing",))), \
+             patch.object(sup,"advance_recent_funding") as get:
+            with self.assertRaises(DataValidationError):
+                sup.tick_recent(**self.args,now_ms=lambda:NOW)
+            get.assert_not_called()
+        self.assertEqual(roll.read_states(self.state,self.act),())
+        self.assertEqual(len(tuple(self.ev.glob("d621-plan-*.json"))),2)
+        self.check_legacy()
+
+    def test_open_position_progress_does_not_force_flat_inventory(self):
+        latest=(*self.traces[:-1],replace(self.live,checkpoint_ms=self.live.checkpoint_ms+1))
+        with patch.object(sup,"read_activation",return_value=self.act), \
+             patch.object(sup,"read_traces",side_effect=[(self.traces,F),(latest,"9"*64)]), \
+             patch.object(roll,"assess_recent_funding",return_value=(
+                 {"all_filled_positions_conditionally_covered":True},())):
+            states=roll.prepare_next(self.state,self.act,(),evidence_home=self.ev,
+                                      paper_home=self.home,cutoff=NOW)
+        self.assertEqual(len(states),1)
+        self.assertEqual(states[0].mode,"ready")
         self.check_legacy()
 
     def test_preflight_denied_and_orphan_plan_no_claim(self):

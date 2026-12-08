@@ -13,7 +13,9 @@ uma falha terminal mantém lacunas explícitas e exige revisão, não reset.
 O estado novo precisa ser inicializado exclusivamente sob gate administrativo
 antes da seleção do marker. Nenhum estado será criado automaticamente quando
 o marker novo estiver ativo e o arquivo faltar. Mudança futura do marker
-(incluindo motor) requer migração revisada; não reiniciar a autorização.
+de limites ou âncoras requer migração revisada; não reiniciar a autorização.
+Uma troca somente do SHA de motor conserva a identidade e o arquivo da
+autorização; o interlock continua exigindo o novo processo real pinado.
 
 O supervisor D558 existente, sob a mesma trava de histórico D539, seleciona
 as posições encerradas mais antigas cuja janela de Mark Price já fechou,
@@ -33,3 +35,15 @@ sem selecionar marker v3, alterar serviços ou executar consultas reais.
 A publicação coordenada de supervisor/guard/motor/painel, permissões de leitura
 do estado no painel e gate root continuam separadas. Não forçar D639 por
 benchmark isolado. Custo zero. #796.
+
+### Ensaios de 08/12
+Head 9bed95ae30c430b9a76604884aa9fb545f450312: job owner
+7eab3c71e638413fadb97e512afa969a exit0, 61 testes PASS sem skips, incluindo
+D621/D624/D635/D636/D637/D638 e lifecycle D640. Job owner
+1effab482aa94e5e9970e4809642372b exit0: diário real 246, coortes antigas 242,
+4 elegíveis, 3 raízes de funding e 3 GETs pendentes; marker/batches intactos,
+nenhuma escrita ou GET. Limites usados apenas para ensaio, sem seleção.
+A primeira tentativa de job usou cwd não aceito (job_unavailable);
+reexecução no checkout autorizado funcionou. Painel ProtectSystem=strict,
+sem InaccessiblePaths e ProtectHome=no; leitura v3 deve ser ensaiada na
+seleção, sem ampliar acesso. D639 CI pós-merge completa SUCCESS.

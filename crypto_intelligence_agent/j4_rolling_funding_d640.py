@@ -58,9 +58,16 @@ def validate_policy(activation):
     return policy
 
 
-def state_name(activation):
+def authorization_digest(activation):
     validate_policy(activation)
-    return "d640-rolling-"+sha256(canonical(activation)).hexdigest()+".json"
+    # The executable pin is checked separately by the live interlock.
+    # A reviewed code-only successor must preserve this same state.
+    stable = {key: value for key, value in activation.items() if key != "motor_commit"}
+    return sha256(canonical(stable)).hexdigest()
+
+
+def state_name(activation):
+    return "d640-rolling-"+authorization_digest(activation)+".json"
 
 
 def base_states(home, activation):
@@ -99,7 +106,7 @@ def _validate_states(activation, bases, states):
 
 def encode_states(activation, bases, states):
     _validate_states(activation, bases, states)
-    return canonical({"schema": SCHEMA, "activation_sha256": sha256(canonical(activation)).hexdigest(),
+    return canonical({"schema": SCHEMA, "authorization_sha256": authorization_digest(activation),
                       "batches": [asdict(s) for s in states]})
 
 
@@ -129,6 +136,8 @@ def initialize(home, activation, *, predecessor):
     file. No automatic initialization under the v3 marker or from tick().
     """
     require(sup.read_activation() == predecessor and
+            sup.decode_activation(canonical(predecessor)) == predecessor and
+            sup.decode_activation(canonical(activation)) == activation and
             predecessor["schema"] == sup.COHORT_ACTIVATION_SCHEMA and
             activation["schema"] == sup.ROLLING_ACTIVATION_SCHEMA)
     require(all(activation[k] == predecessor[k] for k in (
