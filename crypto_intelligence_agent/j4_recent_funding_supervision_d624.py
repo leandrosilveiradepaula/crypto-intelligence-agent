@@ -197,6 +197,16 @@ def verify_installed_interlock(activation,command,expected_guard,*,current_repo)
                 "crypto_intelligence_agent/j4_shared_rest_lease_d624.py"):
         _require(sha256(_root_bytes(work/rel,1_000_000)).digest()
                  ==sha256(_root_bytes(current_repo/rel,1_000_000)).digest())
+    return observed_motor_runtime(command,work,args)
+
+
+def _process_runtime(pid):
+    proc=Path("/proc")/pid
+    return proc.joinpath("cwd").resolve(strict=True),proc.joinpath("cmdline").read_bytes()
+
+
+def observed_motor_runtime(command,work,args):
+    """Read-only proof of a live exact motor, independent of on-disk pin."""
     # A root-approved selection can precede the natural rollover. Merely
     # loading the new unit, an inactive motor, or a PID from the old lease
     # is never sufficient authorization to begin a funding GET.
@@ -208,10 +218,9 @@ def verify_installed_interlock(activation,command,expected_guard,*,current_repo)
             or not started.isascii() or not started.isdecimal() or int(started)<=0):
         return False
     try:
-        cwd=Path("/proc").joinpath(pid,"cwd").resolve(strict=True)
+        cwd,cmd=_process_runtime(pid)
         if cwd!=work:
             return False
-        cmd=Path("/proc").joinpath(pid,"cmdline").read_bytes()
         expected=args.split(" ; argv[]=",1)[1].split(" ; ignore_errors=no",1)[0]
         # These reviewed arguments contain no spaces within individual
         # tokens; require the full live argv, not just a flag on disk.

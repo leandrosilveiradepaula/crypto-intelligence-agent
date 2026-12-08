@@ -11,12 +11,15 @@ from __future__ import annotations
 import argparse
 from contextlib import contextmanager
 import ctypes
-import fcntl
+try:
+    import fcntl
+    import pwd
+except ImportError:  # Importable for offline Windows CI; publication is Linux only.
+    fcntl=pwd=None
 import hashlib
 import json
 import os
 from pathlib import Path
-import pwd
 import re
 import shutil
 import socket
@@ -274,6 +277,10 @@ def j1_ready():
     require(show("cia-j1-rest-hourly.timer","ActiveState")=="inactive","legacy_rest_timer_active")
     for u in (WS,ROT,REST,SUPERVISOR,"cia-post-collection.service"):
         require(show(u,"ActiveState")=="inactive","competing_service_active")
+    require(not cmd(CTL,"list-units","--type=service","--state=active,activating,deactivating",
+                    "--no-legend","--plain","cia-j3-research@*.service","cia-j3-history-*.service",
+                    "cia-j1-n50-managed.service","agente-financeiro-admin-*.service").strip(),
+            "competing_research_or_admin_active")
     require(show(WS,"Result")=="success" and show(WS,"ExecMainStatus")=="0","n50_not_healthy")
     now=int(time.time());hour=now//3600*3600
     raw=cmd("/usr/bin/journalctl","-u",WS,"--since","@"+str(hour-120),
@@ -310,14 +317,37 @@ def selected(commit,tree):
             and show(MOTOR,"NeedDaemonReload")=="no","selected_release_readback_changed")
     return True
 
+def rollback_preselection(commit,tree,previous):
+    # A link/rename can succeed and the following fsync can fail. Inspect
+    # actual immutable identities rather than relying on in-memory flags.
+    if S_DROP.exists() or S_DROP.is_symlink():
+        require(root_bytes(S_DROP)==supervisor_drop(),"rollback_supervisor_drop_conflict")
+        S_DROP.unlink();fsync_dir(S_DROP.parent)
+    observed=root_bytes(MANIFEST)
+    require(observed in (previous,manifest(commit,tree)),"rollback_manifest_conflict")
+    if observed!=previous:
+        atomic_file(MANIFEST,previous,replace=True)
+    current=cmd(GIT,"-C",GUARD,"rev-parse","HEAD").strip()
+    if current==commit.encode():
+        pin(GUARD,commit,tree);pin(GUARD_BACKUP,OLD_GUARD_SHA,OLD_GUARD_TREE)
+        exchange(GUARD,GUARD_BACKUP)
+    else:
+        pin(GUARD,OLD_GUARD_SHA,OLD_GUARD_TREE)
+        pin(GUARD_BACKUP,commit,tree)
+    require(root_bytes(BACKUP)==previous,"rollback_backup_conflict")
+    BACKUP.unlink();fsync_dir(BACKUP.parent)
+    cmd(CTL,"daemon-reload",timeout=45)
+
 def publish(commit,tree):
-    require(os.geteuid()==os.getuid()==0 and sys.stdin.isatty()
+    require(os.name=="posix" and fcntl is not None and pwd is not None
+            and os.geteuid()==os.getuid()==0 and sys.stdin.isatty()
             and socket.gethostname()=="srv1319424","local_admin_terminal_required")
     require(re.fullmatch(r"[a-f0-9]{40}",commit) and re.fullmatch(r"[a-f0-9]{40}",tree),"reviewed_pin_required")
     lock=Path("/run/cia-paper-d519-cutover.lock")
     os.mkdir(lock,0o700)
     try:
         if selected(commit,tree):
+            require(Path(__file__).read_bytes()==root_bytes(NEW_SUP/REL),"installer_blob_mismatch")
             print("D627_ALREADY_SELECTED=YES");return
         baseline()
         stage(NEW_SUP,commit,tree)
@@ -339,12 +369,12 @@ def publish(commit,tree):
             # Preserve old selector pin and all code; no historical state reset.
             previous=root_bytes(MANIFEST)
             atomic_file(BACKUP,previous)
-            exchanged=False;manifest_changed=False;sup_drop=False;motor_published=False
+            motor_published=False
             try:
                 j1_ready()
-                exchange(GUARD,GUARD_BACKUP);exchanged=True
-                atomic_file(MANIFEST,manifest(commit,tree),replace=True);manifest_changed=True
-                atomic_file(S_DROP,supervisor_drop());sup_drop=True
+                exchange(GUARD,GUARD_BACKUP)
+                atomic_file(MANIFEST,manifest(commit,tree),replace=True)
+                atomic_file(S_DROP,supervisor_drop())
                 # Stable selector inspect is explicitly network-free.
                 verified=json.loads(owner(VENV,"-I","-B",SELECTOR,"inspect",timeout=45))
                 require(verified["status"]=="release_pin_verified" and verified["commit"]==commit
@@ -384,11 +414,12 @@ def publish(commit,tree):
                 if motor_published or M_DROP.exists() or M_DROP.is_symlink():
                     print("D627_ROLLBACK=REVIEW_REQUIRED_MOTOR_MAY_HAVE_ROLLED",file=sys.stderr)
                 else:
-                    if sup_drop:S_DROP.unlink();fsync_dir(S_DROP.parent)
-                    if manifest_changed:atomic_file(MANIFEST,previous,replace=True)
-                    if exchanged:exchange(GUARD,GUARD_BACKUP)
-                    BACKUP.unlink();fsync_dir(BACKUP.parent)
-                    print("D627_ROLLBACK=PRESELECTION_RESTORED",file=sys.stderr)
+                    try:
+                        rollback_preselection(commit,tree,previous)
+                        print("D627_ROLLBACK=PRESELECTION_RESTORED",file=sys.stderr)
+                    except BaseException:
+                        print("D627_ROLLBACK=REVIEW_REQUIRED_PRESELECTION",file=sys.stderr)
+                        raise
                 raise
     finally:os.rmdir(lock)
 

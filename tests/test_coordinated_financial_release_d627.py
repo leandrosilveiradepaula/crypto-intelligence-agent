@@ -2,6 +2,7 @@
 from hashlib import sha256
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -43,11 +44,12 @@ class ReleaseTests(unittest.TestCase):
                 release.unit_args(bad)
 
     def test_denied_without_local_root_terminal(self):
-        with patch.object(release.os,"geteuid",return_value=1000),patch.object(release,"baseline") as check:
+        with patch.object(release.os,"geteuid",return_value=1000,create=True),patch.object(release,"baseline") as check:
             with self.assertRaises(release.ReleaseStop):
                 release.publish(COMMIT,TREE)
             check.assert_not_called()
 
+    @unittest.skipUnless(os.name=="posix","Linux publication primitives")
     def test_atomic_directory_exchange_and_no_replace_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             home=Path(tmp);a=home/"a";b=home/"b";a.mkdir();b.mkdir()
@@ -66,3 +68,54 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(p.read_bytes(),b"old")
                 release.atomic_file(p,b"new",replace=True)
                 self.assertEqual(p.read_bytes(),b"new")
+
+
+    def test_rollover_requires_actual_new_process_and_full_argv(self):
+        new=release.NEW_MOTOR
+        args=release.OLD_ARGS+release.FLAGS
+        raw="{ path="+str(release.VENV)+" ; argv[]="+" ".join(args)+" ; ignore_errors=no ; start_time=[n/a] }"
+        fields={"ActiveState":"active","MainPID":"1234","ExecMainStartTimestampMonotonic":"987"}
+        def command(*a):
+            return fields[a[-2]]
+        expected=release.expected_argv(args)
+        with patch.object(sup,"_process_runtime",return_value=(new,expected)):
+            self.assertTrue(sup.observed_motor_runtime(command,new,raw))
+        for cwd,argv in ((release.OLD_MOTOR,expected),(new,release.expected_argv(release.OLD_ARGS)),(new,b"invalid")):
+            with patch.object(sup,"_process_runtime",return_value=(cwd,argv)):
+                self.assertFalse(sup.observed_motor_runtime(command,new,raw))
+        fields["MainPID"]="0"
+        with patch.object(sup,"_process_runtime") as read:
+            self.assertFalse(sup.observed_motor_runtime(command,new,raw));read.assert_not_called()
+        fields["MainPID"]="1234";fields["ActiveState"]="failed"
+        self.assertFalse(sup.observed_motor_runtime(command,new,raw))
+        fields["ActiveState"]="active"
+        with patch.object(sup,"_process_runtime",side_effect=FileNotFoundError):
+            self.assertFalse(sup.observed_motor_runtime(command,new,raw))
+        def rollover(*a):
+            fields["MainPID"]="1235"
+            return new,expected
+        with patch.object(sup,"_process_runtime",side_effect=rollover):
+            self.assertFalse(sup.observed_motor_runtime(command,new,raw))
+
+    @unittest.skipUnless(os.name=="posix","Linux publication primitives")
+    def test_preselection_rollback_uses_actual_identities_after_partial_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home=Path(tmp)
+            guard=home/"guard";backup=home/"old";guard.mkdir();backup.mkdir()
+            manifest=home/"manifest";manifest.write_bytes(release.manifest(COMMIT,TREE))
+            old_manifest=b"old manifest"
+            backupfile=home/"old-manifest";backupfile.write_bytes(old_manifest)
+            drop=home/"drop";drop.write_bytes(release.supervisor_drop())
+            with patch.multiple(release,GUARD=guard,GUARD_BACKUP=backup,MANIFEST=manifest,
+                                BACKUP=backupfile,S_DROP=drop), \
+                 patch.object(release,"root_bytes",side_effect=lambda p,*a:p.read_bytes()), \
+                 patch.object(release,"root_path",return_value=None), \
+                 patch.object(release,"pin") as pin, \
+                 patch.object(release,"exchange") as exchange, \
+                 patch.object(release,"cmd",side_effect=[COMMIT.encode(),b""]):
+                release.rollback_preselection(COMMIT,TREE,old_manifest)
+                exchange.assert_called_once_with(guard,backup)
+                self.assertEqual(pin.call_count,2)
+                self.assertEqual(manifest.read_bytes(),old_manifest)
+                self.assertFalse(drop.exists())
+                self.assertFalse(backupfile.exists())
