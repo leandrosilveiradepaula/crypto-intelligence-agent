@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## D635 — completar funding incremental sem repetir aquisição (08/12/2026)
+
+J4/J6: plano original219/219 completo, D634 integração e benchmark aceitos. Congelar23 posições restantes, validar plano e autorização v2, progresso independente por coorte, claim único por slot e agregação condicional. Ensaiar em cópias/fixtures; nenhuma nova aquisição até seleção administrativa coordenada. Manter perfil, motor D633 e N50 ativos.
+
 ## D634 — reduzir lacuna de transição do motor (08/12/2026)
 
 J4/J6: D633 efetivo, funding congelado completo, N50 J1 50/50, handoff held 2/2 com gap máximo116900ms. Validar recuperação consolidada de histórico sem múltiplos replays integrais, mantendo caminho original de recuperação incompleta. Testar arquivos adulterados, registro, crash, rota ausente, comparação sobre cópia real e tempo; observar primeiro fechamento D633 antes de novo release. Sem custo, ordens, perfil ou estratégia novos.

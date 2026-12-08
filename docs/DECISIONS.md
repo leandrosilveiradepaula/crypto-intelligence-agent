@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 08/12/2026 — D635 funding incremental por coortes imutáveis
+
+Não resetar nem ampliar o plano D621/D624 completo de219 posições. Complemento congelado de23 posições disjuntas,17 consultas iniciais. A autorização v2 deve referenciar primary completo por digest do batch e planos complementares únicos, estados obrigatórios distintos, ordem sequencial e mesma trava/janela/quota. Inicializar somente antes da aprovação root, nunca recriar estado aprovado ausente. Não avançar sobre halted ou complete_with_gaps. Somar limites condicionais e fluxo somente de coortes disjuntas verificadas, não assumir settlement ou funding zero para futuras posições. V1 permanece compatível. Sem novo timer, coletor ou ledger; revisão e publicação coordenada posterior.
+
 ## 08/12/2026 — D634 eliminar revalidações de startup sem relaxar contratos
 
 O handoff real D633 comprovou marks antes/depois em 2/2 held, mas lacuna máxima116900ms. A recuperação de entradas já registradas repete a validação integral de AUTO2/manifest para cada posição. Decisão técnica: uma inspeção RO delimitada pelo D425, mesmos checks de sidecar/recibo, arquivo D502, registro AUTO4 canônico e manifest, sem cache persistente ou afirmação de atomicidade entre DBs. Só registros já duráveis e rotas exatas podem evitar materialização repetida; recuperar pendentes, órfãos de crash e rotas faltantes pelo caminho original. Medir ganho em cópia do diário real e paridade, antes de qualquer nova publicação. Preservar D633 ativo, mesma estratégia e funding completo sem reset.

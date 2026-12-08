@@ -471,6 +471,7 @@ def read_portfolio(*, paper_directory: Path, bankroll: Decimal,
                    recent_funding_cutoff_ms: int | None = None,
                    recent_funding_directory: Path | None = None,
                    recent_funding_plan_sha256: str | None = None,
+                   recent_funding_supplemental_plan_sha256s: tuple[str,...] = (),
                    audit_winners=False):
     home=_private_directory(paper_directory)
     traces,digest=read_traces(home)
@@ -479,6 +480,9 @@ def read_portfolio(*, paper_directory: Path, bankroll: Decimal,
     funding=funding_coverage(traces,paper_directory=home,history_directory=history_directory,
                              resolution=resolution)
     context={}
+    if (type(recent_funding_supplemental_plan_sha256s) is not tuple
+            or recent_funding_supplemental_plan_sha256s and recent_funding_plan_sha256 is None):
+        raise DataValidationError("D635 supplemental funding requires an explicit primary plan")
     if recent_funding_directory is not None and recent_funding_cutoff_ms is None and recent_funding_plan_sha256 is None:
         raise DataValidationError("D621 explicit recent funding cutoff or frozen plan required")
     if (recent_funding_cutoff_ms is not None or recent_funding_plan_sha256 is not None) and history_directory is not None:
@@ -486,8 +490,13 @@ def read_portfolio(*, paper_directory: Path, bankroll: Decimal,
     if recent_funding_plan_sha256 is not None:
         if recent_funding_cutoff_ms is not None or recent_funding_directory is None:
             raise DataValidationError("D629 frozen plan has its own cutoff and evidence directory")
-        from .j4_paper_recent_funding_d621 import assess_frozen_funding_against_inventory
-        recent=assess_frozen_funding_against_inventory(traces,
+        if recent_funding_supplemental_plan_sha256s:
+            from .j4_funding_cohorts_d635 import assess_frozen_cohorts
+            recent=assess_frozen_cohorts(traces,evidence_directory=recent_funding_directory,
+                    plan_sha256s=(recent_funding_plan_sha256,*recent_funding_supplemental_plan_sha256s))
+        else:
+            from .j4_paper_recent_funding_d621 import assess_frozen_funding_against_inventory
+            recent=assess_frozen_funding_against_inventory(traces,
                     evidence_directory=recent_funding_directory,plan_sha256=recent_funding_plan_sha256)
         context["recent_funding"]=recent
         funding=recent
