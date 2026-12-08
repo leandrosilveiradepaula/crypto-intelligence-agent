@@ -16,14 +16,16 @@ from crypto_intelligence_agent.j4_paper_recent_funding_d621 import (
 from scripts import preflight_coordinated_paper_d627 as original
 
 
-def check(*, predecessor_commit, target_commit, limits, initialize=False):
+def check(*, predecessor_commit, target_commit, limits, initialize=False, check_motor=False):
     """Candidate marker, exact preserved anchors and a read-only next plan.
 
     Initialization is a separate explicit preparation for the local release
     installer holding D539/profile locks. It cannot select the root marker.
     """
     rolling.require(os.name=="posix" and os.getuid()==os.geteuid()!=0 and
-                    type(initialize) is bool and target_commit!=predecessor_commit)
+                    type(initialize) is bool and type(check_motor) is bool and target_commit!=predecessor_commit)
+    motor=(original.check(compatible_held=True,successor_of_commit=predecessor_commit)
+           if check_motor else None)
     old=sup.read_activation()
     rolling.require(type(old) is dict and old["schema"]==sup.COHORT_ACTIVATION_SCHEMA
                     and old["motor_commit"]==predecessor_commit)
@@ -59,6 +61,12 @@ def check(*, predecessor_commit, target_commit, limits, initialize=False):
     if exists:
         rolling.require(rolling.read_states(original.STATE,marker)==())
     rolling.require(sup.read_activation()==old and rolling.base_states(original.STATE,marker)==bases)
+    if motor is not None:
+        rolling.require(motor["successor_funding_evidence"]["predecessor_activation_sha256"]==
+                        sha256(canonical(old)).hexdigest()
+                        and motor["unfinished_open_intents"]==0
+                        and (motor["ready_for_motor_selection"] or motor["ready_for_compatible_held_selection"])
+                        and sha256(original.POLICY.read_bytes()).hexdigest()==motor["profile_sha256"])
     if initialize and not exists:
         rolling.require(rolling.initialize(original.STATE,marker,predecessor=old)==())
         exists=True
@@ -69,7 +77,7 @@ def check(*, predecessor_commit, target_commit, limits, initialize=False):
             "legacy_gets":sum(s.public_gets for s in bases),"candidate_positions":len(selected),
             "candidate_pending_requests":pending_count,"activation_unchanged":True,
             "legacy_batches_unchanged":True,"orders_sent":False,"public_gets":0,
-            "read_only":not initialize}
+            "read_only":not initialize,**({"motor_compatibility":motor} if motor is not None else {})}
 
 
 def main():
@@ -80,10 +88,12 @@ def main():
     for key in ("max_new_cohorts","max_positions_per_cohort","max_new_positions","max_public_gets"):
         p.add_argument("--"+key.replace("_","-"),type=int,required=True)
     p.add_argument("--initialize-unapproved-state",action="store_true")
+    p.add_argument("--check-motor-compatible",action="store_true")
     a=p.parse_args()
     keys=("max_new_cohorts","max_positions_per_cohort","max_new_positions","max_public_gets")
     print(json.dumps(check(predecessor_commit=a.predecessor_commit,target_commit=a.target_commit,
-        limits={key:getattr(a,key) for key in keys},initialize=a.initialize_unapproved_state),
+        limits={key:getattr(a,key) for key in keys},initialize=a.initialize_unapproved_state,
+        check_motor=a.check_motor_compatible),
         sort_keys=True,separators=(",",":")))
 
 

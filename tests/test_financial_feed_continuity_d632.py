@@ -118,3 +118,24 @@ class FundingLockTests(TestCase):
             self.assertIsNone(supervisor._funding_retry_slot(start))
         with patch.object(recent,"read_activation",return_value=None):
             self.assertIsNone(supervisor._funding_retry_slot(start))
+
+
+    def test_d640_retry_for_new_cohort_but_not_exhausted_or_halted(self):
+        from types import SimpleNamespace
+        from crypto_intelligence_agent import j4_recent_funding_supervision_d624 as recent
+        from crypto_intelligence_agent import j4_rolling_funding_d640 as rolling
+        start=1796688000000//3600000*3600000+18*60000+15000
+        slot=supervisor.window(start)
+        marker={"schema":recent.ROLLING_ACTIVATION_SCHEMA}
+        for mode,can_append,remaining,prior,expected in (
+                ("complete",True,50,0,slot),("complete",False,50,0,None),
+                ("ready",False,1,0,slot),("ready",False,0,0,None),
+                ("halted",True,50,0,None),("complete_with_gaps",True,50,0,None),
+                ("complete",True,50,slot[0],None)):
+            with self.subTest(mode=mode,remaining=remaining,prior=prior), \
+                 patch.object(recent,"read_activation",return_value=marker), \
+                 patch.object(rolling,"read_states",return_value=()), \
+                 patch.object(rolling,"active",return_value=(SimpleNamespace(mode=mode,last_slot_ms=0),True,prior)), \
+                 patch.object(rolling,"can_append",return_value=can_append), \
+                 patch.object(rolling,"remaining_gets",return_value=remaining):
+                self.assertEqual(supervisor._funding_retry_slot(start),expected)

@@ -56,3 +56,17 @@ e modo somente leitura. Os valores 8 coortes/16 posições por coorte/
 128 novas/500 GETs foram parâmetros de ensaio, não seleção autorizada.
 Nova projeção J5 distingue posições fechadas fora do lote e consultas
 pendentes dentro do lote; cobertura sobre encerradas, nunca saldo real.
+
+### D641 — publicação coordenada e continuidade sob disputa de trava
+
+A mesma janela D558 de início de lote recebe um hint de aquisição da trava
+para D640 quando o último lote terminou e ainda há capacidade, ou quando
+existe lote ready com saldo de GETs. Hint somente leitura, pode ser positivo
+sem novas fechadas; o tick travado valida elegibilidade e todos os gates.
+Não altera timer/janela/retry de GET, nem inicia consulta sob lock ocupado.
+
+Preflight pode combinar a validação de coortes com as verificações de
+posições/rotas AUTO2/AUTO4 e perfil do predecessor D636, usando o código
+D627 existente. Release coordenado proposto no mesmo PR: painel compatível
+v2/v3 primeiro, depois guard/supervisor/motor e marker, preservando a
+rotação natural do motor, locks e J1. Gate root/TTY local e limites explícitos.
