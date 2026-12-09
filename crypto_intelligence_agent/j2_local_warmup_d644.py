@@ -8,7 +8,7 @@ are not today's decision receipt, venue authentication or trade authority.
 from __future__ import annotations
 
 from contextlib import closing,contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass,replace
 from decimal import Decimal
 from hashlib import sha256
 import json
@@ -260,8 +260,9 @@ def _epoch(directory,launches,start,end,as_of,*,scratch=None):
     return admission.file_digest_sha256,proof,tuple(out)
 
 
-def select_local_windows(*,root,launches,end,hours,as_of,stop_requested=None,scratch=None):
-    """Bounded read-only source selection. No local partial window is returned."""
+def select_local_windows(*,root,launches,end,hours,as_of,stop_requested=None,scratch=None,
+                         rolling_witness=None):
+    """Select complete windows; optionally retain partial J1 evidence for the rolling veto."""
     require(type(launches) is dict and len(launches)==50 and all(
         type(s) is str and re.fullmatch(r"[A-Z0-9]{1,28}USDT",s)
         and type(t) is int and 0<t<=as_of for s,t in launches.items()))
@@ -296,6 +297,11 @@ def select_local_windows(*,root,launches,end,hours,as_of,stop_requested=None,scr
                 conflicts.add(k)
             if k not in index or data["received_ms"]<index[k][1]:
                 index[k]=(candle,data["received_ms"],[raw,dig,key])
+    if rolling_witness is not None:
+        require(type(rolling_witness) is dict,"rolling witness container")
+        rolling_witness["conflicted_symbols"]={symbol for symbol,_ in conflicts}
+        rolling_witness["candles"]={key:value[0] for key,value in index.items()
+                                    if key not in conflicts}
     selected={}
     for symbol in sorted(launches):
         keys=tuple((symbol,t) for t in range(start,end,HOUR_MS))
@@ -423,16 +429,26 @@ def capture_local_n50(*,snapshot,private_j2_directory,history_hours,
                 and old.source_mode==SOURCE and old.history_hours==history_hours
                 and set(old.symbols)==set(launches))
         return old
+    witness={}
     local,proofs,rejected=select_local_windows(root=J1_ROOT,launches=launches,end=end,
-        hours=history_hours,as_of=started,stop_requested=stop_requested,scratch=home)
+        hours=history_hours,as_of=started,stop_requested=stop_requested,scratch=home,
+        **({"rolling_witness":witness} if rolling_history else {}))
     identity=_progress_identity(snapshot,end,history_hours)
     records=_load_rate_limited_progress(home,identity,started)
     resumed=set(records);gets=0;rows={}
     rolled={}
     if rolling_history:
-        from .j2_rolling_warmup_d649 import select_rolling_records
+        from .j2_rolling_warmup_d649 import select_rolling_records,decode_roll
         rolled=select_rolling_records(home=home,launches=launches,end=end,hours=history_hours,
-            as_of=started,excluded=set(records)|set(local),stop_requested=stop_requested)
+            as_of=started,excluded=set(records)|set(local)|witness.get("conflicted_symbols",set()),
+            stop_requested=stop_requested)
+        observed=witness.get("candles",{})
+        for symbol,data in tuple(rolled.items()):
+            bars=decode_roll(data,symbol=symbol,launch=launches[symbol],
+                start=end-history_hours*HOUR_MS,end=end,as_of=started)
+            if any((symbol,b.open_time_ms) in observed and
+                   replace(b,quality=WS)!=observed[symbol,b.open_time_ms] for b in bars):
+                del rolled[symbol]
     client=BoundedBybitPublicClient(serialize_with_history=True)
     try:
         for symbol in sorted(launches):
