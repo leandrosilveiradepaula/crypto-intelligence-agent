@@ -569,9 +569,12 @@ def _paper_finance_read(*,directory:Path,bankroll:Decimal,funding_directory:Path
     """Explicit full read; no automatic refresh, market calls or profile writes."""
     from crypto_intelligence_agent.j4_paper_portfolio_finance_d619 import read_portfolio
     from crypto_intelligence_agent.j4_recent_funding_supervision_d624 import read_activation,ROLLING_ACTIVATION_SCHEMA
-    from crypto_intelligence_agent.j4_rolling_funding_d640 import authorized_plan_chain
+    from crypto_intelligence_agent import j4_rolling_funding_d640 as rolling
     activation=read_activation() if funding_directory is not None else None
-    chain=authorized_plan_chain(activation) if activation is not None else ()
+    enabled=activation is not None and activation["schema"]==ROLLING_ACTIVATION_SCHEMA
+    states=rolling.read_states(rolling.STATE_HOME,activation) if enabled else None
+    chain=(rolling.plan_chain(rolling.STATE_HOME,activation,states=states) if enabled else
+           rolling.authorized_plan_chain(activation) if activation is not None else ())
     kwargs={}
     if chain:
         kwargs={"recent_funding_directory":funding_directory,
@@ -579,7 +582,8 @@ def _paper_finance_read(*,directory:Path,bankroll:Decimal,funding_directory:Path
                 "recent_funding_supplemental_plan_sha256s":chain[1:]}
     report=read_portfolio(paper_directory=directory,bankroll=bankroll,**kwargs)
     if funding_directory is not None and (read_activation()!=activation or
-            (activation is not None and authorized_plan_chain(activation)!=chain)):
+            (enabled and rolling.read_states(rolling.STATE_HOME,activation)!=states) or
+            (activation is not None and not enabled and rolling.authorized_plan_chain(activation)!=chain)):
         raise DataGapError("D637 funding authorization changed during report")
     if (report["orders_sent"] is not False or report["position_inventory_stable_on_readback"] is not True
             or report["funding_settlement_verified"] is not False):
@@ -592,13 +596,23 @@ def _paper_finance_read(*,directory:Path,bankroll:Decimal,funding_directory:Path
           "position_inventory_stable_on_readback","funding_settlement_verified",
           "account_balance_verified","orders_sent")
     funding=report["funding"]
+    closed=report["position_results"]["closed"]
+    all_closed=(activation is not None and type(closed) is int and closed>0
+                and funding.get("resolved_closed_positions")==closed
+                and funding.get("outside_frozen_cohort_closed")==0
+                and funding.get("pending_requests")==0)
+    capacity=rolling.capacity_summary(activation,states,funding) if enabled else None
     return {**{key:report[key] for key in keys},
             "schema_version":"d637-owner-paper-finance-v1",
             "funding_evidence_configured":activation is not None,
             "funding_resolved_closed_positions":funding.get("resolved_closed_positions"),
             "funding_pending_requests":funding.get("pending_requests"),
             "funding_outside_frozen_cohort_closed":funding.get("outside_frozen_cohort_closed"),
-            "funding_rolling_enabled":activation is not None and activation["schema"]==ROLLING_ACTIVATION_SCHEMA,
+            "funding_rolling_enabled":enabled,"funding_capacity":capacity,
+            "closed_conditional_net_after_funding_low_quote":funding.get(
+                "covered_subset_conditional_net_after_funding_low_quote") if all_closed else None,
+            "closed_conditional_net_after_funding_high_quote":funding.get(
+                "covered_subset_conditional_net_after_funding_high_quote") if all_closed else None,
             "public_gets":0,"profile_modified":False}
 
 

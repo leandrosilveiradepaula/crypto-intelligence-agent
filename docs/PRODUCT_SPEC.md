@@ -1,5 +1,9 @@
 # Especificação do produto
 
+## D643 — capacidade proporcional e UX financeira
+
+Dimensionar coortes pela quota aprovada de posições, sem aumentar orçamento de consultas ou inventário. Mostrar utilização e estado da autorização de funding, e líquido condicional das encerradas separado do fluxo global, apenas com cobertura integral do subconjunto encerrado. Migração preserva planos, contadores, recibos e versões anteriores, sob gate de release. Ver docs/J4_DURABLE_FUNDING_D643.md.
+
 ## D640 — reconciliação incremental de funding PAPER
 
 Sob autorização administrativa delimitada, o supervisor existente pode congelar automaticamente novos grupos de posições encerradas elegíveis e reconciliar somente suas consultas pendentes. Preservar os lotes completos, limites, estado de claim, dados e estratégia; não declarar funding global quando houver lacunas. Painel lê a cadeia autorizada e mantém cobertura condicional. Sem ativação implícita. Ver docs/J4_ROLLING_FUNDING_D640.md.

@@ -9,12 +9,14 @@ from decimal import Decimal, localcontext
 import re
 
 from .j4_paper_recent_funding_d621 import (
-    read_frozen_plan, confirm_frozen_inventory, assess_recent_funding, _closed,
+    MAX_POSITIONS, read_frozen_plan, assess_recent_funding, _closed,
 )
 from .j4_paper_portfolio_finance_d619 import _EXACT_CONTEXT
 from .market_data import DataValidationError
 
-MAX_COHORTS=32
+LEGACY_MAX_COHORTS=32
+# Every cohort is nonempty and disjoint; the inventory is already bounded.
+MAX_COHORTS=MAX_POSITIONS
 _SHA=re.compile(r"[a-f0-9]{64}\Z")
 
 
@@ -28,14 +30,15 @@ def validate_plan_chain(plans):
 
 def read_cohorts(traces, *, evidence_directory, plan_sha256s):
     plans=validate_plan_chain(plan_sha256s)
-    _closed(traces)
+    existing={t.position_id:t for t in _closed(traces)}
     seen=set()
     cohorts=[]
     for plan in plans:
         fixed,cutoff,digest,original=read_frozen_plan(evidence_directory,plan)
         if digest!=plan:
             raise DataValidationError("D635 plan identity differs")
-        confirm_frozen_inventory(fixed,traces)
+        if any(existing.get(t.position_id)!=t for t in fixed):
+            raise DataValidationError("D621 frozen closed fill changed or disappeared")
         ids={t.position_id for t in fixed}
         if not ids or seen.intersection(ids):
             raise DataValidationError("D635 overlapping or empty frozen funding cohorts")

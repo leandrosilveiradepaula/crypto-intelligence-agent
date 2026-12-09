@@ -476,6 +476,10 @@ async function loadFinance(){
        d.position_inventory_stable_on_readback!==true) throw new Error("Relatório financeiro não validado.");
     const fmt=v=>v===null||v===undefined?"Sem dados":costFmt(costNumber(v));
     const results=d.position_results;
+    const range=(low,high)=>low==null||high==null?"Incompleto":fmt(low)+" a "+fmt(high);
+    const cap=d.funding_capacity;
+    const capStatus={available:"Disponível",processing:"Lote em processamento",
+      capacity_exhausted:"Limite de autorização atingido",blocked:"Bloqueado; revisão necessária"};
     for(const [title,value] of [
       ["Posições encerradas",String(results.closed??0)],
       ["Positivas / negativas",(results.winner??0)+" / "+(results.loser??0)],
@@ -486,11 +490,19 @@ async function loadFinance(){
       ["Saldo de referência pré-funding (USDT)",fmt(d.reference_balance_before_funding_quote)],
       ["Drawdown do fluxo realizado (USDT)",fmt(d.realized_cashflow_drawdown_quote)],
       ["Funding reconciliado (encerradas)",d.funding_resolved_closed_positions==null?"Sem dados":d.funding_resolved_closed_positions+" / "+d.position_results.closed],
-      ["Fluxo após funding condicional (USDT)",d.conditional_cashflow_after_funding_low_quote===null?"Incompleto":fmt(d.conditional_cashflow_after_funding_low_quote)+" a "+fmt(d.conditional_cashflow_after_funding_high_quote)]
+      ["Líquido condicional das encerradas (USDT)",range(d.closed_conditional_net_after_funding_low_quote,d.closed_conditional_net_after_funding_high_quote)],
+      ["Fluxo total após funding condicional (USDT)",range(d.conditional_cashflow_after_funding_low_quote,d.conditional_cashflow_after_funding_high_quote)],
+      ...(cap?[
+        ["Capacidade do funding",capStatus[cap.status]??"Sem dados"],
+        ["Lotes autorizados",cap.cohorts_used+" / "+cap.cohorts_limit],
+        ["Posições adicionais autorizadas",cap.positions_used+" / "+cap.positions_limit],
+        ["Consultas adicionais autorizadas",cap.public_gets_used+" / "+cap.public_gets_limit]
+      ]:[])
     ]) decisionMetric(root,title,value);
     note.textContent="Leitura sob demanda de "+d.positions+" posições e "+d.fill_events+" fills, banca de referência "+fmt(d.reference_bankroll_quote)+" USDT. "+
       (d.funding_evidence_configured?(d.funding_rolling_enabled?"Funding incremental autorizado; ":"Funding por coortes autorizadas; ")+(d.funding_pending_requests??"sem número de")+" consultas pendentes nos lotes. "+
          (Number.isSafeInteger(d.funding_outside_frozen_cohort_closed)?d.funding_outside_frozen_cohort_closed+" posições encerradas ainda fora dos lotes. ":""):"Funding não configurado neste painel. ")+
+      "O líquido das encerradas só é exibido com todas as encerradas reconciliadas; o fluxo total pode permanecer incompleto quando houver posição aberta. "+
       "Valores hipotéticos; saldo real, liquidação e settlement não verificados. Atualize para uma nova leitura.";
   }catch(e){root.replaceChildren();note.textContent="Financeiro indisponível: "+e.message+". Nenhum valor presumido.";}
   finally{button.disabled=false;}
