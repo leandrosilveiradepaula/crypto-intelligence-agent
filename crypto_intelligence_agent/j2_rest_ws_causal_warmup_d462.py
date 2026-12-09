@@ -31,6 +31,7 @@ from .j4_private_paper_ws_operator_d425 import _owner_file
 from .market_data import ClosedCandle, DataGapError, DataValidationError
 
 _STATUS = "research_only_mixed_rest24_ws1_closed_series"
+_ROLL_STATUS = "research_only_rolling_rest_ws_closed_series"
 _REST = "bybit_public_rest_historical_closed_unverified"
 _WS = "bybit_public_ws_confirmed_unverified"
 
@@ -145,9 +146,10 @@ def _join_receipts(*, history: RestN50History | LocalN50History, scope: OfflineR
     all_bars = dict(frozen.series)
     for symbol in receipts:
         bars = all_bars[symbol]
-        expected=_WS if local and symbol in frozen.ws_symbols else _REST
+        expected=(_REST,_WS) if local and symbol in frozen.rolled_symbols else (
+            (_WS,) if local and symbol in frozen.ws_symbols else (_REST,))
         if (len(bars) != history.history_hours or bars[-1].close_time_ms + 1 != open_ms
-                or any(c.quality != expected for c in bars)
+                or any(c.quality not in expected for c in bars)
                 or any(y.open_time_ms != x.open_time_ms + HOUR_MS
                        for x, y in zip(bars, bars[1:]))):
             raise CausalWarmupRejected("archive")
@@ -218,7 +220,7 @@ def _join_receipts(*, history: RestN50History | LocalN50History, scope: OfflineR
             base_volume=Decimal(data["volume_base"]),
             quote_volume=Decimal(data["turnover_usdt"]), quality=_WS,
         )
-        historical_ws=local and symbol in frozen.ws_symbols
+        historical_ws=sum(c.quality==_WS for c in all_bars[symbol]) if local else 0
         combined = sha256(json.dumps({
             "schema": "d644-historical-plus-postack-ws1-v1" if local else "d462-rest24-plus-postack-ws1-v1",
             "scope": scope.registry_sha256,
@@ -231,15 +233,16 @@ def _join_receipts(*, history: RestN50History | LocalN50History, scope: OfflineR
         output[symbol] = CausalRestWsResearch(
             series=BybitClosedResearchSeries(
                 tuple(all_bars[symbol]) + (ws,), combined, registry,
-                "research_only_public_closed_series" if historical_ws else _STATUS,
+                ("research_only_public_closed_series" if historical_ws==history.history_hours
+                 else _ROLL_STATUS if historical_ws else _STATUS),
             ),
-            rest_warmup_count=0 if historical_ws else history.history_hours,
+            rest_warmup_count=history.history_hours-historical_ws,
             ws_confirmed_close_count=1,
             last_ws_received_ms=received_ms,
             historical_rest_snapshot_sha256=None if local else frozen.digest_sha256,
             ws_confirmed_event_sha256=digest,
             historical_local_snapshot_sha256=frozen.digest_sha256 if local else None,
-            historical_ws_count=history.history_hours if historical_ws else 0,
+            historical_ws_count=historical_ws,
         )
     return output
 

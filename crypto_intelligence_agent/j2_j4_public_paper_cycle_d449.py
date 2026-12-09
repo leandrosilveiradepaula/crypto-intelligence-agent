@@ -732,7 +732,7 @@ class PublicPaperCycle:
                 "risk_diagnostics_d639":{k:self._risk_diagnostics.get(k,0)
                                          for k in sorted(D639_RISK_COUNTERS)},
                 "historical_rest_warmup_enabled": (self._rest_warmup is not None and
-                    (type(self._rest_warmup) is not LocalN50History or len(self._rest_warmup.ws_symbols)<50)),
+                    (type(self._rest_warmup) is not LocalN50History or self._rest_warmup.historical_ws_count<50*self._rest_warmup.history_hours)),
                 **({"historical_local_warmup_enabled":True} if type(self._rest_warmup) is LocalN50History else {}),
                 "paper_demo_depth_assumption_enabled": self._config.paper_demo_ignore_book_depth,
                 "marketwide_n50_independently_verified": False,
