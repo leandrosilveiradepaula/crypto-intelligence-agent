@@ -96,10 +96,14 @@ summary{cursor:pointer;min-height:var(--touch);padding-block:var(--s3);color:var
 .metric-band .decision-metric{border:0;border-radius:0;margin:0;padding:var(--s4)}
 .metric-band .decision-metric strong{font-size:clamp(1.06rem,2.3vw,1.5rem)}
 .metric-group{margin-top:var(--s5)}.metric-group h3{margin:0 0 var(--s2)}
-.metric-group .metric-band{grid-template-columns:repeat(12,minmax(0,1fr))}
-.metric-group .metric-band>.decision-metric{grid-column:span 4}
-.metric-group .metric-band[data-count="4"]>.decision-metric{grid-column:span 3}
-.metric-group .metric-band[data-count="2"]>.decision-metric,.metric-group .metric-band[data-count="5"]>.decision-metric:nth-last-child(-n+2){grid-column:span 6}
+.metric-group .metric-band{grid-template-columns:repeat(2,minmax(0,1fr))}
+.metric-group .decision-metric:last-child:nth-child(odd){grid-column:1/-1}
+@media(min-width:1024px){
+ .metric-group .metric-band{grid-template-columns:repeat(12,minmax(0,1fr))}
+ .metric-group .metric-band>.decision-metric{grid-column:span 4}
+ .metric-group .metric-band[data-count="4"]>.decision-metric{grid-column:span 3}
+ .metric-group .metric-band[data-count="2"]>.decision-metric,.metric-group .metric-band[data-count="5"]>.decision-metric:nth-last-child(-n+2){grid-column:span 6}
+}
 .decision-filter{display:flex;gap:var(--s2);flex-wrap:wrap;margin:var(--s3) 0}
 .decision-filter button{padding:var(--s2) var(--s3);background:var(--card);color:var(--text);border-color:var(--control);font-size:var(--font-small)}
 .decision-filter button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
@@ -155,10 +159,7 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 @media(max-width:1023px){
  main{padding-inline:var(--s5)}.operation-layout{grid-template-columns:1fr}#history-rows,#paper-recent-closed-rows{grid-template-columns:1fr}
  #jump-entry-control{display:inline-block}
- .metric-group .metric-band{grid-template-columns:repeat(2,minmax(0,1fr))}
- .metric-group .metric-band[data-count]>.decision-metric{grid-column:auto}
- .metric-group .metric-band[data-count]>.decision-metric:last-child:nth-child(odd){grid-column:1/-1}
-}
+ }
 @media(max-width:720px){
  .grid,.exit-step,.decision-steps{grid-template-columns:repeat(2,minmax(0,1fr))}
  .metric-band{grid-template-columns:repeat(2,minmax(0,1fr))}

@@ -227,7 +227,7 @@ def run(out_dir):
                         jump.click()
                         expect(page.locator("#entry-control-title")).to_be_focused()
                         assert page.locator("#entry-control-title").evaluate(
-                            "e=>e.getBoundingClientRect().top>=0 && e.getBoundingClientRect().top<innerHeight/2")
+                            "e=>{const r=e.getBoundingClientRect(), nav=document.querySelector('.workspace-rail').getBoundingClientRect();return r.top>=0 && r.bottom<=(innerWidth<=700?nav.top:innerHeight)}")
                         page.evaluate("window.scrollTo(0,0)")
                     else:
                         expect(jump).to_be_hidden()
