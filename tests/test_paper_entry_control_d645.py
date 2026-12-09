@@ -147,6 +147,21 @@ class EntryControlTests(TestCase):
         self.assertEqual(self.post()[0],409)
         self.assertEqual(self.db.read_bytes(),before)
 
+    def test_two_simultaneous_adapter_mutations_share_single_cas(self):
+        from concurrent.futures import ThreadPoolExecutor
+        def attempt(_):
+            try:
+                return change_entry_control(self.home,
+                    request={"action":"pause","expected_sequence":0,"confirm":True},
+                    enabled=True,now_ms=T+1)["sequence"]
+            except DataValidationError:
+                return None
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results=list(pool.map(attempt,range(2)))
+        self.assertEqual(results.count(1),1)
+        self.assertEqual(results.count(None),1)
+        self.assertTrue(read_entry_control(self.home)["paused"])
+
     def test_disabled_adapter_cannot_write_even_with_valid_request(self):
         with self.assertRaises(DataValidationError):
             change_entry_control(self.home, request={"action":"pause","expected_sequence":0,"confirm":True},
