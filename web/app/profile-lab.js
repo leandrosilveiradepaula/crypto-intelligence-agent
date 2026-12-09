@@ -6,7 +6,7 @@ const $ = id => document.getElementById(id);
 
 /* D647: workspace presentation only, never a trading or profile action. */
 const WORKSPACES=Object.freeze({
- posicoes:["posicoes","operations","Operação PAPER","Posições abertas, desempenho recente e controle de entradas."],
+ posicoes:["posicoes","operations","Operação PAPER","Resultados, operações recentes e posições em acompanhamento."],
  historico:["posicoes","operations","Histórico PAPER","Operações encerradas, intenções e demonstrações separadas."],
  financeiro:["financeiro","finance","Financeiro","Resultados condicionais, custos e funding do diário PAPER."],
  diagnostico:["diagnostico","decisions","Decisões","Entenda os sinais e filtros do último ciclo concluído."],
@@ -36,6 +36,7 @@ function syncWorkspace(moveFocus=false){
  syncProfileStatus();
  $("workspace-heading").textContent=title;$("workspace-description").textContent=desc;
  document.title=title+" · Crypto Intelligence";
+ if(["posicoes","historico","financeiro"].includes(route))maybeLoadTradeDashboard();
  if(changed&&moveFocus){$("workspace-heading").focus({preventScroll:true});window.scrollTo({top:0,behavior:"instant"});}
 }
 function setWorkspaceTheme(theme){
@@ -65,6 +66,8 @@ let snapshot = null, edited = false;
 const RECENT_LIMIT=10;
 let historyCount = null, historyOffset = RECENT_LIMIT, historyRevision = null, loadedHistory = [];
 let paperRefreshInFlight = false, historyGeneration = 0;
+let tradeDashboard=null,tradeAttempted=false,tradeLoading=false,tradePage=0;
+let tradeReadRevision=null, tradeSnapshotStale=false;
 let previewFunnel = null, previewFilter = "historical_candidate";
 function syncProfileStatus(){
   const node=$("status");
@@ -566,6 +569,7 @@ async function loadPaperSession() {
       $("history-rows").replaceChildren();
     }
     $("history-next").disabled = !(d.position_count > historyOffset);
+    if(tradeDashboard && tradeReadRevision!==historyRevision)markTradeSnapshotChanged();
   } catch(e) {
     for(const id of ["session-open","session-closed","session-intents"])$(id).textContent="—";
     $("paper-session-details").textContent=e.message==="session_not_started"?"Diário PAPER ainda não iniciado.":"Diário da sessão ainda indisponível. Não presumir posições ou fills.";
@@ -603,6 +607,194 @@ async function loadPaperSession() {
     paperRefreshInFlight = false;
     $("paper-session-refresh").disabled = false;
   }
+}
+
+
+/* D649: the server supplies a single checked inventory and all economics.
+   Formatting and filters are presentation only. No bankroll is required. */
+const TRADE_PAGE=25;
+const tradeNum=x=>typeof x==="string"&&/^-?\d+(?:\.\d+)?$/.test(x)&&Number.isFinite(Number(x))?Number(x):null;
+const tradeFormat=(x,digits=4,sign=false)=>{
+  const n=tradeNum(x);return n===null?"Sem dados":new Intl.NumberFormat("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:digits,signDisplay:sign?"exceptZero":"auto"}).format(n);
+};
+const tradeMoney=x=>tradeFormat(x,4,true)+" USDT";
+const tradePrice=x=>typeof x==="string"?x.replace(/(\.\d*?[1-9])0+$/,"$1").replace(/\.0+$/,""):"—";
+const tradeTone=x=>tradeNum(x)>0?"positive":tradeNum(x)<0?"negative":"neutral";
+const tradeRange=(a,b,unit=" USDT")=>{
+  if(tradeNum(a)===null||tradeNum(b)===null)return "Pendente";
+  const x=tradeFormat(a,4,true),y=tradeFormat(b,4,true);
+  return (x===y?x:x+" a "+y)+unit;
+};
+const tradeDate=x=>Number.isSafeInteger(x)&&x>0?new Date(x).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}):"—";
+const tradeEl=(tag,cls,value)=>{
+  const x=document.createElement(tag);if(cls)x.className=cls;if(value!==undefined)x.textContent=value;return x;
+};
+function validateTradeDashboard(d){
+  if(!d||d.schema_version!=="d649-owner-paper-trade-dashboard-v1"||d.orders_sent!==false||
+    d.account_balance_verified!==false||d.funding_settlement_verified!==false||d.mark_to_market_available!==false||
+    d.profile_modified!==false||d.public_gets!==0||d.position_inventory_stable_on_readback!==true||
+    !Array.isArray(d.rows)||d.rows.length>4096||!Array.isArray(d.assets)||!Array.isArray(d.curve)||
+    ![d.positions,d.closed,d.open,d.winner,d.loser,d.flat,d.funding_resolved_closed].every(x=>Number.isSafeInteger(x)&&x>=0)||
+    d.positions!==d.rows.length||d.closed+d.open!==d.positions||d.winner+d.loser+d.flat!==d.closed||
+    d.funding_resolved_closed>d.closed||!Number.isSafeInteger(d.observed_at_ms)||typeof d.history_revision!=="string"||! /^[a-f0-9]{64}$/.test(d.history_revision))throw Error("Relatório de operações não validado.");
+  const keys=new Set();
+  for(const t of d.rows){
+    if(!t||typeof t.key!=="string"||keys.has(t.key)||typeof t.symbol!=="string"||!["LONG","SHORT"].includes(t.side)||
+      !["OPEN","PARTIAL","CLOSED"].includes(t.status)||!["winner","loser","flat","active"].includes(t.outcome_before_funding)||
+      !Array.isArray(t.exit_fills)||tradeNum(t.net_before_funding_quote)===null||
+      tradeNum(t.margin_quote)===null||tradeNum(t.margin_quote)<=0||
+      !Number.isSafeInteger(t.opened_at_ms)||!Number.isSafeInteger(t.leverage))throw Error("Registro de posição inválido.");
+    keys.add(t.key);
+  }
+  return d;
+}
+function markTradeSnapshotChanged(){
+  if(tradeSnapshotStale)return;
+  tradeSnapshotStale=true;
+  const text="O diário mudou desde a leitura. Atualize os resultados. Fotografia de "+tradeDate(tradeDashboard.observed_at_ms)+".";
+  $("trade-dashboard-status").textContent=text;
+  $("trade-finance-status").textContent=text;
+  $("trade-history-status").textContent+=" Diário atualizado; solicite nova leitura.";
+}
+function maybeLoadTradeDashboard(){
+  if(!tradeAttempted&&!tradeLoading)loadTradeDashboard();
+}
+async function loadTradeDashboard(){
+  if(tradeLoading)return;
+  tradeLoading=true;tradeAttempted=true;
+  for(const id of ["trade-refresh","trade-history-refresh","trade-finance-refresh"])$(id).disabled=true;
+  $("trade-dashboard-status").textContent="Lendo operações e custos do diário completo…";
+  $("trade-history-status").textContent="Carregando operações do diário completo…";
+  $("trade-finance-status").textContent="Lendo operações e custos do diário completo…";
+  try{
+    const d=validateTradeDashboard(await getJson("/api/paper-trades"));
+    tradeDashboard=d;tradeReadRevision=d.history_revision;tradeSnapshotStale=false;tradePage=0;
+    renderTradeDashboard();
+    if(historyRevision!==null&&historyRevision!==tradeReadRevision)markTradeSnapshotChanged();
+  }catch(e){
+    tradeDashboard=null;
+    for(const id of ["trade-kpis","trade-cost-summary","trade-recent","trade-history","trade-asset-results","trade-curve"])$(id).replaceChildren();
+    const message="Resultados indisponíveis nesta leitura. Atualize para tentar novamente; nenhum resultado foi presumido.";
+    $("trade-dashboard-status").textContent=message;$("trade-history-status").textContent=message;$("trade-finance-status").textContent=message;
+    $("trade-recent").append(tradeEl("p","trade-empty","Histórico indisponível."));
+    $("trade-history").append(tradeEl("p","trade-empty","Histórico indisponível."));
+    $("trade-asset-results").append(tradeEl("p","trade-empty","Resultados por ativo indisponíveis."));
+    $("trade-curve").append(tradeEl("p","trade-empty","Evolução indisponível."));
+    $("trade-prev").disabled=true;$("trade-next").disabled=true;
+  }finally{
+    tradeLoading=false;
+    for(const id of ["trade-refresh","trade-history-refresh","trade-finance-refresh"])$(id).disabled=false;
+  }
+}
+function tradeRecord(t){
+  const row=tradeEl("details","trade-row");row.dataset.tradeKey=t.key;
+  const summary=tradeEl("summary");
+  const cell=(label,value,note,tone)=>{
+    const c=tradeEl("div","trade-cell");c.append(tradeEl("span","trade-label",label));
+    const v=tradeEl("strong",tone?"trade-value":"",value);if(tone)v.dataset.tone=tone;
+    c.append(v);if(note)c.append(tradeEl("small",null,note));summary.append(c);
+  };
+  const status=t.status==="CLOSED"?"Encerrada":t.status==="PARTIAL"?"Parcial":"Aberta";
+  cell("Ativo",t.symbol,t.side+" · "+t.leverage+"x · "+status);
+  cell("Entrada",tradeDate(t.opened_at_ms),"Saída: "+tradeDate(t.closed_at_ms));
+  cell("Preços de referência",tradePrice(t.entry_price)+" → "+tradePrice(t.average_exit_price),"Margem: "+tradeFormat(t.margin_quote)+" USDT");
+  cell("Pré-funding",tradeMoney(t.net_before_funding_quote),tradeFormat(t.roi_initial_margin_before_funding_pct,2,true)+"% da margem",tradeTone(t.net_before_funding_quote));
+  const resolved=t.funding_status==="conditional";
+  const rangeTone=resolved?(tradeNum(t.net_after_funding_low_quote)>0?"positive":tradeNum(t.net_after_funding_high_quote)<0?"negative":"neutral"):"neutral";
+  cell("Após funding",resolved?tradeRange(t.net_after_funding_low_quote,t.net_after_funding_high_quote):t.status==="CLOSED"?"Pendente":"Em aberto",resolved?"Condicional":"Sem liquidação verificada",rangeTone);
+  const detail=tradeEl("div","trade-details");
+  const facts=tradeEl("dl","record-data");
+  for(const [label,value] of [
+    ["Preço de entrada",t.entry_price],["Preço médio das saídas",t.average_exit_price??"Sem saída"],
+    ["Quantidade inicial",t.initial_units],["Quantidade restante",t.remaining_units],
+    ["Bruto realizado",tradeMoney(t.gross_quote)],["Taxas modeladas",tradeFormat(t.fees_quote)+" USDT"],
+    ["Slippage modelado",tradeFormat(t.slippage_quote)+" USDT"],
+    ["Funding condicional",resolved?tradeRange(t.funding_cost_low_quote,t.funding_cost_high_quote):"Não reconciliado"],
+    ["Retorno após funding / margem inicial",resolved?tradeRange(t.roi_after_funding_low_pct,t.roi_after_funding_high_pct,"%"):"Não disponível"],
+    ["Stop (mark)",t.stop_price],["Quantidade executada no stop",t.stop_filled_units],["Quantidade executada no residual",t.runner_filled_units]
+  ]){
+    const x=tradeEl("div");x.append(tradeEl("dt",null,label),tradeEl("dd",null,String(value)));facts.append(x);
+  }
+  detail.append(facts,tradeEl("h3",null,"Saídas registradas ("+t.exit_fills.length+")"));
+  for(const [i,f] of t.exit_fills.entries()){
+    const x=tradeEl("div","trade-exit");
+    x.append(tradeEl("strong",null,(i+1)+". "+tradeDate(f.at_ms)),tradeEl("span",null,f.units+" un. × "+f.price+" USDT"));
+    detail.append(x);
+  }
+  if(!t.exit_fills.length)detail.append(tradeEl("p","muted","Nenhuma saída preenchida."));
+  detail.append(tradeEl("p","muted","Preços de referência PAPER, não fills de corretora. Para posições abertas, o resultado inclui custos da entrada e saídas já registradas; não inclui PnL não realizado."));
+  row.append(summary,detail);return row;
+}
+function renderTradeRows(root,rows,empty){
+  const expanded=new Set(Array.from(root.querySelectorAll(".trade-row[open]"),x=>x.dataset.tradeKey));
+  root.replaceChildren();
+  if(!rows.length){root.append(tradeEl("p","trade-empty",empty));return;}
+  const header=tradeEl("div","trade-table-head");
+  for(const title of ["Ativo / direção","Data entrada / saída","Preço entrada / saída média","Resultado pré-funding","Líquido após funding"])header.append(tradeEl("span",null,title));
+  root.append(header);
+  for(const t of rows){const row=tradeRecord(t);row.open=expanded.has(t.key);root.append(row);}
+}
+function renderTradeHistory(){
+  if(!tradeDashboard)return;
+  const query=$("trade-symbol").value.trim().toUpperCase(),outcome=$("trade-outcome").value,side=$("trade-side").value;
+  const days=Number($("trade-period").value),cutoff=Number.isFinite(days)?tradeDashboard.observed_at_ms-days*86400000:0;
+  const rows=tradeDashboard.rows.filter(t=>(!query||t.symbol.includes(query))&&
+    (outcome==="all"||outcome==="pending"&&t.status==="CLOSED"&&t.funding_status!=="conditional"||t.outcome_before_funding===outcome)&&
+    (side==="all"||t.side===side)&&(t.closed_at_ms||t.opened_at_ms)>=cutoff);
+  tradePage=Math.max(0,Math.min(tradePage,Math.ceil(rows.length/TRADE_PAGE)-1));
+  const first=tradePage*TRADE_PAGE,last=Math.min(first+TRADE_PAGE,rows.length);
+  renderTradeRows($("trade-history"),rows.slice(first,last),"Nenhuma operação corresponde aos filtros.");
+  const stale=tradeSnapshotStale||(historyRevision!==null&&tradeReadRevision!==historyRevision);
+  $("trade-history-status").textContent=(rows.length? (first+1)+"–"+last+" de "+rows.length+" operações filtradas · "+tradeDashboard.positions+" no diário · período pela data de saída (abertas: entrada).":"0 operações nos filtros · "+tradeDashboard.positions+" no diário.")+" Leitura "+tradeDate(tradeDashboard.observed_at_ms)+(stale?". Diário atualizado; solicite nova leitura.":".");
+  $("trade-prev").disabled=tradePage===0;$("trade-next").disabled=last>=rows.length;
+}
+function renderTradeCurve(d){
+  const root=$("trade-curve");root.replaceChildren();
+  if(!d.curve.length){root.append(tradeEl("p","trade-empty","Nenhuma operação encerrada."));return;}
+  const values=[0,...d.curve.map(p=>tradeNum(p.closed_net_before_funding_quote))];
+  if(values.some(v=>v===null)){root.append(tradeEl("p","trade-empty","Curva indisponível."));return;}
+  let low=Math.min(...values),high=Math.max(...values);if(low===high){low-=1;high+=1;}
+  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");
+  svg.setAttribute("viewBox","0 0 640 180");svg.setAttribute("role","img");
+  svg.setAttribute("aria-label","Resultado acumulado de operações encerradas antes do funding: "+tradeMoney(d.closed_net_before_funding_quote));
+  const start=d.curve[0].closed_at_ms,end=d.curve[d.curve.length-1].closed_at_ms,span=Math.max(1,end-start);
+  const x=at=>45+575*(at-start)/span,y=v=>12+142*(high-v)/(high-low);
+  const axis=document.createElementNS(ns,"line");for(const [k,v] of Object.entries({x1:45,x2:620,y1:y(0),y2:y(0),class:"axis"}))axis.setAttribute(k,v);svg.append(axis);
+  const path=document.createElementNS(ns,"path");
+  let points="M 45 "+y(0);
+  for(const p of d.curve)points+=" L "+x(p.closed_at_ms)+" "+y(Number(p.closed_net_before_funding_quote));
+  path.setAttribute("d",points);path.setAttribute("class","trend");svg.append(path);
+  const axisFmt=n=>new Intl.NumberFormat("pt-BR",{maximumFractionDigits:4}).format(n);
+  for(const [label,at,yy] of [[axisFmt(high),4,18],[axisFmt(low),4,154],[new Date(start).toLocaleDateString("pt-BR"),45,174],[new Date(end).toLocaleDateString("pt-BR"),620,174]]){
+    const t=document.createElementNS(ns,"text");t.setAttribute("x",at);t.setAttribute("y",yy);if(at===620)t.setAttribute("text-anchor","end");t.textContent=label;svg.append(t);
+  }
+  root.append(svg,tradeEl("p","muted","Total pré-funding das encerradas: "+tradeMoney(d.closed_net_before_funding_quote)+" · "+d.closed+" operações."));
+}
+function renderTradeDashboard(){
+  const d=tradeDashboard,root=$("trade-kpis");root.replaceChildren();
+  const complete=d.closed>0&&d.funding_resolved_closed===d.closed&&tradeNum(d.closed_net_after_funding_low_quote)!==null;
+  const result=complete?tradeRange(d.closed_net_after_funding_low_quote,d.closed_net_after_funding_high_quote):tradeMoney(d.closed_net_before_funding_quote);
+  const tone=complete?(tradeNum(d.closed_net_after_funding_low_quote)>0?"positive":tradeNum(d.closed_net_after_funding_high_quote)<0?"negative":"neutral"):tradeTone(d.closed_net_before_funding_quote);
+  decisionMetric(root,complete?"Encerradas · após funding condicional":"Encerradas · pré-funding",result,tone);
+  decisionMetric(root,"Lucros pré-funding",tradeMoney(d.closed_profit_before_funding_quote),"positive");
+  decisionMetric(root,"Perdas pré-funding",tradeMoney(d.closed_loss_before_funding_quote),"negative");
+  decisionMetric(root,"Acerto pré-funding",d.closed?new Intl.NumberFormat("pt-BR",{maximumFractionDigits:2}).format(100*d.winner/d.closed)+"% · "+d.winner+"/"+d.closed:"Sem encerradas");
+  $("trade-dashboard-status").textContent=d.closed+" encerradas · "+d.winner+" positivas · "+d.loser+" negativas · "+d.flat+" neutras · "+d.open+" abertas. Funding: "+d.funding_resolved_closed+"/"+d.closed+" encerradas reconciliadas condicionalmente. Leitura "+tradeDate(d.observed_at_ms)+". Não é saldo de corretora.";
+  $("trade-finance-status").textContent=$("trade-dashboard-status").textContent;
+  const cost=$("trade-cost-summary");cost.replaceChildren();
+  for(const [name,value] of [["Bruto realizado",tradeMoney(d.gross_realized_quote)],["Taxas",tradeFormat(d.modeled_fees_quote)+" USDT"],["Slippage",tradeFormat(d.modeled_slippage_quote)+" USDT"],["Fluxo de abertas pré-funding",tradeMoney(d.active_cashflow_before_funding_quote)]]){
+    const item=tradeEl("span");item.append(document.createTextNode(name+": "),tradeEl("strong",null,value));cost.append(item);
+  }
+  renderTradeRows($("trade-recent"),d.rows.slice(0,8),"Nenhuma operação registrada.");
+  renderTradeHistory();
+  const a=$("trade-asset-results");a.replaceChildren();
+  for(const asset of d.assets){
+    const row=tradeEl("div","row"),value=tradeEl("strong","trade-value",tradeMoney(asset.net_before_funding_quote));
+    value.dataset.tone=tradeTone(asset.net_before_funding_quote);
+    row.append(tradeEl("span",null,asset.symbol+" · "+asset.closed+" encerradas"),value);a.append(row);
+  }
+  if(!d.assets.length)a.append(tradeEl("p","trade-empty","Nenhuma operação encerrada."));
+  renderTradeCurve(d);
 }
 
 async function loadFinance(){
@@ -1592,6 +1784,10 @@ document.addEventListener("DOMContentLoaded",()=>{
   $("p-budget-enabled").addEventListener("change",refreshBudget);
   for(const k of BUDGET_FIELDS) $("p-budget-"+k).addEventListener("input",refreshBudget);
   $("finance-refresh").addEventListener("click",loadFinance);
+  for(const id of ["trade-refresh","trade-history-refresh","trade-finance-refresh"])$(id).addEventListener("click",loadTradeDashboard);
+  for(const id of ["trade-symbol","trade-outcome","trade-side","trade-period"])$(id).addEventListener(id==="trade-symbol"?"input":"change",()=>{tradePage=0;renderTradeHistory();});
+  $("trade-prev").addEventListener("click",()=>{tradePage--;renderTradeHistory();});
+  $("trade-next").addEventListener("click",()=>{tradePage++;renderTradeHistory();});
   refreshExitCount();refreshTrailingFields();refreshBudget();refreshStopNote();
   $("matrix-refresh").addEventListener("click",refreshMatrix);
   $("lab-history-refresh").addEventListener("click",()=>loadLabHistory());
@@ -1624,7 +1820,7 @@ document.addEventListener("DOMContentLoaded",()=>{
   $("custom-indicators").addEventListener("input",refreshCustom);
   $("custom-indicators").addEventListener("change",refreshCustom);
   document.querySelectorAll("input,select").forEach(node=>{
-    if (["annual-","matrix-","lab-","cost-","finance-","entry-control-"].some(prefix=>node.id.startsWith(prefix))) return;
+    if (["annual-","matrix-","lab-","cost-","finance-","entry-control-","trade-"].some(prefix=>node.id.startsWith(prefix))) return;
     node.addEventListener("input",()=>{edited=true;});
     node.addEventListener("change",()=>{edited=true;});
   });

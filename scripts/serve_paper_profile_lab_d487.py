@@ -567,7 +567,7 @@ def _paper_history_page(*, directory: Path, offset: int, limit: int,
     }
 
 
-def _paper_finance_read(*,directory:Path,bankroll:Decimal,funding_directory:Path|None=None):
+def _paper_finance_read(*,directory:Path,bankroll:Decimal,funding_directory:Path|None=None,include_trade_dashboard=False):
     """Explicit full read; no automatic refresh, market calls or profile writes."""
     from crypto_intelligence_agent.j4_paper_portfolio_finance_d619 import read_portfolio
     from crypto_intelligence_agent.j4_recent_funding_supervision_d624 import read_activation,ROLLING_ACTIVATION_SCHEMA
@@ -582,6 +582,7 @@ def _paper_finance_read(*,directory:Path,bankroll:Decimal,funding_directory:Path
         kwargs={"recent_funding_directory":funding_directory,
                 "recent_funding_plan_sha256":chain[0],
                 "recent_funding_supplemental_plan_sha256s":chain[1:]}
+    if include_trade_dashboard:kwargs["include_trade_dashboard"]=True
     report=read_portfolio(paper_directory=directory,bankroll=bankroll,**kwargs)
     if funding_directory is not None and (read_activation()!=activation or
             (enabled and rolling.read_states(rolling.STATE_HOME,activation)!=states) or
@@ -590,6 +591,9 @@ def _paper_finance_read(*,directory:Path,bankroll:Decimal,funding_directory:Path
     if (report["orders_sent"] is not False or report["position_inventory_stable_on_readback"] is not True
             or report["funding_settlement_verified"] is not False):
         raise DataValidationError("D637 unverified PAPER financial report")
+    if include_trade_dashboard:
+        return {**report["trade_dashboard"],"position_inventory_stable_on_readback":True,
+                "observed_at_ms":time.time_ns()//1_000_000}
     keys=("positions","position_results","fill_events","reference_bankroll_quote",
           "gross_realized_quote","modeled_fees_quote","modeled_slippage_quote",
           "cashflow_before_funding_quote","reference_balance_before_funding_quote",
@@ -675,6 +679,18 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
             except (MarketDataError,OSError,ValueError,TypeError,ArithmeticError,
                     RecursionError,MemoryError):
                 return self._respond(503, {"status":"annual_report_unavailable","orders_sent":False})
+        if self.path == "/api/paper-trades":
+            path=type(self).paper_session_directory
+            if path is None:
+                return self._respond(503,{"status":"paper_trade_reader_disabled","orders_sent":False})
+            try:
+                # Bankroll is a required internal replay reference, not an
+                # account value. The dashboard emits only bankroll-independent
+                # trade economics, never balance or reference capital.
+                return self._respond(200,_paper_finance_read(directory=path,bankroll=Decimal(1),
+                    funding_directory=type(self).funding_evidence_directory,include_trade_dashboard=True))
+            except (MarketDataError,OSError,ValueError,TypeError,ArithmeticError,KeyError):
+                return self._respond(503,{"status":"paper_trades_unavailable","orders_sent":False})
         if self.path.startswith("/api/paper-finance"):
             matched=re.fullmatch(r"/api/paper-finance[?]bankroll=((?:0|[1-9][0-9]{0,24})(?:[.][0-9]{1,18})?)",self.path)
             path=type(self).paper_session_directory

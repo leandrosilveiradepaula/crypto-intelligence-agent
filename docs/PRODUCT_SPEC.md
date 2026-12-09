@@ -1,5 +1,9 @@
 # Especificação do produto
 
+## D649 — operação orientada a resultados (PO, 09/12)
+
+O PO acessou o painel D648 pelo túnel Windows e enviou captura privada. A conectividade desktop foi comprovada, mas rejeitou a utilidade da tela inicial: havia contagem de intenções/posições e controle de pausa, sem resposta imediata sobre entradas, ganhos e perdas. P1 de composição funcional, não defeito do motor. O resultado financeiro completo existia sob demanda e dependia de banca fictícia; usuário não precisa informar banca para saber o que ganhou/perdeu. D649 entrega a visão operacional com P&L acumulado, ganhos/perdas e acertos pré-funding, funding condicional com cobertura explícita, custos, oito operações recentes com datas/preços/margem/alavancagem/ROI e saídas, histórico completo filtrável e paginado, agregação por ativo e curva de fechamentos pré-funding. Preservar ações, detalhes técnicos e pesquisa. Backend read-only usa as mesmas traces D619, flows e limites D621/D635, reconcilia por posição e total, não presume funding/mark-to-market; nenhuma ordem, alteração de perfil, requisição de mercado ou mudança de acesso. Uma leitura completa automática ao entrar na área e atualização manual, sem polling pesado a cada 15s. Não mostrar banca inventada. Capturas privadas do PO não publicadas; QA visual e aceite da nova entrega ainda necessários. Manter D648 em operação até gate.
+
 ## D647 — interface operacional inspirada na Clinia
 
 Decisão PO 09/12: design system compartilhado em desktop e celular; cinco áreas Operação, Financeiro, Decisões, Estratégia, Pesquisa, com telas contextuais. Preservar comportamento, dados e APIs. Tema claro principal e escuro opcional. Sem funções clínicas, cópia de marca ou mudança de motor. Ver docs/ux/CLINIA_CRYPTO_CONTRACT.md.

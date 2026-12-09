@@ -47,7 +47,7 @@ def read_cohorts(traces, *, evidence_directory, plan_sha256s):
     return tuple(cohorts)
 
 
-def assess_frozen_cohorts(traces, *, evidence_directory, plan_sha256s):
+def assess_frozen_cohorts(traces, *, evidence_directory, plan_sha256s, position_funding=None):
     cohorts=read_cohorts(traces,evidence_directory=evidence_directory,
                          plan_sha256s=plan_sha256s)
     status=Counter()
@@ -58,7 +58,8 @@ def assess_frozen_cohorts(traces, *, evidence_directory, plan_sha256s):
     with localcontext(_EXACT_CONTEXT):
         for fixed,cutoff,digest,_ in cohorts:
             r,requests=assess_recent_funding(fixed,evidence_directory=evidence_directory,
-                                             closed_before_ms=cutoff)
+                                             closed_before_ms=cutoff,
+                                             **({"position_funding":position_funding} if position_funding is not None else {}))
             covered_positions+=len(fixed)
             resolved+=r["resolved_closed_positions"]
             events+=r["observed_exposed_events"]

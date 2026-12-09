@@ -188,6 +188,50 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+
+/* D649 operator-first results. The same semantic design system and DOM in both layouts. */
+#trade-overview{margin:var(--s3) 0 var(--s5);padding-bottom:var(--s5);border-bottom:var(--stroke)}
+#trade-kpis{min-height:100px}#trade-dashboard-status{margin:var(--s2) 0}
+.trade-cost-line{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s5);padding:var(--s3);background:var(--surface);border:var(--stroke);border-radius:var(--small-radius);margin-bottom:var(--s4);font-size:var(--font-small)}
+.trade-cost-line strong{font-variant-numeric:tabular-nums;color:var(--text)}
+.trade-ledger{border:var(--stroke);border-radius:var(--radius);overflow:hidden;background:var(--card);min-width:0}
+.trade-table-head,.trade-row>summary{display:grid;grid-template-columns:minmax(100px,1.05fr) minmax(115px,1.1fr) minmax(110px,.85fr) minmax(105px,.9fr) minmax(120px,1fr);align-items:center;gap:var(--s3);padding:var(--s3);min-width:0}
+.trade-table-head{background:var(--surface);font-size:var(--font-small);font-weight:650;color:var(--muted)}
+.trade-row{border-top:var(--stroke)}
+.trade-row>summary{list-style:none;cursor:pointer;color:var(--text);min-height:64px}
+.trade-row>summary::-webkit-details-marker{display:none}
+.trade-row>summary:hover{background:var(--surface)}
+.trade-row[open]>summary{background:var(--accent-soft)}
+.trade-row>summary:focus-visible{outline-offset:-3px}
+.trade-cell{min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.trade-cell strong,.trade-cell small{display:block}.trade-cell small{color:var(--muted);font-size:var(--font-small)}
+.trade-cell .trade-label{display:none}
+.trade-value[data-tone="positive"]{color:var(--success-text)}
+.trade-value[data-tone="negative"]{color:var(--danger-text)}
+.trade-details{padding:var(--s4);border-top:var(--stroke);background:var(--surface)}
+.trade-details .record-data{margin:0 0 var(--s3)}
+.trade-details .record-data>div{background:var(--card)}
+.trade-exit{display:flex;flex-wrap:wrap;gap:var(--s2);justify-content:space-between;padding:var(--s2) 0;border-top:var(--stroke);font-size:var(--font-small)}
+.trade-empty{padding:var(--s4);color:var(--muted)}
+.trade-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s3);margin-bottom:var(--s3)}
+.trade-pagination{margin-top:var(--s3)}
+.trade-asset-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2)}
+.trade-asset-results .row{background:var(--surface)}
+.trade-curve{min-width:0;background:var(--surface);border:var(--stroke);border-radius:var(--radius);padding:var(--s3)}
+.trade-curve svg{display:block;width:100%;height:auto;max-height:220px}
+.trade-curve svg text{fill:var(--muted);font-size:11px}
+.trade-curve svg .axis{stroke:var(--control);stroke-width:1}
+.trade-curve svg .trend{stroke:var(--accent-strong);stroke-width:2.5;fill:none;vector-effect:non-scaling-stroke}
+#posicoes .operation-layout{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr)}
+@media(max-width:1023px){#posicoes .operation-layout{grid-template-columns:1fr}.trade-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:850px){
+ .trade-table-head{display:none}
+ .trade-row>summary{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--s2);padding:var(--s3)}
+ .trade-row>summary .trade-cell:first-child{grid-column:1/-1;display:flex;justify-content:space-between;gap:var(--s2)}
+ .trade-cell .trade-label{display:block;color:var(--muted);font-size:var(--font-small)}
+ .trade-asset-results{grid-template-columns:1fr}
+}
+@media(max-width:450px){#trade-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.trade-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.trade-filters label{font-size:var(--font-small)}}
 </style>
 </head>
 <body>
@@ -202,13 +246,22 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 <main>
 <header class="shell-top"><span class="shell-brand">Crypto Intelligence Agent</span><div class="shell-tools"><span class="pill">PAPER · SEM ORDENS</span><button id="theme-toggle" type="button" aria-pressed="false">Tema escuro</button></div></header>
 <div class="workspace-heading"><h1 id="workspace-heading" tabindex="-1">Operação PAPER</h1><p id="workspace-description">Acompanhe posições, histórico e controle de novas entradas.</p></div>
-<nav class="context-nav" data-context="operations" aria-label="Telas de operação"><a href="#posicoes" data-context-route="posicoes">Em acompanhamento</a><a href="#historico" data-context-route="historico">Histórico</a></nav>
+<nav class="context-nav" data-context="operations" aria-label="Telas de operação"><a href="#posicoes" data-context-route="posicoes">Visão geral</a><a href="#historico" data-context-route="historico">Histórico</a></nav>
 <nav class="context-nav" data-context="decisions" aria-label="Telas de decisões"><a href="#diagnostico" data-context-route="diagnostico">Último ciclo</a><a href="#avaliacao-historica" data-context-route="avaliacao-historica">Avaliação histórica</a></nav>
 <nav class="context-nav" data-context="strategy" aria-label="Telas de estratégia"><a href="#entrada" data-context-route="entrada">Indicadores</a><a href="#saidas" data-context-route="saidas">Saídas</a><a href="#carteira" data-context-route="carteira">Risco</a></nav>
 <nav class="context-nav" data-context="research" aria-label="Telas de pesquisa"><a href="#laboratorio" data-context-route="laboratorio">Combinações</a><a href="#comparacao" data-context-route="comparacao">Comparar estratégias</a><a href="#annual-title" data-context-route="annual-title">Resultados anuais</a></nav>
 <div id="status" data-error="pending" role="status" aria-live="polite">Carregando perfil do servidor local…</div>
 <section id="posicoes" class="card" data-workspace-panel="posicoes" aria-label="Operação PAPER">
-<div class="workspace-toolbar"><div><h2>Visão geral do diário</h2><p>Operações simuladas · atualização local a cada 15 segundos</p></div><div class="actions"><button type="button" id="paper-session-refresh" class="secondary">Atualizar posições</button><button type="button" id="jump-entry-control" class="secondary">Controle de entradas</button></div></div>
+
+<section id="trade-overview" aria-labelledby="trade-overview-title">
+<div class="workspace-toolbar"><div><h2 id="trade-overview-title">Desempenho das operações</h2><p>Histórico completo do diário PAPER · USDT</p></div><div class="actions"><button type="button" id="trade-refresh" class="secondary">Atualizar resultados</button><button type="button" id="jump-entry-control" class="secondary">Controle de entradas</button></div></div>
+<div id="trade-kpis" class="metric-band" aria-label="Resultados acumulados"></div>
+<p id="trade-dashboard-status" class="muted" role="status" aria-live="polite">Carregando resultados do diário completo…</p>
+<div id="trade-cost-summary" class="trade-cost-line"></div>
+<div class="workspace-toolbar"><h3>Últimas operações</h3><a href="#historico">Ver todas as operações</a></div>
+<div id="trade-recent" class="trade-ledger" aria-label="Operações recentes"></div>
+</section>
+<div class="workspace-toolbar"><div><h2>Monitor de posições</h2><p>Operações simuladas · atualização local a cada 15 segundos</p></div><button type="button" id="paper-session-refresh" class="secondary">Atualizar posições</button></div>
 <div class="operation-overview">
 <div class="metric-band" aria-label="Inventário do diário PAPER">
 <div class="decision-metric"><strong id="session-open">—</strong><span>Em aberto</span></div>
@@ -239,7 +292,12 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 </section>
 </section>
 <section id="historico" class="card" data-workspace-panel="historico" aria-label="Histórico PAPER">
-<h2>Encerramentos recentes</h2><p>Registros encerrados entre as últimas dez posições do diário. Posições não encerradas ficam em acompanhamento.</p>
+<div class="workspace-toolbar"><div><h2>Todas as operações</h2><p>Entradas, saídas e resultados de posições reais do diário simulado, não intenções.</p></div><button type="button" id="trade-history-refresh" class="secondary">Atualizar resultados</button></div>
+<div class="trade-filters"><label>Ativo<input id="trade-symbol" type="search" placeholder="Ex.: BTCUSDT" autocomplete="off"></label><label>Resultado<select id="trade-outcome"><option value="all">Todos</option><option value="winner">Lucro pré-funding</option><option value="loser">Prejuízo pré-funding</option><option value="flat">Neutro pré-funding</option><option value="active">Em aberto / parcial</option><option value="pending">Encerrada, funding pendente</option></select></label><label>Direção<select id="trade-side"><option value="all">Todas</option><option value="LONG">LONG</option><option value="SHORT">SHORT</option></select></label><label>Período<select id="trade-period"><option value="all">Todo o histórico</option><option value="1">Últimas 24 horas</option><option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option></select></label></div>
+<p id="trade-history-status" role="status" aria-live="polite" class="muted">Carregando diário completo…</p>
+<div id="trade-history" class="trade-ledger" aria-label="Histórico completo de operações"></div>
+<div class="actions trade-pagination"><button id="trade-prev" class="secondary" disabled>Anterior</button><button id="trade-next" class="secondary" disabled>Próxima</button></div>
+<h2 class="history-section">Detalhes técnicos das posições recentes</h2><p>Stops, alvos e comparação de custos registrados nas últimas posições.</p>
 <div id="paper-recent-closed-rows" class="results" aria-live="polite" tabindex="-1"></div>
 <details><summary>Intenções recentes (não são posições preenchidas)</summary><div id="paper-session-rows" class="results" aria-live="polite"></div></details>
 <h2 class="history-section">Histórico de operações anteriores</h2>
@@ -276,6 +334,7 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 </div>
 <section id="financeiro" class="card" data-workspace-panel="financeiro" aria-label="Financeiro do histórico completo PAPER">
 <div class="workspace-toolbar"><div><h2>Resultado do diário completo</h2><p>Valores condicionais PAPER; não são saldo ou execução na corretora.</p></div></div>
+<section aria-labelledby="trade-finance-title"><div class="workspace-toolbar"><h3 id="trade-finance-title">Resultado por ativo</h3><button type="button" id="trade-finance-refresh" class="secondary">Atualizar resultados</button></div><p id="trade-finance-status" class="muted" role="status" aria-live="polite">Carregando diário completo…</p><p class="muted">Posições encerradas · resultado após taxas e slippage, antes do funding.</p><div id="trade-asset-results" class="trade-asset-results"></div><h3 class="history-section">Evolução acumulada das operações encerradas</h3><p class="muted">Por data de fechamento, antes do funding. Não é saldo de conta nem curva de equity intrabar.</p><div id="trade-curve" class="trade-curve"></div></section><h3 class="history-section">Cenário de banca e risco</h3>
 <div class="finance-query"><label>Banca de referência (USDT)<input id="finance-bankroll" inputmode="decimal" placeholder="Ex.: 200"></label><button type="button" id="finance-refresh">Consultar financeiro completo</button></div>
 <div id="finance-metrics" aria-label="Totais financeiros do diário"></div>
 <p id="finance-status" class="muted" role="status" aria-live="polite">Nenhuma leitura completa solicitada.</p>
