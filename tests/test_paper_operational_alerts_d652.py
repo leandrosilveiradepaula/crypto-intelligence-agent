@@ -1,6 +1,6 @@
 """D652 alerts use the actual checked trade projection, with no trading action."""
 from contextlib import redirect_stdout
-from copy import deepcopy
+from dataclasses import replace
 from decimal import Decimal as D
 from io import StringIO
 import json
@@ -18,9 +18,9 @@ class OperationalAlerts(TestCase):
     def fixture(self):
         # One position opens, exits partially, then closes beyond the first
         # requested cutoff. A second opens and closes entirely in-window.
-        first=trade("private-a",opened=T+1000,
+        first=replace(trade("private-a",opened=T+1000,
                     exits=(ExitFill(T+2000,D(".5"),D("110")),
-                           ExitFill(T+6000,D(".5"),D("115"))))
+                           ExitFill(T+6000,D(".5"),D("115")))),checkpoint_ms=T+7000)
         second=trade("private-b","SHORT",T+3000,
                      exits=(ExitFill(T+4000,D(1),D(105)),))
         traces=(first,second)
