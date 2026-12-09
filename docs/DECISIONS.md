@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 09/12/2026 — D644 seleção motor-only
+
+Manter supervisor, guard, manifest e painel D643 quando comparação integral das árvores prova código compartilhado idêntico. Repin motor_commit excluído do digest de autorização; nome/bytes do state preservados. Seleção só motor/drop e marker sob locks existentes, rollover real do predecessor obrigatório, sem reset/restart. Scratch privado no J2 existente. Gate root/TTY e revisão/CI. Ver docs/J2_LOCAL_WARMUP_D644.md.
+
 ## 09/12/2026 — D644 preparação local por contrato, REST para lacunas
 
 D643 selecionada. Reusar somente janelas WS completas de cada contrato com identidade atual D451, revalidação D316 e relógio/receipts originais; nunca mudar N50 nem fonte de uma vela. REST integral por símbolo faltante/ambíguo, D608 checkpoint, pacing/no-retry preservados. Snapshot exclusivo separado, releitura D462, último fechamento causal e gate3s inalterados. SQLite J1 read-only, cópia privada estável somente sem companions, nunca ignorar WAL ativo. Flag real-only OFF por padrão, nenhum serviço/credencial/perfil novo. Replay9 ciclos450 decisões idênticas e450→108 GETs potenciais; CI, revisão, pacote e prova live separados. Ver docs/J2_LOCAL_WARMUP_D644.md.

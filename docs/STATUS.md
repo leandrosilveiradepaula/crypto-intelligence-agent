@@ -1,5 +1,9 @@
 # STATUS — Crypto Intelligence Agent
 
+## 09/12/2026 — D644 pacote motor-only validado
+
+93 testes PASS e preflight/repin simulado sobre estado real9 coortes/17 posições/17 GETs. Painel/supervisor/guard e autorização D643 preservados; nenhuma migração. CI final, rollover D643 e publicação local pendentes. Ver docs/J2_LOCAL_WARMUP_D644.md.
+
 ## 09/12/2026 — D643 selecionada; D644 código candidato
 
 D643 painel ativo,259/259 fechadas reconciliadas,9/128 lotes e17/500 GETs, histórico preservado. Motor D643 selecionado sem restart, rollover ainda não comprovado. D644 reuso de WS local por contrato e fallback REST, replay9 ciclos/450 avaliações equivalentes,76% redução potencial de GETs de warmup; testes novos9/9 e regressões verdes. CI/revisão e instalador D644 pendentes; não selecionada. Mobile cliente pendente. Zero ordens/custo.
