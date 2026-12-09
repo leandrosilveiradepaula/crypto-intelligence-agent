@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## 09/12/2026 — J4/J5/J6 D641 operacional e capacidade
+
+Confirmados 10 fechamentos N50 50/50 desde publicação, motor D641/interlock true e sete coortes rolling completas. Funding254/254 encerradas, uma ativa. D642 mantém orçamento e estado, amplia somente coortes8→30 sem redeploy; job2d4af2c1594340b2b5e1a2ad4508a48f 39/39 e inspect real PASS. Próximo: CI/revisão, gate local config-only, comprovar continuidade; depois fechar aceitação móvel e dimensionar capacidade durável. Sem nova estratégia, ordens ou custos. Ver docs/J4_FUNDING_CAPACITY_D642.md.
+
 ## 08/12/2026 — D641 pacote único J4/J5/J6 de conclusão
 
 Instalador coordenado e regressão de disputa da trava implementados junto da D640 na #856, não nova esteira. Jobda00d78b2bdf4cb1a5bed71ead64560b 84/84 PASS e preflight owner; jobbf6e38dfee6443a4a8d843389bc7edfb PASS leitura financeira v2/v3 isolada sobre diário real 246. Legacy242/95 GETs preservados, nova coorte 4/3; ainda não ativada. Concluir CI/revisão e seleção local única, rollover motor e primeira aquisição incremental, acesso móvel cliente. Sem pesquisa estratégica ou ordens. Ver docs/J4_COORDINATED_ROLLING_RELEASE_D641.md.

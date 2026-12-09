@@ -1,5 +1,9 @@
 # STATUS — Crypto Intelligence Agent
 
+## 09/12/2026 — D641 efetivamente operacional
+
+10/10 fechamentos N50 completos desde publicação, D641 runtime/interlock true, 7 coortes novas completas,254/254 encerradas reconciliadas condicionalmente,1 ativa,0 consultas pendentes. Financeiro global pós-funding ainda incompleto devido à ativa. Cap8 próximo do limite; D642 helper de migração 8→30 sem redeploy, com demais quotas intactas, 39/39 PASS e inspect real sem escrita; gate administrativo e CI/revisão pendentes. Acesso móvel cliente ainda não demonstrado. Zero ordens reais/custo adicional.
+
 ## 08/12/2026 — D641 pacote coordenado pronto para CI/revisão
 
 D639/D640/D641 reunidos na #856. 84/84 testes owner PASS, preflight real compatível, painel financeiro v2/v3 em cópia validado (242 reconciliadas,4 pendentes incorporadas ao lote de3 consultas), nenhuma alteração real. Instalador único preparado, gate local root/TTY e limites explícitos ainda necessários. D636 e D637 permanecem ativos; CI geral pendente, browser aprovado no código ensaiado. Acesso móvel não comprovado; nenhum live/custo.

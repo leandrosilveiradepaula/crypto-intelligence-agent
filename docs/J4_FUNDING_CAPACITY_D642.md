@@ -31,3 +31,7 @@ fechamento) em uma entrega de produto, com custo de leitura limitado.
 Não alterar estratégia ou inserir espera artificial por lote maior.
 A D642 não faz coleta de mercado, não precisa de deploy do motor/painel,
 e não remove a necessidade de ensaio de cliente móvel.
+
+## Ensaio
+
+Job 2d4af2c1594340b2b5e1a2ad4508a48f exit0 no código eb374f00f5ffef545a8d3232807926a337b2f239: 39 testes PASS, incluindo D640/D635/D641 e D642. Leitura real: 7 coortes,12 posições,12 GETs preservados; 242 legadas/95 GETs intactos; estado novo ainda ausente. Preparação simulada e verificação do prefixo após progresso, conflito órfão, falta de estado, evidence gap e retomada após falha de fsync testadas sem escrita real. Seleção ainda não executada.
