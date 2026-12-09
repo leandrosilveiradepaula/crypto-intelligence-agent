@@ -9,7 +9,7 @@ from unittest.mock import Mock,patch
 
 from test_incremental_release_d636 import load,old,ROOT
 from test_coordinated_rolling_release_d641 import s as d641,p
-from test_durable_funding_release_d643 import s as d643
+from test_durable_funding_release_d643 import s as d643,previous_marker
 from crypto_intelligence_agent import j4_rolling_funding_d640 as roll
 
 s=load("d644_release","deploy/vps/publish_d644_local_warmup_once.py")
@@ -17,8 +17,8 @@ COMMIT="e"*40;TREE="f"*40
 
 
 def prior():
-    return d641.Release(old,p,s.OLD,s.OLD_TREE,{"max_new_cohorts":128,
-        "max_positions_per_cohort":16,"max_new_positions":128,"max_public_gets":500})
+    with patch.object(d643,"predecessor",return_value=previous_marker()):
+        return d643.release_class(d641)(old,p,s.OLD,s.OLD_TREE)
 
 
 def paths(home):
