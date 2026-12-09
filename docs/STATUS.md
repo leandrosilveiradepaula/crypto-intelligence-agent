@@ -1,5 +1,9 @@
 # STATUS — Crypto Intelligence Agent
 
+## 09/12/2026 — D643 pacote coordenado preparado
+
+116/116 testes owner PASS e preflight real compatível, instalador único com migração 30→128 preservando 16/128/500, histórico e motor. Painel compatível primeiro; recuperação pós-fronteira por receipt comprovada em fixture. D642 segue ativa; dez registros horários N50 completos na janela consultada. CI/revisão e seleção administrativa D643 pendentes; primeiro lote pós-D642 e cliente móvel ainda não comprovados. Sem ordens/custo.
+
 ## 09/12/2026 — D642 ativa, D643 preparada em código
 
 D642 cap30 selecionado sem restart, 8 coortes/13 GETs/13 posições novos preservados,259 fechadas/255 funding reconciliadas/4 fora. D643 103 testes PASS e migração isolada idêntica salvo limite30→128, projeção de capacidade e líquido fechado condicional; teto proporcional ao orçamento, sem alterar runtime. Aguardar CI/revisão e instalador coordenado; confirmar lote D642 real e mobile autenticado. Nenhuma ordem/custo.

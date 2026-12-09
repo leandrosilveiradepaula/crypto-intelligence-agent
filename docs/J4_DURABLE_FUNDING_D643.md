@@ -76,3 +76,27 @@ supervisor/motor compatíveis antes do marker novo e preservar rotação
 natural; requer instalador revisado e gate root/TTY. Não usar o
 instalador D641 original sobre D642. Nenhuma nova intervenção do PO
 até pacote de publicação pronto. D642 permanece operacional.
+
+## Instalador coordenado final
+
+`deploy/vps/publish_d643_durable_funding_once.py` verifica o helper D641
+instalado pelo blob2910b3cd8aafa9aa023eff1bd041cee78a17f96b, reutiliza
+os checks de units/selector e fixa os recibos D641/D642 observados no
+command e53a4b6476f20f4b12915040ac1be3fe040bddea9669c2087cd63460ac6879c2.
+Painel novo primeiro, com leitura cap30; depois locks D539/perfil,
+compatibilidade motor e preflight exclusivo, backup com prefixo de
+estados/contadores, guard/manifest, marker128 e drop motor. Daemon-reload
+sem restart do motor. Leitura painel cap128 e verificação de prefixo
+antes do receipt. Retomar após fronteira somente se seleção inteira e
+prefixo correspondem; não restaurar marker antigo após drop. Uma falha
+pré-fronteira restaura guard/manifest/marker e conserva painel compatível.
+Órfão preparado conflitante após avanço do predecessor exige revisão.
+
+Job b4c7c234c10e476f8160df1162aae2d4 exit0, código
+0aa601acff37d3e629ef8e01cc4aeed71899eb79: 13 testes do instalador
+mais103 regressões (116 PASS), preflight real compatível 259 posições,
+0 abertas, 0 intents não finalizados, 8 coortes/13 posições/13 GETs,
+242/95 legados, novo estado real ausente; nenhuma publicação/GET.
+CI de c136b46f3e56d3c2d20301daf14ff2daa79e6a62 SUCCESS (48307760367/
+48307761351); CI final do pacote deve ser conferida separadamente.
+D642 permanece ativa. A seleção local D643 não foi executada.

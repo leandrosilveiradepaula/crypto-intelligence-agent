@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 09/12/2026 — publicação única D643 sobre D642
+
+Reaproveitar verificadores D641 pinados, com transação explícita do sucessor D642, sem alterar helper anterior. Painel compatível com capacidade30 antes de selecionar128. Preparar estado exclusivo e fixar hashes/counters do prefixo em backup durável sob D539/perfil; trocar guard/manifest, revalidar, marker e drop motor, daemon-reload sem restart motor. Antes do drop, rollback delimitado e retenção do painel compatível. Após drop, nunca reverter; retomar receipt somente com todos os arquivos novos/pins/prefixo íntegros. Seleção parcial ambígua ou órfão conflitante exige revisão, não reset. Gate root/TTY preservado. Ver docs/J4_DURABLE_FUNDING_D643.md.
+
 ## 09/12/2026 — D643 coortes proporcionais à quota e financeiro transparente
 
 D642 selecionada e comprovada. Corrigir teto independente de lotes para que a quota aprovada de posições (mínimo1 por coorte disjunta) dimensione a capacidade, com limite de inventário existente4096 e sem ampliar teto histórico de GETs/legado marker32. Para o perfil aprovado migrar30→128 coortes, preservar 16/128/500 e todos estados8/30. Writer rolling2MiB explícito, default D448 mantido, índice único por leitura; sem espera artificial. Painel separa líquido condicional das encerradas totalmente reconciliadas do fluxo global, apresenta uso e status das três quotas com snapshot estável. Migração worker/preflight e fixture, sem marker root ou publicação automática. Release futuro único compatível e gate local, nenhum novo comando ao PO antes do pacote pronto. Ver docs/J4_DURABLE_FUNDING_D643.md.
