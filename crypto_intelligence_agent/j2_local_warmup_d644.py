@@ -8,7 +8,7 @@ are not today's decision receipt, venue authentication or trade authority.
 from __future__ import annotations
 
 from contextlib import closing,contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass,replace
 from decimal import Decimal
 from hashlib import sha256
 import json
@@ -43,8 +43,10 @@ from .market_data import ClosedCandle,DataGapError,DataValidationError
 J1_ROOT=Path("/home/cia-probe/agent/j1-n50-ws-epochs")
 EPOCH=re.compile(r"j1-n50-ws-private-([0-9]{13})\Z")
 NAME=re.compile(r"local-history-d644-([a-f0-9]{18})-([0-9]{13})-w([0-9]{2,3})\.json\Z")
+ROLL_NAME=re.compile(r"local-history-d649-([a-f0-9]{18})-([0-9]{13})-w([0-9]{2,3})\.json\Z")
 HEX=re.compile(r"[a-f0-9]{64}\Z")
 SCHEMA="d644-local-ws-rest-n50-history-v1"
+ROLL_SCHEMA="d649-rolling-ws-rest-n50-history-v1"
 REST="bybit_public_rest_historical_closed_unverified"
 WS="bybit_public_ws_confirmed_unverified"
 SOURCE="public_rest_observed_unverified"
@@ -65,6 +67,10 @@ def _name(scope,end,hours):
     require(digest(scope) and type(end) is int and 10**12<=end<MAX_UTC_MS
             and end%HOUR_MS==0 and type(hours) is int and 24<=hours<=122)
     return f"local-history-d644-{scope[:18]}-{end}-w{hours}.json"
+
+
+def _roll_name(scope,end,hours):
+    return _name(scope,end,hours).replace("d644","d649",1)
 
 
 def identities(scope):
@@ -88,6 +94,7 @@ class LocalN50History:
     rest_gets:int
     rest_resumed:int
     rejected_epochs:int
+    rolled_symbols:tuple=()
 
     @property
     def symbols(self):
@@ -95,7 +102,7 @@ class LocalN50History:
 
     @property
     def historical_ws_count(self):
-        return len(self.ws_symbols)*self.history_hours
+        return sum(c.quality==WS for _,bars in self.series for c in bars)
 
 
 def _safe_directory(path):
@@ -149,7 +156,7 @@ def _stamp(st):
 
 
 @contextmanager
-def _read_db(path,fd,before,*,scratch=None):
+def _read_db(path,fd,before,*,scratch=None,same_directory_j2=False):
     """Use SQLite's read snapshot when WAL/SHM already exist.
 
     A dormant WAL database in a read-only mount cannot create its index.
@@ -172,8 +179,14 @@ def _read_db(path,fd,before,*,scratch=None):
     # motor passes its existing private J2 directory as scratch.
     if scratch is not None:
         scratch=_safe_directory(scratch)
-        require(scratch!=path.parent and path.parent not in scratch.parents,
-                "scratch cannot be inside source epoch")
+        if same_directory_j2:
+            from .j2_rolling_warmup_d649 import JOURNAL
+            require(scratch==path.parent and JOURNAL.fullmatch(path.name) is not None
+                    and not any(x.startswith("j1-") for x in path.parts),
+                    "same-directory scratch requires an isolated J2 journal")
+        else:
+            require(scratch!=path.parent and path.parent not in scratch.parents,
+                    "scratch cannot be inside source epoch")
     with tempfile.TemporaryDirectory(prefix="cia-d644-db-",dir=scratch) as d:
         copy=Path(d)/"history.sqlite"
         with os.fdopen(os.open(copy,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"wb") as out:
@@ -247,8 +260,9 @@ def _epoch(directory,launches,start,end,as_of,*,scratch=None):
     return admission.file_digest_sha256,proof,tuple(out)
 
 
-def select_local_windows(*,root,launches,end,hours,as_of,stop_requested=None,scratch=None):
-    """Bounded read-only source selection. No local partial window is returned."""
+def select_local_windows(*,root,launches,end,hours,as_of,stop_requested=None,scratch=None,
+                         rolling_witness=None):
+    """Select complete windows; optionally retain partial J1 evidence for the rolling veto."""
     require(type(launches) is dict and len(launches)==50 and all(
         type(s) is str and re.fullmatch(r"[A-Z0-9]{1,28}USDT",s)
         and type(t) is int and 0<t<=as_of for s,t in launches.items()))
@@ -283,6 +297,11 @@ def select_local_windows(*,root,launches,end,hours,as_of,stop_requested=None,scr
                 conflicts.add(k)
             if k not in index or data["received_ms"]<index[k][1]:
                 index[k]=(candle,data["received_ms"],[raw,dig,key])
+    if rolling_witness is not None:
+        require(type(rolling_witness) is dict,"rolling witness container")
+        rolling_witness["conflicted_symbols"]={symbol for symbol,_ in conflicts}
+        rolling_witness["candles"]={key:value[0] for key,value in index.items()
+                                    if key not in conflicts}
     selected={}
     for symbol in sorted(launches):
         keys=tuple((symbol,t) for t in range(start,end,HOUR_MS))
@@ -294,15 +313,16 @@ def select_local_windows(*,root,launches,end,hours,as_of,stop_requested=None,scr
 
 def decode(envelope,path):
     require(type(envelope) is dict and set(envelope)=={"schema","payload","sha256"}
-            and envelope["schema"]==SCHEMA and digest(envelope["sha256"])
+            and envelope["schema"] in (SCHEMA,ROLL_SCHEMA) and digest(envelope["sha256"])
             and type(envelope["payload"]) is dict
             and sha256(_canonical(envelope["payload"])).hexdigest()==envelope["sha256"])
+    rolling=envelope["schema"]==ROLL_SCHEMA
     p=envelope["payload"]
     require(set(p)=={"scope_sha256","source_mode","window_end_ms","history_hours",
         "captured_at_ms","started_at_ms","launches","rows","epochs",
         "rest_gets","rest_resumed","rejected_epochs"} and p["source_mode"]==SOURCE)
     end=p["window_end_ms"];hours=p["history_hours"];cap=p["captured_at_ms"];started=p["started_at_ms"]
-    require(path.name==_name(p["scope_sha256"],end,hours)
+    require(path.name==(_roll_name if rolling else _name)(p["scope_sha256"],end,hours)
             and type(cap) is int and type(started) is int and end<=started<=cap<end+HOUR_MS)
     start=end-hours*HOUR_MS
     launch=p["launches"];rows=p["rows"];epochs=p["epochs"]
@@ -317,7 +337,7 @@ def decode(envelope,path):
             and digest(proof["registry_sha256"]) and type(proof["captured_at_ms"]) is int
             and type(proof["scope_observed_ms"]) is int
             and 0<proof["scope_observed_ms"]<=proof["captured_at_ms"]<=started)
-    result=[];ws_symbols=[];used=set()
+    result=[];ws_symbols=[];rolled_symbols=[];used=set()
     for symbol in sorted(launch):
         record=rows[symbol]
         require(type(record) is dict and set(record)=={"source","data"})
@@ -335,29 +355,39 @@ def decode(envelope,path):
                             started,proof["captured_at_ms"]+MAX_CACHE_AGE_MS))
                 used.add(key);bars.append(_ws_candle(d))
             ws_symbols.append(symbol);bars=tuple(bars)
+        elif rolling and record["source"]=="roll":
+            from .j2_rolling_warmup_d649 import decode_roll
+            bars=decode_roll(record["data"],symbol=symbol,launch=launch[symbol],
+                start=start,end=end,as_of=started)
+            rolled_symbols.append(symbol)
         else:
             require(record["source"]=="rest")
             bars=_rest_candles(symbol,record["data"],start,end,cap)
         require(len(bars)==hours and tuple(x.open_time_ms for x in bars)==tuple(range(start,end,HOUR_MS)))
         result.append((symbol,bars))
-    require(used==set(epochs))
-    rest_count=50-len(ws_symbols)
+    require(used==set(epochs) and rolling==bool(rolled_symbols))
+    rest_count=50-len(ws_symbols)-len(rolled_symbols)
     gets=p["rest_gets"];resumed=p["rest_resumed"];rejected=p["rejected_epochs"]
     require(type(resumed) is int and 0<=resumed<=rest_count and type(gets) is int
             and gets==(rest_count-resumed)*((hours+71)//72)
             and type(rejected) is int and 0<=rejected<=MAX_EPOCHS)
     return LocalN50History(p["scope_sha256"],end,cap,envelope["sha256"],SOURCE,tuple(result),
-        path,hours,tuple(sorted(launch.items())),tuple(ws_symbols),gets,resumed,rejected)
+        path,hours,tuple(sorted(launch.items())),tuple(ws_symbols),gets,resumed,rejected,tuple(rolled_symbols))
+
+
+def _read_envelope(home,filename):
+    require(type(filename) is str and (NAME.fullmatch(filename) is not None
+        or ROLL_NAME.fullmatch(filename) is not None))
+    raw=_read_owner_bytes(home,filename,MAX_BYTES)
+    envelope=json.loads(raw.decode("ascii"),object_pairs_hook=_unique)
+    require(_canonical(envelope)==raw)
+    return envelope
 
 
 def reopen(*,private_j2_directory,filename):
-    require(type(filename) is str and NAME.fullmatch(filename) is not None)
     home=_safe_directory(private_j2_directory)
-    raw=_read_owner_bytes(home,filename,MAX_BYTES)
     try:
-        envelope=json.loads(raw.decode("ascii"),object_pairs_hook=_unique)
-        require(_canonical(envelope)==raw)
-        return decode(envelope,home/filename)
+        return decode(_read_envelope(home,filename),home/filename)
     except (ValueError,TypeError,KeyError,UnicodeError,OverflowError) as exc:
         raise DataGapError("D644 invalid frozen archive") from exc
 
@@ -365,7 +395,7 @@ def reopen(*,private_j2_directory,filename):
 def capture_local_n50(*,snapshot,private_j2_directory,history_hours,
                       allow_public_network=False,confirm_personal_readonly_research=False,
                       confirm_region_eligible=False,confirm_public_data_rights=False,
-                      serialize_rest_with_history=False,stop_requested=None):
+                      serialize_rest_with_history=False,stop_requested=None,rolling_history=False):
     """Real owner opt-in only; no new request when a validated local window exists.
 
     Reuses D608 same-hour REST checkpoint, D539 pacing and no-retry transport.
@@ -373,6 +403,7 @@ def capture_local_n50(*,snapshot,private_j2_directory,history_hours,
     """
     require(all(v is True for v in (allow_public_network,confirm_personal_readonly_research,
             confirm_region_eligible,confirm_public_data_rights,serialize_rest_with_history))
+            and type(rolling_history) is bool
             and type(snapshot) is DynamicPublicN50 and snapshot.source_mode==SOURCE
             and type(history_hours) is int and 24<=history_hours<=122
             and not any(s.startswith("j1-") for s in private_j2_directory.parts))
@@ -383,6 +414,10 @@ def capture_local_n50(*,snapshot,private_j2_directory,history_hours,
     require(0<=started-snapshot.ticker_received_ms<=300_000)
     legacy=rest_name(snapshot.fingerprint_sha256,end,history_hours)
     path=home/_name(snapshot.fingerprint_sha256,end,history_hours)
+    roll_path=home/_roll_name(snapshot.fingerprint_sha256,end,history_hours)
+    if rolling_history and not (path.exists() or path.is_symlink()) and (
+            roll_path.exists() or roll_path.is_symlink()):
+        path=roll_path
     if path.exists() or path.is_symlink():
         frozen=reopen(private_j2_directory=home,filename=path.name)
         require(frozen.scope_sha256==snapshot.fingerprint_sha256 and frozen.window_end_ms==end
@@ -394,17 +429,34 @@ def capture_local_n50(*,snapshot,private_j2_directory,history_hours,
                 and old.source_mode==SOURCE and old.history_hours==history_hours
                 and set(old.symbols)==set(launches))
         return old
+    witness={}
     local,proofs,rejected=select_local_windows(root=J1_ROOT,launches=launches,end=end,
-        hours=history_hours,as_of=started,stop_requested=stop_requested,scratch=home)
+        hours=history_hours,as_of=started,stop_requested=stop_requested,scratch=home,
+        **({"rolling_witness":witness} if rolling_history else {}))
     identity=_progress_identity(snapshot,end,history_hours)
     records=_load_rate_limited_progress(home,identity,started)
     resumed=set(records);gets=0;rows={}
+    rolled={}
+    if rolling_history:
+        from .j2_rolling_warmup_d649 import select_rolling_records,decode_roll
+        rolled=select_rolling_records(home=home,launches=launches,end=end,hours=history_hours,
+            as_of=started,excluded=set(records)|set(local)|witness.get("conflicted_symbols",set()),
+            stop_requested=stop_requested)
+        observed=witness.get("candles",{})
+        for symbol,data in tuple(rolled.items()):
+            bars=decode_roll(data,symbol=symbol,launch=launches[symbol],
+                start=end-history_hours*HOUR_MS,end=end,as_of=started)
+            if any((symbol,b.open_time_ms) in observed and
+                   replace(b,quality=WS)!=observed[symbol,b.open_time_ms] for b in bars):
+                del rolled[symbol]
     client=BoundedBybitPublicClient(serialize_with_history=True)
     try:
         for symbol in sorted(launches):
             check_paper_stop(stop_requested)
             if symbol not in records and symbol in local:
                 rows[symbol]={"source":"ws","data":local[symbol]};continue
+            if symbol not in records and symbol in rolled:
+                rows[symbol]={"source":"roll","data":rolled[symbol]};continue
             if symbol not in records:
                 raw=fetch_closed_rest_rows(client=client,symbol=symbol,
                     start_ms=end-history_hours*HOUR_MS,end_ms=end,
@@ -426,7 +478,8 @@ def capture_local_n50(*,snapshot,private_j2_directory,history_hours,
        "history_hours":history_hours,"captured_at_ms":cap,"started_at_ms":started,
        "launches":launches,"rows":rows,"epochs":{k:proofs[k] for k in used},
        "rest_gets":gets,"rest_resumed":len(resumed),"rejected_epochs":rejected}
-    envelope={"schema":SCHEMA,"payload":p,"sha256":sha256(_canonical(p)).hexdigest()}
+    if rolled:path=roll_path
+    envelope={"schema":ROLL_SCHEMA if rolled else SCHEMA,"payload":p,"sha256":sha256(_canonical(p)).hexdigest()}
     raw=_canonical(envelope);require(len(raw)<=MAX_BYTES)
     frozen=decode(envelope,path)
     check_paper_stop(stop_requested)

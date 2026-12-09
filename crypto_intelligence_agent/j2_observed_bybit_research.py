@@ -27,6 +27,7 @@ from .j2_configurable_indicators_d513 import combination_directions
 _QUALITY = "bybit_public_ws_confirmed_unverified"
 _REST_HISTORICAL_QUALITY = "bybit_public_rest_historical_closed_unverified"
 _MIXED_STATUS = "research_only_mixed_rest24_ws1_closed_series"
+_ROLL_STATUS = "research_only_rolling_rest_ws_closed_series"
 _STATUS = "research_only_public_closed_series"
 _HOUR_MS = 3_600_000
 _RETROSPECTIVE_STATUS = "research_only_retrospective_rest_sequence"
@@ -84,7 +85,7 @@ def _validated_observed_candles(
                 or allow_causal_rest_ws_warmup))
             or series.status not in (
                 (_RETROSPECTIVE_STATUS,) if all_retrospective_hypotheses else
-                (_STATUS, _MIXED_STATUS) if allow_causal_rest_ws_warmup
+                (_STATUS, _MIXED_STATUS, _ROLL_STATUS) if allow_causal_rest_ws_warmup
                 else (_STATUS,)
             )
             or type(decision_at_ms) is not int or decision_at_ms <= 0
@@ -116,8 +117,18 @@ def _validated_observed_candles(
                        for c in candles[:-1])
                 or candles[-1].quality != _QUALITY):
             raise DataValidationError("D462 requires 24 REST historical and final WS confirmed")
+    rolling = allow_causal_rest_ws_warmup and series.status == _ROLL_STATUS
+    if rolling:
+        if (not 25 <= len(candles) <= 123
+                or any(type(c) is not ClosedCandle for c in candles)
+                or candles[0].quality != _REST_HISTORICAL_QUALITY
+                or candles[-2].quality != _QUALITY or candles[-1].quality != _QUALITY
+                or any(c.quality not in (_REST_HISTORICAL_QUALITY, _QUALITY) for c in candles)
+                or any(a.quality == _QUALITY and b.quality != _QUALITY
+                       for a,b in zip(candles,candles[1:]))):
+            raise DataValidationError("D649 requires original REST prefix and confirmed WS suffix")
     allowed_quality = (
-        (_REST_HISTORICAL_QUALITY,) if mixed or all_retrospective_hypotheses else
+        (_REST_HISTORICAL_QUALITY,) if mixed or rolling or all_retrospective_hypotheses else
         (_QUALITY, _REST_HISTORICAL_QUALITY)
         if allow_rest_historical_research else (_QUALITY,)
     )
@@ -129,7 +140,7 @@ def _validated_observed_candles(
         if type(c) is not ClosedCandle or (
             c.exchange, c.market, c.symbol, c.interval
         ) != identity or (
-            not mixed and c.quality != first.quality
+            not (mixed or rolling) and c.quality != first.quality
         ):
             raise DataValidationError("observed J2 mixed series identity")
         if (type(c.open_time_ms) is not int

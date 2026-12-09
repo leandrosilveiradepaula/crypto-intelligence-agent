@@ -510,7 +510,7 @@ def run_dynamic_public_paper_lease_once(
                 confirm_personal_readonly_research=True,
                 confirm_region_eligible=True,
                 confirm_public_data_rights=True,
-                **({} if reuse_local_history else {"client":public_rest_client,"wall_ms":public_rest_clock,
+                **({"rolling_history":True} if reuse_local_history else {"client":public_rest_client,"wall_ms":public_rest_clock,
                     "resume_rate_limited_warmup":True}),
                 **shared_rest,
                 **({"stop_requested": stop_requested} if stop_requested is not None else {}),
@@ -519,7 +519,8 @@ def run_dynamic_public_paper_lease_once(
                 import json
                 print(json.dumps({"status":"d644_local_warmup_complete",
                     "historical_ws_symbols":len(rest_history.ws_symbols),
-                    "historical_rest_symbols":50-len(rest_history.ws_symbols),
+                    "historical_rest_symbols":50-len(rest_history.ws_symbols)-len(rest_history.rolled_symbols),
+                    "historical_rolled_symbols":len(rest_history.rolled_symbols),
                     "history_hours":rest_history.history_hours,
                     "snapshot_rest_gets":rest_history.rest_gets,"rest_resumed":rest_history.rest_resumed,
                     "rejected_epochs":rest_history.rejected_epochs,"orders_sent":False},sort_keys=True),flush=True)
@@ -616,7 +617,7 @@ def run_dynamic_public_paper_lease_once(
         "marketwide_crypto_identity_verified": False,
         "public_feed_confirmed_24h_continuous": False,
         "preclosed_rest_history_warmup_enabled": (rest_history is not None and
-            (type(rest_history) is not LocalN50History or len(rest_history.ws_symbols)<50)),
+            (type(rest_history) is not LocalN50History or rest_history.historical_ws_count<50*rest_history.history_hours)),
         "historical_rest_validated_closed_candles": (
             rest_history.history_hours * len(rest_history.series) -
             (rest_history.historical_ws_count if type(rest_history) is LocalN50History else 0)
@@ -627,7 +628,7 @@ def run_dynamic_public_paper_lease_once(
         ),
         "historical_rest_window_end_ms": (
             rest_history.window_end_ms if rest_history and
-            (type(rest_history) is not LocalN50History or len(rest_history.ws_symbols)<50) else None
+            (type(rest_history) is not LocalN50History or rest_history.historical_ws_count<50*rest_history.history_hours) else None
         ),
         **({"historical_local_snapshot_sha256":rest_history.digest_sha256,
             "historical_local_ws_validated_closed_candles":rest_history.historical_ws_count,
