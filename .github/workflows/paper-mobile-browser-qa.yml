@@ -43,6 +43,9 @@ jobs:
       - name: Audit complete PAPER settings and financial overview on mobile
         run: |
           /tmp/crypto-paper-qa-venv/bin/python -m scripts.audit_j5_d637_configuration_browser --out-dir paper-settings-qa
+      - name: Audit Clinia workspaces on actual owner-local HTTP and synthetic journals
+        run: |
+          PYTHONPATH=tests /tmp/crypto-paper-qa-venv/bin/python -m scripts.audit_j5_clinia_workspace_browser --out-dir paper-clinia-qa
       - name: Verify every browser-local asset is included in preview
         run: |
           python3 -m unittest discover -s tests -p 'test_j5_mobile_preview_bundle_d419.py' -v
@@ -81,5 +84,6 @@ jobs:
             paper-annual-qa
             paper-lab-qa
             paper-settings-qa
+            paper-clinia-qa
           if-no-files-found: warn
           retention-days: 7

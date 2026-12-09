@@ -42,7 +42,7 @@ def run(out_dir):
                 forbidden=[]
                 comparison_available=True
                 paper_available=True
-                paper_session={"position_count":1,"open_position_count":1,
+                paper_session={"orders_sent":False,"position_count":1,"open_position_count":1,
                     "closed_position_count":0,"intent_count":1,
                     "intents":[{"symbol":"TESTUSDT","side":"LONG","status":"FILLED",
                                 "filled_units":"10","requested_units":"10"}],
@@ -50,7 +50,7 @@ def run(out_dir):
                                   "remaining_units":"4","initial_units":"10","filled_exit_units":"6",
                                   "stop_mark_price":"90","target_prices":["110"],
                                   "requested_margin_quote":"1","leverage_at_intent":50,
-                                  "as_of_ms":1796068800000,"exit_orders":[{"kind":"TARGET",
+                                  "opened_at_ms":1796068700000,"as_of_ms":1796068800000,"exit_orders":[{"kind":"TARGET",
                                   "status":"FILLED","filled_units":"6"}]}]}
                 page.on("pageerror",lambda e:errors.append(str(e)))
                 def route(r):
@@ -88,11 +88,21 @@ def run(out_dir):
                 expect(page.locator("#paper-position-rows")).to_contain_text("Último checkpoint do diário")
                 page.locator("#paper-position-rows summary").click()
                 expect(page.locator("#paper-position-rows")).to_contain_text("Alvo · FILLED · quantidade preenchida: 6")
+                # Refresh must preserve the expanded record and keyboard focus.
+                page.locator("#paper-position-rows summary").focus()
+                page.evaluate("document.querySelector('#paper-session-refresh').click()")
+                expect(page.locator("#paper-session-refresh")).to_be_enabled()
+                expect(page.locator("#paper-position-rows details")).to_have_attribute("open","")
+                expect(page.locator("#paper-position-rows summary")).to_be_focused()
                 paper_available=False
                 page.locator("#paper-session-refresh").click()
                 expect(page.locator("#paper-position-rows")).to_contain_text("Estado não disponível")
+                expect(page.locator("#session-open")).to_have_text("—")
                 expect(page.locator("#paper-session-rows > div")).to_have_count(0)
                 assert not calls
+                page.locator('a[data-primary-route="laboratorio"]').click()
+                page.locator('a[data-context-route="annual-title"]').click()
+                expect(page.locator("h1")).to_have_text("Resultados anuais")
                 page.locator("#annual-refresh").click()
                 expect(page.locator("#annual-rows article")).to_have_count(6)
                 expect(page.locator("#annual-metrics")).to_be_visible()

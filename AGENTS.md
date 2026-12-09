@@ -1,5 +1,9 @@
 # Crypto Intelligence Agent — regras para agentes
 
+## Padrão de UX/UI desktop e celular — decisão PO, 09/12/2026
+
+Aplicar linguagem visual e critérios da skill `crm-clinia-ux` ao Crypto Intelligence Agent, sem copiar marca, código, dados ou funções CRM/clínicas. Referências originais privadas, design system central semântico, composição compartilhada, navegação contextual, tema claro e escuro, mobile-first, acessibilidade e estados honestos. UI/UX Pro Max como apoio. Preservar APIs e regras PAPER. Não publicar capturas privadas. CI verde não é aceite visual: comparar capturas reais da candidata no SHA exato, registrar P0/P1, obter aceite humano de interface e manter gate administrativo de produção. Ver `docs/ux/CLINIA_CRYPTO_CONTRACT.md`.
+
 ## Prioridade vigente — entrega funcional PAPER (PO, 07/12/2026)
 
 Concluir primeiro o produto utilizável, de ponta a ponta, em PAPER. Resultados negativos ou ausência de estratégia vencedora NÃO bloqueiam o aceite funcional. Suspender novas grades, otimização de indicadores, ML e seleção de estratégias até a entrega funcional e posterior retomada pelo PO; preservar evidências #809, D549, D601 e configurações atuais. Priorizar continuidade N50/feed e supervisão intrahorária, configuração persistente, entradas e saídas automáticas PAPER, posições simultâneas, stops/parciais/runner, histórico, painel rápido e acessível ao celular por canal privado autenticado, alertas/estado explícito e recuperação de falhas. Reutilizar componentes existentes; não refazer jornadas concluídas. Não confundir aceite funcional com aprovação financeira: controles de risco existentes permanecem, nenhuma ordem real, credencial nova ou exposição externa sem gate. #796 concentra a entrega; registrar próximos passos no estado operacional.

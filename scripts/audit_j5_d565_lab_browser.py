@@ -175,9 +175,12 @@ def run(out_dir):
                 page.locator("#cost-scenario-close").click()
                 expect(scenario).to_be_hidden()
                 assert not requests
+                page.locator('a[data-primary-route="diagnostico"]').click()
                 expect(page.locator("#decision-reasons")).to_contain_text(
                     "Junção causal REST + WS rejeitada")
                 expect(page.locator("#decision-steps")).to_contain_text("Não avaliado")
+                page.locator('a[data-primary-route="entrada"]').click()
+                page.locator('a[data-context-route="saidas"]').click()
                 page.locator("#p-partial1").fill("60")
                 page.locator("#p-partial2").fill("50")
                 page.locator("#p-basis2").select_option("REMAINING_BALANCE")
@@ -195,6 +198,7 @@ def run(out_dir):
                 expect(page.locator("#exit-allocation-preview")).to_contain_text("Plano inválido")
                 page.locator("#p-runner_floor_percent").fill("20")
                 expect(page.locator("#exit-allocation-preview")).to_contain_text("residual 20%")
+                page.locator('a[data-context-route="entrada"]').click()
                 page.locator("#r-entry_mode").select_option("indicator_combo")
                 for i in range(3):
                     page.locator(f"#ci-ema-{i}-enabled").uncheck()
@@ -212,6 +216,7 @@ def run(out_dir):
                 page.locator("#lab-relative").fill("50")
                 page.locator("#lab-add").click()
                 expect(page.locator("#lab-profiles article")).to_have_count(2)
+                page.locator('a[data-primary-route="laboratorio"]').click()
                 expect(page.locator("#matrix-preset")).to_have_value("custom")
                 page.locator("#matrix-resolution").select_option("1h")
                 page.locator("#matrix-grid-enabled").check()
@@ -238,6 +243,8 @@ def run(out_dir):
                 overflow = section.evaluate("el=>el.scrollWidth-el.clientWidth")
                 assert overflow <= 1,(width,overflow)
                 section.screenshot(path=str(out_dir/f"lab-{width}.png"))
+                page.locator('a[data-primary-route="entrada"]').click()
+                page.locator('a[data-context-route="saidas"]').click()
                 page.locator("#saidas").screenshot(path=str(out_dir/f"exits-{width}.png"))
                 assert not forbidden,forbidden
                 assert not errors,errors
