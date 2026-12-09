@@ -146,3 +146,121 @@ class AtomicStateTests(TestCase):
             self.assertEqual((home/name).stat().st_mode&0o777,0o600)
             with self.assertRaises(DataValidationError):
                 _atomic_private_write(home,"bad.json",b"{}",max_bytes=roll.MAX_STATE_BYTES+1)
+
+
+@skipUnless(os.name=="posix" and hasattr(os,"geteuid") and os.geteuid()!=0,"owner POSIX")
+class MigrationTests(TestCase):
+    def setUp(self):
+        from scripts import preflight_funding_capacity_d643 as w
+        from test_funding_cohorts_d635 import PRIMARY,terminal,START
+        from crypto_intelligence_agent.j4_paper_recent_funding_d621 import frozen_plan,persist_frozen_plan,_window
+        self.w=w
+        tmp=TemporaryDirectory(prefix="d643-migration-")
+        self.addCleanup(tmp.cleanup)
+        home=Path(tmp.name)
+        self.home=home/"state";self.home.mkdir(mode=0o700)
+        self.ev=home/"evidence";self.ev.mkdir(mode=0o700)
+        self.traces=tuple(replace(closed(),position_id="d643-"+str(i)) for i in range(5))
+        pins=[]
+        for row in self.traces:
+            raw=frozen_plan((row,),inventory_sha256=F,closed_before_ms=_window(row)[1])
+            pins.append(persist_frozen_plan(self.ev,raw)[0])
+        a,b,c,d,e=pins
+        primary=replace(PRIMARY,plan_sha256=a);secondary=terminal(b)
+        self.bases=(primary,secondary)
+        sup.save_batch(self.home,primary)
+        v1={"schema":sup.ACTIVATION_SCHEMA,"plan_sha256":a,"motor_commit":"a"*40}
+        with patch.object(sup,"read_activation",return_value=v1):
+            sup.initialize_supplemental_batch(self.home,b,activation=v1)
+        sup.save_batch(self.home,secondary,supplemental=True)
+        v2={**marker(b),"plan_sha256":a,"primary_batch_sha256":sha256(primary.encode()).hexdigest()}
+        self.old8={**v2,"schema":sup.ROLLING_ACTIVATION_SCHEMA,"motor_commit":w.PREDECESSOR,
+                   "rolling":{**w.OLD_LIMITS,"base_supplemental_batch_sha256s":[sha256(secondary.encode()).hexdigest()]}}
+        self.old30={**self.old8,"rolling":{**self.old8["rolling"],"max_new_cohorts":30}}
+        self.target="d"*40
+        self.new=w.target_marker(self.old30,self.target)
+        first=terminal(c,START+3_600_000)
+        second=terminal(d,START+7_200_000)
+        self.prior=(first,);self.states=(first,second)
+        self.extra=sup.BatchState(e)
+        with patch.object(sup,"read_activation",return_value=v2):
+            roll.initialize(self.home,self.old8,predecessor=v2)
+        raw8=roll.encode_states(self.old8,self.bases,self.prior)
+        raw30prefix=roll.encode_states(self.old30,self.bases,self.prior)
+        self.file8=self.home/roll.state_name(self.old8);self.file8.write_bytes(raw8)
+        self.file30=self.home/roll.state_name(self.old30)
+        self.file30.write_bytes(roll.encode_states(self.old30,self.bases,self.states));self.file30.chmod(0o600)
+        self.newfile=self.home/roll.state_name(self.new)
+        self.legacy={p.name:p.read_bytes() for p in self.home.iterdir()}
+        self.receipt={"schema":"d642-cohort-capacity-v1","commit":w.PREDECESSOR,"tree":w.TREE,
+                      "orders_sent":False,"profile_modified":False,"old_marker":self.old8,
+                      "new_marker":self.old30,"proof":{"prefix_preserved":True,
+                      "preserved_cohorts":1,"preserved_positions":1,
+                      "preserved_gets":first.public_gets,"old_state_sha256":sha256(raw8).hexdigest(),
+                      "prepared_state_sha256":sha256(raw30prefix).hexdigest()}}
+        for q in (patch.multiple(w.original,STATE=self.home,PAPER=home,EVIDENCE=self.ev),
+                  patch.object(sup,"read_traces",return_value=(self.traces,F)),
+                  patch.object(w,"assess_recent_funding",return_value=(
+                      {"all_filled_positions_conditionally_covered":True},())),
+                  patch.object(sup,"_root_bytes",side_effect=lambda *args:canonical(self.receipt))):
+            q.start();self.addCleanup(q.stop)
+
+    def check(self,mode):
+        with patch.object(sup,"read_activation",return_value=self.new if mode=="verify" else self.old30):
+            return self.w.check(target_commit=self.target,mode=mode)
+
+    def unchanged(self):
+        self.assertEqual({n:(self.home/n).read_bytes() for n in self.legacy},self.legacy)
+
+    def test_migration_preserves_both_earlier_authorizations(self):
+        p=self.check("inspect")
+        self.assertEqual(p["marker"]["rolling"]["max_new_cohorts"],128)
+        self.assertFalse(p["initial_state_present"])
+        self.assertFalse(self.newfile.exists())
+        prepared=self.check("prepare")
+        self.assertTrue(prepared["initial_state_present"])
+        self.assertFalse(prepared["read_only"])
+        self.assertEqual(self.check("prepare"),prepared)
+        self.assertEqual(roll.read_states(self.home,self.new),self.states)
+        verified=self.check("verify")
+        self.assertTrue(verified["prefix_preserved"])
+        self.newfile.write_bytes(roll.encode_states(self.new,self.bases,(*self.states,self.extra)))
+        later=self.check("verify")
+        self.assertEqual(later["prepared_state_sha256"],verified["prepared_state_sha256"])
+        self.assertEqual(later["preserved_gets"],verified["preserved_gets"])
+        self.assertEqual(later["current_positions_in_cohorts"],3)
+        self.unchanged()
+
+    def test_missing_selected_state_and_conflicting_orphan_are_never_reset(self):
+        with self.assertRaises(DataValidationError):
+            self.check("verify")
+        self.assertFalse(self.newfile.exists())
+        self.newfile.write_bytes(b"conflicting orphan");self.newfile.chmod(0o600)
+        with self.assertRaises(DataValidationError):
+            self.check("prepare")
+        self.assertEqual(self.newfile.read_bytes(),b"conflicting orphan")
+        self.unchanged()
+
+    def test_receipt_evidence_or_prefix_changes_refuse_migration(self):
+        original=self.receipt
+        for corrupt in ({**original,"tree":"0"*40},
+                        {**original,"proof":{**original["proof"],"preserved_gets":999}},
+                        {**original,"new_marker":{**self.old30,
+                         "rolling":{**self.old30["rolling"],"max_public_gets":501}}}):
+            self.receipt=corrupt
+            with self.assertRaises(DataValidationError):
+                self.check("prepare")
+            self.assertFalse(self.newfile.exists())
+        self.receipt=original
+        self.file30.write_bytes(roll.encode_states(self.old30,self.bases,()))
+        with self.assertRaises(DataValidationError):
+            self.check("prepare")
+        self.assertFalse(self.newfile.exists())
+
+    def test_reconciliation_gap_prevents_preparation(self):
+        with patch.object(self.w,"assess_recent_funding",return_value=(
+                {"all_filled_positions_conditionally_covered":False},("missing",))):
+            with self.assertRaises(DataValidationError):
+                self.check("prepare")
+        self.assertFalse(self.newfile.exists())
+        self.unchanged()
