@@ -85,7 +85,8 @@ def check(*,target_commit,verify=False,prefix_cohorts=None):
                      and motor["unfinished_open_intents"]==0
                      and (motor["ready_for_motor_selection"] or motor["ready_for_compatible_held_selection"]))
     runtime=sup.verify_installed_interlock(active,supervisor.command,
-        supervisor.EXPECTED_ROTATION_GUARD,current_repo=Path(__file__).resolve().parents[1])
+        supervisor.EXPECTED_ROTATION_GUARD,
+        current_repo=Path('/opt/cia-collection-supervisor/d643-repo'))
     roll.require(sup.read_activation()==active and roll.read_states(home,active)==states
                  and roll.base_states(home,active)==bases
                  and _read_owner_bytes(home,roll.state_name(active),roll.MAX_STATE_BYTES)==raw
