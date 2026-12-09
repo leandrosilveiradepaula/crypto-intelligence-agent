@@ -4,29 +4,48 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'">
-<meta name="color-scheme" content="dark">
-<title>Crypto Intelligence — Configurar PAPER</title>
+<meta name="color-scheme" content="light dark">
+<title>Operação · Crypto Intelligence</title>
 <script src="/profile-lab.js" defer></script>
 <script src="/annual-results.js" defer></script>
 <style>
-:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color-scheme:dark;--bg:#0c1421;--card:#17253a;--line:#33475f;--text:#eff6fc;--muted:#aebed3;--green:#81e7cd;--warn:#ffe0a0}
+/* D647 — tokens semânticos compartilhados de todas as áreas PAPER. */
+:root {
+ font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color-scheme:light;
+ --bg:#f3f6f8;--card:#ffffff;--surface:#f7f9fa;--input:#ffffff;
+ --line:#d7e0e6;--control:#8b9ba8;--text:#253945;--muted:#536674;
+ --accent:#365b6c;--on-accent:#ffffff;--accent-soft:#e6eef3;--accent-strong:#294958;
+ --success-text:#226241;--success-bg:#e7f4eb;--success-line:#72a58a;
+ --warn-text:#735219;--warn-bg:#fff7e5;--warn-line:#ab8137;
+ --danger-text:#a12c37;--danger-bg:#fceef0;--danger-line:#bd6770;
+ --focus:#166997;--radius:10px;--small-radius:7px;--space:16px;--rail:88px;
+ --green:var(--accent);--warn:var(--warn-text);
+}
+:root[data-theme="dark"] {
+ color-scheme:dark;--bg:#111b24;--card:#1a2833;--surface:#202f3b;--input:#15212c;
+ --line:#3d4e5c;--control:#778d9d;--text:#eef4f8;--muted:#b6c6d1;
+ --accent:#a7cfde;--on-accent:#19313d;--accent-soft:#293f4e;--accent-strong:#c2e0ea;
+ --success-text:#a5e4ba;--success-bg:#1b382a;--success-line:#5d9874;
+ --warn-text:#f5d68d;--warn-bg:#3c3121;--warn-line:#b99b5b;
+ --danger-text:#ffbdc2;--danger-bg:#442a32;--danger-line:#ca7885;--focus:#9ad7fb;
+}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);line-height:1.5}
 main{max-width:980px;padding:25px 18px 75px;margin:auto}h1{margin:2px 0 6px;font-size:clamp(1.8rem,5vw,2.55rem)}h2{margin:0 0 12px;font-size:1.1rem}p{color:var(--muted);margin:0 0 17px}
 .top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
 .mark{color:var(--green);font-size:.72rem;letter-spacing:.15em;font-weight:800}
-.pill{border:1px solid #518d85;border-radius:30px;color:var(--green);padding:7px 12px;font-size:.78rem;font-weight:750}
+.pill{border:1px solid var(--line);border-radius:30px;color:var(--green);padding:7px 12px;font-size:.78rem;font-weight:750}
 .card{border:1px solid var(--line);background:var(--card);border-radius:16px;padding:20px;margin:18px 0}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-label{display:block;font-size:.79rem;font-weight:650;color:#d4e2f1}
-label input,label select{display:block;width:100%;min-height:45px;background:#0d192a;border:1px solid #526981;color:var(--text);padding:10px;border-radius:10px;margin-top:6px;font-size:1rem}
+label{display:block;font-size:.79rem;font-weight:650;color:var(--text)}
+label input,label select{display:block;width:100%;min-height:45px;background:var(--input);border:1px solid var(--control);color:var(--text);padding:10px;border-radius:10px;margin-top:6px;font-size:1rem}
 label small{display:block;color:var(--muted);font-weight:400;margin-top:5px}
-button{min-height:47px;font-size:.93rem;font-weight:800;padding:12px 18px;border-radius:10px;border:1px solid #537c7b;background:#82e7cc;color:#112b2e;cursor:pointer}
-button.secondary{background:#293f57;color:#ecf6ff;border-color:#4c6682}button:disabled{opacity:.5;cursor:not-allowed}
+button{min-height:47px;font-size:.93rem;font-weight:800;padding:12px 18px;border-radius:10px;border:1px solid var(--control);background:var(--accent);color:var(--on-accent);cursor:pointer}
+button.secondary{background:var(--card);color:var(--text);border-color:var(--control)}button:disabled{opacity:.5;cursor:not-allowed}
 .actions{display:flex;gap:10px;flex-wrap:wrap}.actions button{flex:1;min-width:195px}
-a{color:var(--green)}:focus-visible{outline:3px solid #ffdfa2;outline-offset:3px}
-#status{padding:13px;border:1px solid #4d7c77;background:#193830;border-radius:11px;margin:15px 0;font-size:.88rem}
-#status[data-error=true]{background:#44262c;border-color:#c58084;color:#ffd4d6}
-.position-card{background:#102033;border:1px solid #2d4764;border-radius:10px;padding:14px;display:grid;gap:7px;overflow-wrap:anywhere}
+a{color:var(--green)}:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+#status{padding:13px;border:1px solid var(--success-line);background:var(--success-bg);border-radius:11px;margin:15px 0;font-size:.88rem}
+#status[data-error=true]{background:var(--danger-bg);border-color:var(--danger-line);color:var(--danger-text)}
+.position-card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;display:grid;gap:7px;overflow-wrap:anywhere}
 .position-card strong{font-size:.98rem}
 .cost-details{border-top:1px solid var(--line);padding-top:8px}
 .cost-details summary{cursor:pointer;color:var(--green)}
@@ -34,32 +53,32 @@ a{color:var(--green)}:focus-visible{outline:3px solid #ffdfa2;outline-offset:3px
 #cost-scenario[hidden]{display:none}
 #cost-scenario{margin:12px 0;scroll-margin-top:12px}
 #cost-scenario h3{margin:0}
-.notice{border-left:3px solid #cfaf67;padding:12px 14px;background:#30291d;color:#ffe8ba;font-size:.86rem}
+.notice{border-left:3px solid var(--warn-line);padding:12px 14px;background:var(--warn-bg);color:var(--warn-text);font-size:.86rem}
 .results{display:grid;gap:9px}
-.row{background:#102033;border:1px solid #2d4764;border-radius:9px;padding:12px;display:flex;justify-content:space-between;gap:12px;align-items:center}
+.row{background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:12px;display:flex;justify-content:space-between;gap:12px;align-items:center}
 .mono{font-variant-numeric:tabular-nums;font-weight:780}
 .muted{color:var(--muted);font-size:.8rem}
-.check{display:flex;gap:9px;align-items:center;padding:13px;background:#1c3343;border-radius:10px;margin:8px 0}
-.check[hidden],button[hidden]{display:none}.check input{width:19px;height:19px;accent-color:#81e7cd}footer{padding:24px 0;color:var(--muted);font-size:.77rem}
+.check{display:flex;gap:9px;align-items:center;padding:13px;background:var(--accent-soft);border-radius:10px;margin:8px 0}
+.check[hidden],button[hidden]{display:none}.check input{width:19px;height:19px;accent-color:var(--accent)}footer{padding:24px 0;color:var(--muted);font-size:.77rem}
 .decision-steps[hidden]{display:none}
 section[aria-labelledby="annual-title"]{min-width:0;overflow-wrap:anywhere}
 section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-title"] select{min-width:0;max-width:100%}
 #annual-rows details{min-width:0}#annual-rows summary{cursor:pointer;min-height:32px}
 .decision-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:13px 0}
-.decision-metric{padding:13px;background:#102033;border-radius:10px;border:1px solid #365069;min-width:0}
+.decision-metric{padding:13px;background:var(--surface);border-radius:10px;border:1px solid var(--line);min-width:0}
 .decision-metric strong{display:block;font-size:1.35rem;color:var(--green);font-variant-numeric:tabular-nums}
 .decision-metric span{display:block;color:var(--muted);font-size:.77rem}
 .decision-filter{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
-.decision-filter button{min-height:38px;padding:8px 12px;background:#293f57;color:var(--text);border-color:#537c7b;font-size:.8rem}
-.decision-filter button[aria-pressed="true"]{background:#81e7cd;color:#112b2e}
-.indicator-family{min-width:0;border:1px solid #365069;border-radius:11px;padding:12px;margin:14px 0}
+.decision-filter button{min-height:38px;padding:8px 12px;background:var(--card);color:var(--text);border-color:var(--control);font-size:.8rem}
+.decision-filter button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+.indicator-family{min-width:0;border:1px solid var(--line);border-radius:11px;padding:12px;margin:14px 0}
 .indicator-family legend{font-weight:700;padding:0 6px;color:var(--text)}
 .quick-nav{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
 .quick-nav a{display:inline-flex;align-items:center;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:9px;text-decoration:none;background:var(--card);font-size:.85rem}
 #lab-profiles article{min-width:0;overflow-wrap:anywhere}
 #lab-profiles button{justify-self:start;max-width:100%}
 #lab-profiles{margin:10px 0}
-.indicator-slot{min-width:0;padding:8px;background:#102033;border-radius:9px}
+.indicator-slot{min-width:0;padding:8px;background:var(--surface);border-radius:9px}
 .indicator-slot .check{margin:0 0 8px}
 .indicator-family input:disabled{opacity:.55}
 .exit-step{min-width:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:10px 0;padding:12px;border:1px solid var(--line);border-radius:10px}
@@ -71,16 +90,88 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 @media(max-width:450px){.exit-step{grid-template-columns:1fr;gap:8px}}
 @media(max-width:720px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:15px}.decision-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:450px){.grid{grid-template-columns:1fr}.actions{flex-direction:column}.actions button{min-width:0;width:100%}}
+
+/* Workspace layout — one DOM, responsive chrome, no remote assets. */
+[hidden]{display:none!important}
+body{font-size:14px;line-height:1.48}main{max-width:1600px;margin:0 auto 0 var(--rail);padding:0 28px 32px;min-width:0}
+h1{font-size:clamp(1.45rem,2.5vw,1.95rem);line-height:1.25;letter-spacing:-.025em;font-weight:650}
+h2{font-size:1.06rem;font-weight:650}h3{font-size:.96rem;font-weight:650}
+p{margin-bottom:12px;line-height:1.55}label{font-size:.85rem;font-weight:600}
+button,input,select{font-family:inherit}button{min-height:44px;font-weight:650;padding:10px 15px;border-radius:var(--small-radius);border-color:var(--accent)}
+button.secondary{border-color:var(--control)}button:disabled{opacity:.65}
+button:not(:disabled):hover{filter:brightness(.95)}
+label input,label select{border-radius:var(--small-radius);font-size:1rem;min-width:0;max-width:100%}
+label,fieldset,pre,article,.grid>*,.row>*{min-width:0}
+.check{min-height:44px}.check input{flex:none;margin:0;min-height:19px}
+summary{cursor:pointer;min-height:36px;padding-block:7px}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.card{border-radius:var(--radius);margin:12px 0 20px;padding:22px;min-width:0}
+.position-card,.row,.indicator-family,.indicator-slot,.exit-step,.decision-metric,.notice,#status{border-radius:var(--small-radius)}
+.position-card{gap:8px}.row{min-height:48px;gap:12px}.row>*{overflow-wrap:anywhere}
+.row .muted{max-width:74%;text-align:right}.results{gap:8px}
+.decision-metric{background:var(--card);padding:14px;display:flex;flex-direction:column;gap:4px}
+.decision-metric strong,#finance-metrics .decision-metric strong{font-size:1.2rem;font-weight:650;color:var(--text);overflow-wrap:anywhere}
+.decision-metric span,.muted{font-size:.82rem}
+#status{color:var(--success-text);margin:10px 0;font-size:.84rem;padding:11px 14px}
+#status[data-error=true]{color:var(--danger-text)}
+.notice{margin-bottom:12px}.actions{align-items:center}.actions button{flex:0 1 auto;min-width:0}
+.decision-filter button{min-height:44px;font-size:.84rem}
+.workspace-rail{position:fixed;inset:0 auto 0 0;width:var(--rail);background:var(--card);border-right:1px solid var(--line);z-index:10;padding:12px 8px;display:flex;flex-direction:column;gap:6px;overflow-y:auto}
+.rail-brand{height:52px;display:grid;place-items:center;font-size:1.05rem;letter-spacing:-.05em;color:var(--accent-strong);font-weight:750;border-bottom:1px solid var(--line);margin-bottom:5px}
+.rail-link{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:62px;border-radius:var(--small-radius);text-decoration:none;color:var(--muted);font-size:.72rem;font-weight:600;line-height:1.25;padding:7px 1px;text-align:center}
+.rail-link svg{width:21px;height:21px;flex:none}
+.rail-link[aria-current],.rail-link:hover{background:var(--accent-soft);color:var(--accent-strong)}
+.rail-link[aria-current]{box-shadow:inset 3px 0 var(--accent)}
+.shell-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;min-height:64px;border-bottom:1px solid var(--line);padding:12px 0}
+.shell-brand{font-size:.92rem;font-weight:650;letter-spacing:-.015em;color:var(--text)}
+.shell-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.shell-tools .pill{background:var(--surface);color:var(--muted);font-size:.75rem;border-radius:999px;font-weight:600;padding:5px 9px}
+#theme-toggle{font-size:.8rem;min-height:44px;padding:8px 12px;background:var(--card);color:var(--text);border-color:var(--control)}
+.workspace-heading{display:flex;flex-direction:column;gap:4px;padding:18px 0 8px}
+.workspace-heading h1,.workspace-heading p{margin:0}.workspace-heading p{max-width:85ch;font-size:.9rem}
+.context-nav{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 14px;border-bottom:1px solid var(--line)}
+.context-nav a{display:inline-flex;align-items:center;padding:8px 13px;min-height:44px;color:var(--muted);text-decoration:none;font-weight:600;border-bottom:3px solid transparent}
+.context-nav a[aria-current]{color:var(--accent-strong);border-bottom-color:var(--accent)}
+.context-nav a:hover{background:var(--accent-soft)}
+#profile-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px var(--space);background:var(--card);border:1px solid var(--line);border-radius:var(--radius);margin-bottom:12px}
+#profile-actions .actions{margin:0}#profile-actions small{flex:1 1 230px;color:var(--muted);font-size:.82rem}
+.skip-link{position:fixed;left:12px;top:-100px;z-index:20;background:var(--card);padding:12px}.skip-link:focus{top:8px}
+[data-workspace-panel]{scroll-margin-top:12px}footer{border-top:1px solid var(--line);margin-top:16px;padding:12px 0;line-height:1.5}
+@media(min-width:1050px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}#paper-position-rows,#history-rows{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}}
+@media(min-width:1600px){main{padding-inline:36px}.card{padding:24px}}
+@media(max-width:1023px){main{padding-inline:20px}}
+@media(max-width:700px){
+ html{scroll-padding-bottom:88px}main{margin:0;padding:0 14px calc(90px + env(safe-area-inset-bottom));width:100%}
+ .workspace-rail{inset:auto 0 0 0;width:auto;flex-direction:row;padding:4px 3px calc(4px + env(safe-area-inset-bottom));gap:2px;border-right:0;border-top:1px solid var(--line);overflow:visible;justify-content:space-between}
+ .rail-brand{display:none}.rail-link{min-width:0;flex:1;min-height:56px;font-size:.7rem;padding:5px 0;white-space:normal}
+ .rail-link[aria-current]{box-shadow:inset 0 3px var(--accent)}
+ .rail-link svg{width:19px;height:19px}.shell-top{min-height:60px;gap:6px}
+ .shell-tools{gap:5px}.shell-brand{font-size:.84rem}.shell-tools .pill{font-size:.68rem}
+ .workspace-heading{padding-top:14px}.card{padding:16px}.context-nav a{padding:6px 10px;font-size:.84rem}
+ .row{align-items:flex-start;flex-direction:column;gap:4px}.row .muted{max-width:100%;text-align:left}
+ #profile-actions{padding:12px}#profile-actions .actions{width:100%}#profile-actions .actions button{flex:1 1 180px}
+}
+@media(max-width:450px){.grid,.exit-step{grid-template-columns:1fr}.actions button,#profile-actions .actions button{flex:1 1 auto;width:100%}.actions{gap:8px}.card{padding:14px}.context-nav{gap:1px}.decision-steps{gap:6px}.decision-metric{padding:10px}.rail-link{font-size:.66rem}.shell-tools .pill{font-size:.66rem}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
+<a class="skip-link" href="#workspace-heading">Pular para o conteúdo</a>
+<nav class="workspace-rail" aria-label="Áreas do Crypto Intelligence"><div class="rail-brand" aria-hidden="true">CI</div>
+<a class="rail-link" data-primary-route="posicoes" href="#posicoes" title="Operação"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x='3' y='4' width='18' height='16' rx='2'/><path d='M3 9h18M8 14h2m4 0h2M8 17h2m4 0h2'/></svg><span>Operação</span></a>
+<a class="rail-link" data-primary-route="financeiro" href="#financeiro" title="Financeiro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d='M4 19V5m0 14h16M8 15v-4m4 4V7m4 8v-6'/></svg><span>Financeiro</span></a>
+<a class="rail-link" data-primary-route="diagnostico" href="#diagnostico" title="Decisões"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d='M3 12h4l3-7 4 14 3-7h4'/></svg><span>Decisões</span></a>
+<a class="rail-link" data-primary-route="entrada" href="#entrada" title="Estratégia"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d='M4 6h16M4 12h16M4 18h16'/><circle cx='8' cy='6' r='2' fill='var(--card)'/><circle cx='15' cy='12' r='2' fill='var(--card)'/><circle cx='10' cy='18' r='2' fill='var(--card)'/></svg><span>Estratégia</span></a>
+<a class="rail-link" data-primary-route="laboratorio" href="#laboratorio" title="Pesquisa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d='M9 3h6M10 3v7L5 18a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V3M8 15h8'/></svg><span>Pesquisa</span></a>
+</nav>
 <main>
-<div class="top"><span class="mark">CRYPTO INTELLIGENCE AGENT</span><span class="pill">PAPER · SEM ORDENS</span></div>
-<h1>Central PAPER</h1>
-<p>Escolha seus indicadores e suas saídas. Salvar altera apenas o perfil do <strong>próximo ciclo PAPER</strong>, não posições abertas. A pesquisa acontece depois da vela de 1 hora; stops e alvos podem ser acompanhados intra-hora pelo monitor separado.</p>
+<header class="shell-top"><span class="shell-brand">Crypto Intelligence Agent</span><div class="shell-tools"><span class="pill">PAPER · SEM ORDENS</span><button id="theme-toggle" type="button" aria-pressed="false">Tema escuro</button></div></header>
+<div class="workspace-heading"><h1 id="workspace-heading" tabindex="-1">Operação PAPER</h1><p id="workspace-description">Acompanhe posições, histórico e controle de novas entradas.</p></div>
+<nav class="context-nav" data-context="decisions" aria-label="Telas de decisões"><a href="#diagnostico" data-context-route="diagnostico">Último ciclo</a><a href="#avaliacao-historica" data-context-route="avaliacao-historica">Avaliação histórica</a></nav>
+<nav class="context-nav" data-context="strategy" aria-label="Telas de estratégia"><a href="#entrada" data-context-route="entrada">Indicadores</a><a href="#saidas" data-context-route="saidas">Saídas</a><a href="#carteira" data-context-route="carteira">Risco</a></nav>
+<nav class="context-nav" data-context="research" aria-label="Telas de pesquisa"><a href="#laboratorio" data-context-route="laboratorio">Combinações</a><a href="#comparacao" data-context-route="comparacao">Comparar estratégias</a><a href="#annual-title" data-context-route="annual-title">Resultados anuais</a></nav>
 <div id="status" role="status" aria-live="polite">Carregando perfil do servidor local…</div>
-<nav class="quick-nav" aria-label="Navegação rápida"><a href="#posicoes">Posições</a><a href="#financeiro">Financeiro</a><a href="#entrada">Indicadores</a><a href="#saidas">Saídas</a><a href="#carteira">Risco</a><a href="#diagnostico">Decisões</a><a href="#laboratorio">Laboratório</a><a href="#annual-title">Anual</a></nav>
-<section id="posicoes" class="card">
+<section id="posicoes" class="card" data-workspace-panel="posicoes">
 <h2>Posições e operações PAPER</h2>
 <p>Somente operações hipotéticas registradas no diário do motor, com ticker da Bybit. Uma intenção PENDING ainda NÃO é posição preenchida. Atualização local a cada 15 segundos: todas as posições abertas e até 10 registros recentes. Consulte o restante do histórico sob demanda.</p>
 <div id="paper-operator-status" class="notice">Monitor: ainda não confirmado. Stops são simulações locais, nunca ordens nativas.</div>
@@ -130,7 +221,7 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <p>Entrada manual fictícia, com cotação pública de referência. Não é um sinal da estratégia horária.</p>
 <div id="paper-demo-rows" class="results" aria-live="polite"></div>
 </section>
-<section id="financeiro" class="card" aria-label="Financeiro do histórico completo PAPER">
+<section id="financeiro" class="card" data-workspace-panel="financeiro" aria-label="Financeiro do histórico completo PAPER">
 <h2>Financeiro — histórico completo</h2>
 <p>Recalcule sob demanda os fills do diário completo, sem alterar perfil ou posições. Informe uma banca de referência para o cenário; não é o saldo da corretora.</p>
 <div class="grid"><label>Banca de referência do cenário (USDT)<input id="finance-bankroll" inputmode="decimal" placeholder="Ex.: 200"></label></div>
@@ -138,7 +229,7 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <div id="finance-metrics" class="decision-steps" aria-label="Totais financeiros do diário"></div>
 <p id="finance-status" class="muted" role="status" aria-live="polite">Nenhuma leitura completa solicitada.</p>
 </section>
-<section id="diagnostico" class="card" aria-label="Diagnóstico de decisões PAPER">
+<section id="diagnostico" class="card" data-workspace-panel="diagnostico" aria-label="Diagnóstico de decisões PAPER">
 <h2>Visão do robô: por que não abriu uma posição?</h2>
 <p>Mostra o <strong>último ciclo público concluído</strong> de pesquisa e avaliação PAPER. Não confunda hipóteses históricas REST com confirmações de vela por WebSocket. A ausência de entradas não é, por si só, um erro.</p>
 <div id="decision-current" class="notice" role="status" aria-live="polite">Carregando último diagnóstico de decisões…</div>
@@ -146,8 +237,9 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <div id="decision-reasons" class="muted"></div>
 <button id="decision-refresh" class="secondary">Atualizar decisões</button>
 </section>
-<section id="entrada" class="card">
-<h2>1. Indicadores da entrada horária</h2>
+<div id="profile-actions"><small>Alterações valem apenas para a próxima sessão PAPER. Posições abertas permanecem iguais.</small><div class="actions"><button id="save" disabled>Salvar próximo perfil</button><button id="preview" class="secondary" disabled>Analisar histórico</button></div></div>
+<section id="entrada" class="card" data-workspace-panel="entrada">
+<h2>Indicadores da entrada horária</h2>
 <p>Escolha uma regra pronta ou configure seus próprios indicadores. Você decide quais usar e os seus períodos; salvar altera somente as próximas sessões PAPER.</p>
 <div class="grid">
 <label>Regra de entrada<select id="r-entry_mode"><option value="breakout">Rompimento com filtros</option><option value="ema_cross">Cruzamento EMA + tendência (legado)</option><option value="indicator_combo">Indicadores personalizáveis (EMA / SMA / Pivot / Bollinger / RSI)</option></select></label>
@@ -199,8 +291,8 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 </div>
 <p class="notice">Os parâmetros de EMA do modo legado e de rompimento são usados apenas nesses modos e na comparação histórica. Os indicadores desligados no modo personalizável não entram na decisão nem no aquecimento. Se não houver histórico suficiente, não ocorre entrada.</p>
 </section>
-<section id="saidas" class="card">
-<h2>2. Margem, alvos e saídas parciais</h2>
+<section id="saidas" class="card" data-workspace-panel="saidas">
+<h2>Margem, alvos e saídas parciais</h2>
 <p>Os alvos abaixo são expressos em <strong>retorno bruto percentual sobre a margem</strong> da simulação. Novos valores são convertidos para a distância do preço em bps, arredondada para até seis casas decimais. Exemplo: em 50x, 50% sobre a margem corresponde aproximadamente a 1% de movimento favorável do ativo, antes de custos.</p>
 <div class="grid">
 <label>Margem por posição (USDT)<input id="p-margin_quote" inputmode="decimal" value="5"></label>
@@ -255,8 +347,8 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <p class="muted">100 bps = 1% do preço do ativo. Só começa depois que todas as parciais forem confirmadas, com residual positivo igual ao piso configurado. A ativação mede o movimento desde a primeira cotação do runner. Stop fixo tem prioridade. Lacunas de observação são registradas, sem inventar preços ou fills. Não é stop nativo da corretora.</p>
 </fieldset>
 </section>
-<section id="carteira" class="card" aria-label="Orçamento opcional da carteira PAPER">
-<h2>3. Orçamento de carteira</h2>
+<section id="carteira" class="card" data-workspace-panel="carteira" aria-label="Orçamento opcional da carteira PAPER">
+<h2>Orçamento de carteira</h2>
 <p>Limites opcionais de referência para admissão e preenchimento de novas posições. Não são saldo nem margem disponível na corretora. Os limites existentes continuam valendo.</p>
 <label class="check"><input type="checkbox" id="p-budget-enabled"> Habilitar orçamento de carteira para próximas sessões PAPER</label>
 <div class="grid" id="budget-fields" hidden>
@@ -269,12 +361,9 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <p id="budget-preview" class="notice" role="status" aria-live="polite">Orçamento adicional desativado.</p>
 <p class="muted">O cálculo usa fluxo realizado, marcas causais e custos; não usa ganhos não realizados para financiar novas entradas. Defina todos os valores explicitamente. Nenhum limite adicional é ativado automaticamente.</p>
 </section>
-<div class="actions">
-<button id="save" disabled>Salvar para o próximo PAPER</button>
-<button id="preview" class="secondary" disabled>Analisar histórico real disponível</button>
-</div>
-<section class="card">
-<h2>4. Os 50 ativos: onde cada um foi filtrado?</h2>
+
+<section id="avaliacao-historica" class="card" data-workspace-panel="avaliacao-historica">
+<h2>Os 50 ativos: avaliação histórica</h2><p><a href="#entrada">Abrir indicadores e solicitar nova avaliação histórica</a></p>
 <p>Resultado histórico público REST, sem sinal WebSocket nem autorização de entrada. Mostra também os ativos sem hipótese e aqueles que não passaram pela comparação com BTC. O motor PAPER só decide após a vela confirmada.</p>
 <div id="preview-details" class="muted">Aguardando leitura do histórico já armazenado.</div>
 <div id="preview-funnel" class="decision-steps"></div>
@@ -286,8 +375,8 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 </div>
 <div id="preview-rows" class="results" aria-live="polite"></div>
 </section>
-<section class="card" aria-label="Comparação histórica de estratégias">
-<h2>5. Laboratório histórico: compare suas estratégias</h2>
+<section id="comparacao" class="card" data-workspace-panel="comparacao" aria-label="Comparação histórica de estratégias">
+<h2>Comparação histórica</h2>
 <p>Compare rompimento, EMA e a combinação personalizável salva nas mesmas horas arquivadas da Bybit. Os períodos da EMA de referência podem ser editados acima sem salvar; a combinação usa a seleção do último perfil salvo.</p>
 <div class="notice">Comparação retrospectiva por fechamento de 1h, com custos hipotéticos. Toques de stop e alvos não são execuções: não conhecemos sua ordem intrabar nem a liquidação. Não é backtest financeiro validado.</div>
 <label class="check"><input type="checkbox" id="compare-retro"> Usar histórico complementar recuperado depois das decisões</label>
@@ -300,8 +389,8 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <div id="compare-status" class="muted" role="status" aria-live="polite">Execute a comparação quando desejar.</div>
 <div id="compare-results" class="results" aria-live="polite"></div>
 </section>
-<section id="laboratorio" class="card" aria-label="Pesquisa de combinações de indicadores">
-<h2>6. Pesquisa de combinações</h2>
+<section id="laboratorio" class="card" data-workspace-panel="laboratorio" aria-label="Pesquisa de combinações de indicadores">
+<h2>Pesquisa de combinações</h2>
 <p>Compare as matrizes prontas ou monte suas próprias combinações na seção Indicadores. Use a amostra horária arquivada agora ou os 5 minutos complementares já salvos. Não é a pesquisa anual congelada. Usa saídas fixas, sem o trailing opcional do PAPER. Nenhum GET de mercado, alteração de estratégia ou ordem.</p>
 <div class="grid"><label>Matriz de pesquisa<select id="matrix-preset"><option value="original">Original (25 estratégias)</option><option value="swing">Swing / RSI no gatilho (18 estratégias)</option><option value="rsi_filter">RSI somente filtro (20 estratégias)</option><option value="custom">Minhas combinações</option></select></label>
 <label>Stop de pesquisa (bps; 100 = 1%)<input id="matrix-stop" type="number" min="1" max="1000" step="1" placeholder="Usar perfil salvo"></label></div>
@@ -329,8 +418,8 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <div id="lab-archive-results" class="results"></div>
 </div>
 </section>
-<section class="card" aria-labelledby="annual-title">
-<h2 id="annual-title">7. Resultados anuais das estratégias</h2>
+<section class="card" data-workspace-panel="annual-title" aria-labelledby="annual-title">
+<h2 id="annual-title">Resultados anuais das estratégias</h2>
 <p>Consulte os backtests já concluídos. Nenhuma nova simulação é iniciada nesta tela.</p>
 <div class="notice">Pesquisa retrospectiva: 50x, stop de 1,5% do preço, entradas de 1h. O resultado líquido é condicionado às duas ordens intrabar e ao funding observado. Inclui valores estimados de posições ainda abertas; não é saldo de carteira, liquidação comprovada nem garantia de retorno.</div>
 <div class="grid" style="margin-top:12px">

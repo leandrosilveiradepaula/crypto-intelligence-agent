@@ -1,5 +1,9 @@
 # Especificação do produto
 
+## D647 — interface operacional inspirada na Clinia
+
+Decisão PO 09/12: design system compartilhado em desktop e celular; cinco áreas Operação, Financeiro, Decisões, Estratégia, Pesquisa, com telas contextuais. Preservar comportamento, dados e APIs. Tema claro principal e escuro opcional. Sem funções clínicas, cópia de marca ou mudança de motor. Ver docs/ux/CLINIA_CRYPTO_CONTRACT.md.
+
 ## D645 — pausa e retomada operacional PAPER
 
 Expor o controle persistente de novas reservas/fills PAPER no painel existente, com estado real, confirmação, revisão CAS e feedback de erro sem repetição automática. Não fechar posições nem alterar saídas ou perfil. GET somente leitura e POST sob opt-in administrativo separado, sem ampliação de acesso. Ver docs/J5_PAPER_ENTRY_CONTROL_D645.md.

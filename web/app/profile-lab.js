@@ -3,6 +3,58 @@
 (function () {
 "use strict";
 const $ = id => document.getElementById(id);
+
+/* D647: workspace presentation only, never a trading or profile action. */
+const WORKSPACES=Object.freeze({
+ posicoes:["posicoes","operations","Operação PAPER","Acompanhe posições, histórico e controle de novas entradas."],
+ financeiro:["financeiro","finance","Financeiro","Resultados condicionais, custos e funding do diário PAPER."],
+ diagnostico:["diagnostico","decisions","Decisões","Entenda os sinais e filtros do último ciclo concluído."],
+ "avaliacao-historica":["diagnostico","decisions","Avaliação histórica","Pesquisa retrospectiva dos 50 ativos, sem entradas ou ordens."],
+ entrada:["entrada","strategy","Indicadores","Configure a regra e os indicadores das próximas sessões."],
+ saidas:["entrada","strategy","Saídas e alavancagem","Defina margem, stop, alvos, saídas parciais e residual."],
+ carteira:["entrada","strategy","Risco de carteira","Limites opcionais para futuras posições PAPER."],
+ laboratorio:["laboratorio","research","Combinações","Compare indicadores usando dados já armazenados."],
+ comparacao:["laboratorio","research","Comparar estratégias","Examine resultados retrospectivos sem ativar uma estratégia."],
+ "annual-title":["laboratorio","research","Resultados anuais","Consulte relatórios existentes, sem iniciar novas simulações."]
+});
+let activeWorkspace=null;
+function syncWorkspace(moveFocus=false){
+ const hash=location.hash.slice(1);
+ const route=Object.prototype.hasOwnProperty.call(WORKSPACES,hash)?hash:"posicoes";
+ const [primary,group,title,desc]=WORKSPACES[route],changed=route!==activeWorkspace;
+ activeWorkspace=route;
+ for(const node of document.querySelectorAll("[data-workspace-panel]"))node.hidden=node.dataset.workspacePanel!==route;
+ for(const node of document.querySelectorAll("[data-context]"))node.hidden=node.dataset.context!==group;
+ for(const node of document.querySelectorAll("[data-primary-route],[data-context-route]")){
+  const current=node.dataset.primaryRoute===primary||node.dataset.contextRoute===route;
+  if(current)node.setAttribute("aria-current",node.dataset.contextRoute?"page":"location");
+  else node.removeAttribute("aria-current");
+ }
+ $("profile-actions").hidden=group!=="strategy";
+ $("workspace-heading").textContent=title;$("workspace-description").textContent=desc;
+ document.title=title+" · Crypto Intelligence";
+ if(changed&&moveFocus){$("workspace-heading").focus({preventScroll:true});window.scrollTo({top:0,behavior:"instant"});}
+}
+function setWorkspaceTheme(theme){
+ const dark=theme==="dark";
+ document.documentElement.dataset.theme=dark?"dark":"light";
+ $("theme-toggle").textContent=dark?"Tema claro":"Tema escuro";
+ $("theme-toggle").setAttribute("aria-pressed",String(dark));
+}
+function initWorkspace(){
+ let theme="light";try{if(localStorage.getItem("cia-panel-theme")==="dark")theme="dark";}catch(_){}
+ setWorkspaceTheme(theme);
+ $("theme-toggle").addEventListener("click",()=>{
+  const next=document.documentElement.dataset.theme==="dark"?"light":"dark";
+  setWorkspaceTheme(next);try{localStorage.setItem("cia-panel-theme",next);}catch(_){}
+ });
+ window.addEventListener("hashchange",()=>syncWorkspace(true));
+ document.querySelector(".skip-link").addEventListener("click",event=>{
+  event.preventDefault();$("workspace-heading").focus({preventScroll:true});
+  $("workspace-heading").scrollIntoView({block:"start"});
+ });
+ syncWorkspace(false);
+}
 const RESEARCH_INT = ["ema_period","atr_period","extrema_period",
   "quote_volume_period","compression_bars","baseline_bars","cooldown_bars"];
 const RESEARCH_DEC = ["max_atr_ratio","min_quote_volume_ratio"];
@@ -1015,6 +1067,7 @@ async function preview() {
     return;
   }
   $("preview").disabled = true;
+  location.hash="avaliacao-historica";
   $("preview-details").textContent = "Lendo o histórico REAL já armazenado na VPS…";
   $("preview-rows").replaceChildren();
   $("preview-funnel").replaceChildren();
@@ -1439,6 +1492,7 @@ async function startMatrix(){
   }
 }
 document.addEventListener("DOMContentLoaded",()=>{
+  initWorkspace();
   $("save").addEventListener("click",save);
   $("preview").addEventListener("click",preview);
   $("compare-history").addEventListener("click",compareHistoricalStrategies);

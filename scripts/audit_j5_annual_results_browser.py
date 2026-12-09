@@ -93,6 +93,9 @@ def run(out_dir):
                 expect(page.locator("#paper-position-rows")).to_contain_text("Estado não disponível")
                 expect(page.locator("#paper-session-rows > div")).to_have_count(0)
                 assert not calls
+                page.locator('a[data-primary-route="laboratorio"]').click()
+                page.locator('a[data-context-route="annual-title"]').click()
+                expect(page.locator("h1")).to_have_text("Resultados anuais")
                 page.locator("#annual-refresh").click()
                 expect(page.locator("#annual-rows article")).to_have_count(6)
                 expect(page.locator("#annual-metrics")).to_be_visible()
