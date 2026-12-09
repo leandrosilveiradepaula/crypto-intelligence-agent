@@ -12,7 +12,6 @@ import os
 from pathlib import Path
 import re
 import socket
-import stat
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -80,7 +79,7 @@ def target_valid(commit,tree):
 
 def verified_helper(raw):
     require(0<len(raw)<=100000 and hashlib.sha1(
-        b"blob "+str(len(raw)).encode()+b"\\0"+raw).hexdigest()==HELPER_BLOB,
+        b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()==HELPER_BLOB,
         "d651_helper_pin")
     ns={"__name__":"verified_d651_release","__file__":"pinned_d651.py"}
     exec(compile(raw,"pinned_d651.py","exec"),ns)
@@ -135,10 +134,10 @@ class Release:
         return self.old_motor.new_drop()
 
     def new_drop(self):
-        raw=self.old_drop();old=("WorkingDirectory="+str(OLD_MOTOR)+"\\n").encode()
+        raw=self.old_drop();old=("WorkingDirectory="+str(OLD_MOTOR)+"\n").encode()
         require(raw.count(old)==1 and raw.count(str(OLD_MOTOR).encode())==1
                 and raw.count(FLAG.encode())==1,"motor_drop_template")
-        return raw.replace(old,("WorkingDirectory="+str(NEW_MOTOR)+"\\n").encode())
+        return raw.replace(old,("WorkingDirectory="+str(NEW_MOTOR)+"\n").encode())
 
     def files(self):
         h=self.h
@@ -286,10 +285,12 @@ class Release:
         saved,_=self.backup_values()
         require(saved==prefix,"selected_prefix_changed")
         out=self.readback(prefix=prefix)
-        f=self.q.finance_readback(cohorts_limit=128)["funding_capacity"]
-        for panel,key in (("cohorts_used","prefix_cohorts"),
-                          ("positions_used","prefix_positions"),("public_gets_used","prefix_gets")):
-            require(type(f[panel]) is int and f[panel]>=prefix[key],"panel_prefix_regressed")
+        panel=self.panel.snapshot(prefix,new=True)
+        require(panel["profile"]==out["profile_sha256"],"panel_profile_changed")
+        f=panel["finance"]
+        for field,key in (("cohorts","prefix_cohorts"),
+                          ("positions","prefix_positions"),("public_gets","prefix_gets")):
+            require(type(f[field]) is int and f[field]>=prefix[key],"panel_prefix_regressed")
         return out
 
     def rollback(self,prefix,profile):
@@ -378,8 +379,10 @@ def publish(commit,tree):
     h=panel.h;lock=panel.base.d641.LOCK
     os.mkdir(lock,0o700)
     try:
+        release=Release(d651,panel,commit,tree)
+        release.preserved()
         h.stage(NEW_MOTOR,commit,tree)
-        Release(d651,panel,commit,tree).publish()
+        release.publish()
     finally:os.rmdir(lock)
 
 def main():
