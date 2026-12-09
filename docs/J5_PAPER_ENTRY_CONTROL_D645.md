@@ -19,3 +19,7 @@ Testes HTTP locais sobre journal descartável: GET/POST desligado; pause/reload/
 ## Escopo
 
 Não iniciar pesquisa estratégica, não mudar indicadores, stops, margem, alavancagem, funding ou timer; manter D644 selecionada e testemunho existente. A entrega deste código não autoriza ativar o controle nem executar pause/resume no journal operacional.
+
+## Evidência da unidade integrada
+
+Job37eace66b25043aa8c29ffdc3b12f2d9 exit0 no head técnico ee95c098b1dff9adfd4eb13cec914e4df3c99b4d/tree2d8694875530fb623e01c60a2e32f3b074bafd4b:52/52 PASS incluindo HTTP, CAS concorrente, OPEN pendente, guard de fill e saídas, perfis e painel. Cópia SQLite privada via backup read-only do diário operacional:276 intenções,276 eventos,277 outros registros meta preservados byte a byte no conteúdo das linhas; dois transitions só na cópia; leitura real0.0356s, pausa real/perfil intactos, zero GET de mercado/ordens. CI browser e revisão/CI do head final pendentes.

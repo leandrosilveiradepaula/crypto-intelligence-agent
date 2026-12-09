@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## 09/12/2026 — D645 controle operacional de entradas PAPER
+
+Implementada pausa/retomada no painel com o mesmo switch AUTO2, confirmação/CAS e tratamento de resposta perdida. Job37eace66b25043aa8c29ffdc3b12f2d9 exit0 no head técnico ee95c098b1dff9adfd4eb13cec914e4df3c99b4d/tree2d8694875530fb623e01c60a2e32f3b074bafd4b:52/52 PASS incluindo HTTP, CAS concorrente, OPEN pendente, guard de fill e saídas, perfis e painel. Cópia SQLite privada via backup read-only do diário operacional:276 intenções,276 eventos,277 outros registros meta preservados byte a byte no conteúdo das linhas; dois transitions só na cópia; leitura real0.0356s, pausa real/perfil intactos, zero GET de mercado/ordens. CI browser e revisão/CI do head final pendentes. D644 selecionada, testemunho em curso. Release e opt-in do controle separados; sem alteração real, nova estratégia ou custo. Ver docs/J5_PAPER_ENTRY_CONTROL_D645.md.
+
 ## 09/12/2026 — J2/J4/J5/J6 continuidade e menor dependência REST
 
 D643 selecionada e painel validado: 259 fechadas/259 funding, prefixo intacto, cap128/16/128/500. D644 código candidato integra histórico local J1 confirmado com fallback REST por contrato, conserva escopo atual, perfil, sinais, risco e origem. 450 avaliações retrospectivas equivalentes, redução potencial76% dos GETs de preparação; casos de WAL protegido cobertos. Próximo: rollover D643, revisão/CI, instalador único D644 e ensaio PAPER real, depois cliente móvel. Ver docs/J2_LOCAL_WARMUP_D644.md.
