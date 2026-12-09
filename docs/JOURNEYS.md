@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## 09/12/2026 — J2/J4/J5/J6 continuidade e menor dependência REST
+
+D643 selecionada e painel validado: 259 fechadas/259 funding, prefixo intacto, cap128/16/128/500. D644 código candidato integra histórico local J1 confirmado com fallback REST por contrato, conserva escopo atual, perfil, sinais, risco e origem. 450 avaliações retrospectivas equivalentes, redução potencial76% dos GETs de preparação; casos de WAL protegido cobertos. Próximo: rollover D643, revisão/CI, instalador único D644 e ensaio PAPER real, depois cliente móvel. Ver docs/J2_LOCAL_WARMUP_D644.md.
+
 ## 09/12/2026 — J4/J5/J6 capacidade durável e leitura financeira
 
 D642 operacionalmente selecionada, prefixo8 e quota intactos. D643 agrega escala da cadeia, estado atômico, eficiência da validação e UX financeira, worker migratório e testes. Job921e14c7c7494642ad23c6ea46a4606f 103 PASS + cópia real30→128, sem escrita live, 255/259 encerradas reconciliadas. CI/revisão, instalador coordenado, prova de lote pós-D642 e mobile pendentes. Sem nova pesquisa estratégica. Ver docs/J4_DURABLE_FUNDING_D643.md.

@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 09/12/2026 — D644 preparação local por contrato, REST para lacunas
+
+D643 selecionada. Reusar somente janelas WS completas de cada contrato com identidade atual D451, revalidação D316 e relógio/receipts originais; nunca mudar N50 nem fonte de uma vela. REST integral por símbolo faltante/ambíguo, D608 checkpoint, pacing/no-retry preservados. Snapshot exclusivo separado, releitura D462, último fechamento causal e gate3s inalterados. SQLite J1 read-only, cópia privada estável somente sem companions, nunca ignorar WAL ativo. Flag real-only OFF por padrão, nenhum serviço/credencial/perfil novo. Replay9 ciclos450 decisões idênticas e450→108 GETs potenciais; CI, revisão, pacote e prova live separados. Ver docs/J2_LOCAL_WARMUP_D644.md.
+
 ## 09/12/2026 — publicação única D643 sobre D642
 
 Reaproveitar verificadores D641 pinados, com transação explícita do sucessor D642, sem alterar helper anterior. Painel compatível com capacidade30 antes de selecionar128. Preparar estado exclusivo e fixar hashes/counters do prefixo em backup durável sob D539/perfil; trocar guard/manifest, revalidar, marker e drop motor, daemon-reload sem restart motor. Antes do drop, rollback delimitado e retenção do painel compatível. Após drop, nunca reverter; retomar receipt somente com todos os arquivos novos/pins/prefixo íntegros. Seleção parcial ambígua ou órfão conflitante exige revisão, não reset. Gate root/TTY preservado. Ver docs/J4_DURABLE_FUNDING_D643.md.

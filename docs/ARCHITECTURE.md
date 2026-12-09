@@ -1,5 +1,9 @@
 # Arquitetura candidata para a J0
 
+## D644 — fonte local histórica separada do feed de decisão
+
+Leitor J2 consome D316 e journals J1 somente leitura, escolhe janelas completas por contrato atual D451, usa REST original para faltantes e D608 para progresso. Arquivo J2 D644 exclusivo preserva proveniência/digests e é relido na junção D462 com o último fechamento do próprio motor. Cópia temporária estável para WAL dormente sem companions, sem write access a J1. Integração D450/D453 real-only opt-in, sem timer/worker novo. Ver docs/J2_LOCAL_WARMUP_D644.md.
+
 ## D588 — ciclo de publicação independente do runtime
 
 Para coleta anual, separar launcher estável não privilegiado, checkout imutável aprovado e manifesto administrativo atômico. O timer e supervisor D558 conservam agenda, locks, claims, pacing e guards; não criar executor genérico, serviço extra, credencial ou coletor. Atualização futura não requer reescrever ExecStart a cada SHA. Instalação inicial e cada publicação continuam sujeitas ao mecanismo de release autorizado; não usar D588 para contornar política de segurança. Ver docs/J3_STABLE_COLLECTOR_RELEASE_D588.md.

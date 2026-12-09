@@ -1,5 +1,9 @@
 # Plano de validação e gates
 
+## D644 — warmup local causal
+
+Testar identidade launch/escopo, completude, recibos futuros, divergências, digest, snapshot exclusivo/releitura, fallback integral REST e retomada D608 sem retry, WAL protegido ativo/dormente, falta de companions, configuração OFF e join final D462. Comparar decisões com REST no mesmo perfil/horizonte; excluir escopos sem prova retrospectiva, sem usar dados posteriores na admissão real. CI/revisão e release separados; ensaio PAPER deve comprovar origem e GETs efetivos, rollover e ausência de regressão de sinais/posições. Ver docs/J2_LOCAL_WARMUP_D644.md.
+
 ## D589 — Mark Price com evidência diferida
 
 Validar continuação após lacuna interna e vazia, integridade SHA/permit, separação entre observação e cobertura utilizável, retomada sem repetir GET, rate limit, supervisor D558 e latch sem progresso, preflight incompleto, scope inválido, duplicado, corrupção e conflito. CI no SHA exato e aceite real separado; nenhuma mudança no denominador, state ou guards. Ver docs/J3_MARK_GAP_CONTINUITY_D589.md.
