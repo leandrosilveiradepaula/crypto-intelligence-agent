@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 import os
 from unittest import TestCase, skipUnless
+from unittest.mock import patch
 
 from crypto_intelligence_agent import j2_local_warmup_d644 as w
 from crypto_intelligence_agent.bybit_closed_stream_cache import SQLiteOfflineClosedStreamJournal
@@ -123,6 +124,43 @@ class RollingWarmupTests(TestCase):
         self.assertEqual(set(next_history.rolled_symbols),set(targets[2:]))
         for sym in targets[:2]:
             self.assertEqual({c.quality for c in dict(next_history.series)[sym]},{w.REST})
+
+    def test_known_j1_conflict_or_partial_disagreement_requires_rest(self):
+        old=self.capture()
+        targets=sorted(set(old.symbols)-set(old.ws_symbols))
+        self.close_prior(old);self.advance()
+        existing=w.select_local_windows.return_value
+        bar=dict(old.series)[targets[1]][1]
+        def observed(**kwargs):
+            kwargs["rolling_witness"]["conflicted_symbols"]={targets[0]}
+            kwargs["rolling_witness"]["candles"]={
+                (targets[1],bar.open_time_ms):replace(bar,quality=w.WS,
+                    quote_volume=bar.quote_volume+1)}
+            return existing
+        with patch.object(w,"select_local_windows",side_effect=observed):
+            result=self.capture(rolling_history=True)
+        self.assertEqual(result.rest_gets,2)
+        self.assertEqual(set(self.calls[-2:]),set(targets[:2]))
+        self.assertEqual(set(result.rolled_symbols),set(targets[2:]))
+
+    def test_all_ws_rolling_record_after_rest_expires(self):
+        from crypto_intelligence_agent.j2_rolling_warmup_d649 import decode_roll
+        symbol=self.snapshot.symbols[-1]
+        launch=self.launches[symbol]
+        scope=self.scope
+        ws=[]
+        for op in range(self.end-24*H,self.end,H):
+            event=fixture.event(scope,symbol,op)
+            ws.append({"payload":event.payload,"digest":event.digest,
+                "prior_scope_sha256":scope.registry_sha256,"prior_archive_sha256":"a"*64,
+                "prior_capture_ms":op+1000,"epoch_ms":scope.observed_at_ms})
+        bars=decode_roll({"base":None,"ws":ws},symbol=symbol,launch=launch,
+            start=self.end-24*H,end=self.end,as_of=self.end+10_000)
+        self.assertEqual(len(bars),24)
+        self.assertEqual({b.quality for b in bars},{w.WS})
+        with self.assertRaises(DataGapError):
+            decode_roll({"base":None,"ws":ws[1:]},symbol=symbol,launch=launch,
+                start=self.end-24*H,end=self.end,as_of=self.end+10_000)
 
     def test_invalid_proof_rehashed_archive_is_rejected(self):
         first=self.capture()
