@@ -7,7 +7,7 @@ are not today's decision receipt, venue authentication or trade authority.
 """
 from __future__ import annotations
 
-from contextlib import closing
+from contextlib import closing,contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
 from hashlib import sha256
@@ -32,7 +32,7 @@ from .j1_n50_ws_private_cache import (
 from .j2_dynamic_public_n50_d451 import DynamicPublicN50
 from .j2_j4_paper_shutdown_d575 import check_paper_stop
 from .j2_rest_n50_history_d461 import (
-    RestN50History,_canonical,_unique,_name as rest_name,
+    _canonical,_unique,_name as rest_name,
     reopen_frozen_rest_n50_for_research,fetch_closed_rest_rows,
     _progress_identity,_load_rate_limited_progress,_save_rate_limited_progress,
 )
@@ -136,6 +136,56 @@ def _rest_candles(symbol,record,start,end,captured):
         quality=REST) for b in page.candles)
 
 
+def _companions(path):
+    return tuple(path.parent/(path.name+suffix) for suffix in ("-wal","-shm","-journal"))
+
+
+def _present(path):
+    return path.exists() or path.is_symlink()
+
+
+def _stamp(st):
+    return (st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+
+
+@contextmanager
+def _read_db(path,fd,before):
+    """Use SQLite's read snapshot when WAL/SHM already exist.
+
+    A dormant WAL database in a read-only mount cannot create its index.
+    If all companion files are absent, make a private bounded copy of a
+    stable main file and open ONLY that copy as immutable. Never ignore a
+    source WAL, open an original as immutable, or grant J1 write access.
+    """
+    wal,shm,journal=_companions(path)
+    require(not _present(journal),"rollback journal present")
+    active=_present(wal) or _present(shm)
+    if active:
+        require(_present(wal) and _present(shm),"incomplete WAL companions")
+        for aux in (wal,shm):
+            af=_owner_file(path.parent,aux.name);os.close(af)
+        with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True,timeout=2)) as db:
+            db.execute("PRAGMA query_only=ON");db.execute("BEGIN")
+            yield db
+        return
+    with tempfile.TemporaryDirectory(prefix="cia-d644-db-") as d:
+        copy=Path(d)/"history.sqlite"
+        with os.fdopen(os.open(copy,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"wb") as out:
+            os.lseek(fd,0,os.SEEK_SET)
+            remaining=before.st_size
+            while remaining:
+                block=os.read(fd,min(remaining,1024*1024))
+                require(bool(block),"short historical copy")
+                out.write(block);remaining-=len(block)
+            require(not os.read(fd,1),"historical file grew")
+        require(_stamp(os.fstat(fd))==_stamp(before) and _stamp(path.lstat())==_stamp(before)
+                and not any(_present(p) for p in _companions(path)),"historical copy raced")
+        with closing(sqlite3.connect(copy.as_uri()+"?mode=ro&immutable=1",uri=True,timeout=2)) as db:
+            db.execute("PRAGMA query_only=ON");db.execute("BEGIN")
+            require(db.execute("PRAGMA quick_check").fetchone()==("ok",),"historical copy integrity")
+            yield db
+
+
 def _epoch(directory,launches,start,end,as_of):
     """Replay the historical admission at its ORIGINAL clock, not current rank.
 
@@ -164,14 +214,7 @@ def _epoch(directory,launches,start,end,as_of):
     try:
         before=os.fstat(fd)
         require(0<before.st_size<=64*1024*1024,"historical journal size")
-        # Avoid opening an unsafe SQLite companion path. SQLite read-only
-        # may still need the existing WAL/SHM under the service sandbox.
-        for suffix in ("-wal","-shm","-journal"):
-            auxiliary=home/(path.name+suffix)
-            if auxiliary.exists() or auxiliary.is_symlink():
-                af=_owner_file(home,auxiliary.name);os.close(af)
-        with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True,timeout=2)) as db:
-            db.execute("PRAGMA query_only=ON");db.execute("BEGIN")
+        with _read_db(path,fd,before) as db:
             SQLiteOfflineClosedStreamJournal(path)._check_schema(db)
             symbols=tuple(sorted(allowed));marks=",".join("?" for _ in symbols)
             rows=db.execute(

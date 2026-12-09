@@ -80,6 +80,22 @@ class LocalEpochTests(TestCase):
         self.assertEqual(self.read(launches=changed)[0],{})
         self.assertEqual(self.read(as_of=self.end+500)[0],{})
 
+    def test_dormant_readonly_database_uses_private_copy_not_source_sidecars(self):
+        path=self.directory/"ws-confirmed.sqlite"
+        # A fully checkpointed DB can remain in WAL mode without companions.
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+        self.assertFalse(any(w._present(p) for p in w._companions(path)))
+        raw=path.read_bytes();fd=w._owner_file(path.parent,path.name)
+        self.directory.chmod(0o500)
+        try:
+            with w._read_db(path,fd,os.fstat(fd)) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM confirmed").fetchone()[0],47)
+            self.assertEqual(path.read_bytes(),raw)
+            self.assertFalse(any(w._present(p) for p in w._companions(path)))
+        finally:
+            os.close(fd);self.directory.chmod(0o700)
+
     def test_corrupt_epoch_falls_back_and_no_partial_rows_escape(self):
         p=self.directory/w.FILE_NAME
         original=p.read_bytes();p.write_bytes(original[:-1]+b"!")
