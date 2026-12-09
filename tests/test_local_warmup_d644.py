@@ -87,10 +87,13 @@ class LocalEpochTests(TestCase):
             db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
         self.assertFalse(any(w._present(p) for p in w._companions(path)))
         raw=path.read_bytes();fd=w._owner_file(path.parent,path.name)
+        scratch=self.root/"j2";scratch.mkdir(mode=0o700)
         self.directory.chmod(0o500)
         try:
-            with w._read_db(path,fd,os.fstat(fd)) as db:
+            with w._read_db(path,fd,os.fstat(fd),scratch=scratch) as db:
                 self.assertEqual(db.execute("SELECT count(*) FROM confirmed").fetchone()[0],47)
+                self.assertEqual(len(list(scratch.glob("cia-d644-db-*"))),1)
+            self.assertEqual(list(scratch.iterdir()),[])
             self.assertEqual(path.read_bytes(),raw)
             self.assertFalse(any(w._present(p) for p in w._companions(path)))
         finally:

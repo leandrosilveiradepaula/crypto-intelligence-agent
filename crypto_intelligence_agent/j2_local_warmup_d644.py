@@ -149,7 +149,7 @@ def _stamp(st):
 
 
 @contextmanager
-def _read_db(path,fd,before):
+def _read_db(path,fd,before,*,scratch=None):
     """Use SQLite's read snapshot when WAL/SHM already exist.
 
     A dormant WAL database in a read-only mount cannot create its index.
@@ -168,7 +168,13 @@ def _read_db(path,fd,before):
             db.execute("PRAGMA query_only=ON");db.execute("BEGIN")
             yield db
         return
-    with tempfile.TemporaryDirectory(prefix="cia-d644-db-") as d:
+    # ProtectSystem=strict does not guarantee /tmp is writable. The real
+    # motor passes its existing private J2 directory as scratch.
+    if scratch is not None:
+        scratch=_safe_directory(scratch)
+        require(scratch!=path.parent and path.parent not in scratch.parents,
+                "scratch cannot be inside source epoch")
+    with tempfile.TemporaryDirectory(prefix="cia-d644-db-",dir=scratch) as d:
         copy=Path(d)/"history.sqlite"
         with os.fdopen(os.open(copy,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"wb") as out:
             os.lseek(fd,0,os.SEEK_SET)
@@ -186,7 +192,7 @@ def _read_db(path,fd,before):
             yield db
 
 
-def _epoch(directory,launches,start,end,as_of):
+def _epoch(directory,launches,start,end,as_of,*,scratch=None):
     """Replay the historical admission at its ORIGINAL clock, not current rank.
 
     This reader is only for historical candles. It cannot admit a subscriber.
@@ -214,7 +220,7 @@ def _epoch(directory,launches,start,end,as_of):
     try:
         before=os.fstat(fd)
         require(0<before.st_size<=64*1024*1024,"historical journal size")
-        with _read_db(path,fd,before) as db:
+        with _read_db(path,fd,before,scratch=scratch) as db:
             SQLiteOfflineClosedStreamJournal(path)._check_schema(db)
             symbols=tuple(sorted(allowed));marks=",".join("?" for _ in symbols)
             rows=db.execute(
@@ -241,7 +247,7 @@ def _epoch(directory,launches,start,end,as_of):
     return admission.file_digest_sha256,proof,tuple(out)
 
 
-def select_local_windows(*,root,launches,end,hours,as_of,stop_requested=None):
+def select_local_windows(*,root,launches,end,hours,as_of,stop_requested=None,scratch=None):
     """Bounded read-only source selection. No local partial window is returned."""
     require(type(launches) is dict and len(launches)==50 and all(
         type(s) is str and re.fullmatch(r"[A-Z0-9]{1,28}USDT",s)
@@ -263,7 +269,7 @@ def select_local_windows(*,root,launches,end,hours,as_of,stop_requested=None):
     for _,path in candidates:
         check_paper_stop(stop_requested)
         try:
-            key,proof,rows=_epoch(path,launches,start,end,as_of)
+            key,proof,rows=_epoch(path,launches,start,end,as_of,scratch=scratch)
         except (DataValidationError,DataGapError,OSError,sqlite3.DatabaseError,
                 ValueError,TypeError,KeyError,UnicodeError,OverflowError):
             rejected+=1
@@ -389,7 +395,7 @@ def capture_local_n50(*,snapshot,private_j2_directory,history_hours,
                 and set(old.symbols)==set(launches))
         return old
     local,proofs,rejected=select_local_windows(root=J1_ROOT,launches=launches,end=end,
-        hours=history_hours,as_of=started,stop_requested=stop_requested)
+        hours=history_hours,as_of=started,stop_requested=stop_requested,scratch=home)
     identity=_progress_identity(snapshot,end,history_hours)
     records=_load_rate_limited_progress(home,identity,started)
     resumed=set(records);gets=0;rows={}
