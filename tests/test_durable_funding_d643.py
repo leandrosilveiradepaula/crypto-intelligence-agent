@@ -101,14 +101,15 @@ class LimitsTests(TestCase):
     def test_closed_result_when_active_and_unknown_when_any_closed_gap(self):
         a=larger(128);state=batch(0)
         data=FinancePanelTests().report()
-        data["funding"]={"resolved_closed_positions":2,"outside_frozen_cohort_closed":0,
+        data["positions"]=4;data["position_results"]={"closed":3,"winner":1,"loser":2,"open":1}
+        data["funding"]={"resolved_closed_positions":3,"outside_frozen_cohort_closed":0,
             "pending_requests":0,"covered_subset_conditional_net_after_funding_low_quote":"-2.01",
             "covered_subset_conditional_net_after_funding_high_quote":"-2.00",
             "cohorts":[{"plan_sha256":x,"frozen_positions":1} for x in (A,B,state.plan_sha256)]}
         args=dict(directory=Path("paper"),bankroll=Decimal(200),funding_directory=Path("ev"))
         for gap in (False,True):
-            f={**data["funding"],"outside_frozen_cohort_closed":1 if gap else 0,
-                "resolved_closed_positions":1 if gap else 2}
+            f={**data["funding"],"pending_requests":1 if gap else 0,
+                "resolved_closed_positions":2 if gap else 3}
             with patch.object(sup,"read_activation",return_value=a), \
                  patch.object(roll,"read_states",return_value=(state,)), \
                  patch("crypto_intelligence_agent.j4_paper_portfolio_finance_d619.read_portfolio",
