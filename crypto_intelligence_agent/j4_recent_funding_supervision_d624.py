@@ -80,7 +80,8 @@ def decode_activation(raw):
                      and _SHA.fullmatch(p["primary_batch_sha256"])
                      and type(p["supplemental_plan_sha256s"]) is list
                      and bool(p["supplemental_plan_sha256s"]))
-            from .j4_funding_cohorts_d635 import validate_plan_chain
+            from .j4_funding_cohorts_d635 import LEGACY_MAX_COHORTS,validate_plan_chain
+            _require(1+len(p["supplemental_plan_sha256s"])<=LEGACY_MAX_COHORTS)
             validate_plan_chain((p["plan_sha256"],*p["supplemental_plan_sha256s"]))
             if p["schema"]==ROLLING_ACTIVATION_SCHEMA:
                 from .j4_rolling_funding_d640 import validate_policy

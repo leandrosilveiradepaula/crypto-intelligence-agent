@@ -15,7 +15,9 @@ from pathlib import Path
 from . import j4_recent_funding_supervision_d624 as sup
 from .j3_long_history_d528 import canonical
 from .j4_automatic_entry_materializer_d448 import _atomic_private_write, _read_owner_bytes
-from .j4_funding_cohorts_d635 import MAX_COHORTS, read_cohorts, validate_plan_chain
+from .j4_funding_cohorts_d635 import (
+    LEGACY_MAX_COHORTS, MAX_COHORTS, read_cohorts, validate_plan_chain,
+)
 from .j4_paper_recent_funding_d621 import (
     MAX_POSITIONS, _closed, _window, assess_recent_funding, confirm_frozen_inventory,
     decode_frozen_plan, frozen_plan, persist_frozen_plan,
@@ -25,7 +27,10 @@ from .market_data import DataValidationError
 
 STATE_HOME = Path("/var/lib/cia-collection-supervisor")
 SCHEMA = "d640-rolling-funding-state-v1"
-MAX_STATE_BYTES = 65536
+MAX_STATE_BYTES = 2*1024*1024
+# Keep the former authorization ceiling; changing chain capacity cannot
+# implicitly increase the number of public requests permitted.
+MAX_AUTHORIZED_GETS = LEGACY_MAX_COHORTS*sup.MAX_BATCHES*50
 
 
 def require(ok):
@@ -34,7 +39,9 @@ def require(ok):
 
 
 def base_plans(activation):
-    return validate_plan_chain((activation["plan_sha256"], *activation["supplemental_plan_sha256s"]))
+    plans=(activation["plan_sha256"], *activation["supplemental_plan_sha256s"])
+    require(len(plans)<=LEGACY_MAX_COHORTS)
+    return validate_plan_chain(plans)
 
 
 def validate_policy(activation):
@@ -46,11 +53,18 @@ def validate_policy(activation):
     hashes = policy["base_supplemental_batch_sha256s"]
     require(type(hashes) is list and len(hashes) == len(base)-1 and
             all(type(x) is str and sup._SHA.fullmatch(x) for x in hashes))
+    # Read old v3 policies unchanged, including any redundant legacy cap.
+    # Above the previous ceiling, a cohort cap cannot exceed the approved
+    # position budget (one position is the minimum size of a cohort).
+    positions=policy["max_new_positions"]
+    require(type(positions) is int and 1<=positions<=MAX_POSITIONS)
+    cohort_limit=min(MAX_COHORTS-len(base),
+                     max(LEGACY_MAX_COHORTS-len(base),positions))
     for key, limit in (
-        ("max_new_cohorts", MAX_COHORTS-len(base)),
+        ("max_new_cohorts", cohort_limit),
         ("max_positions_per_cohort", MAX_POSITIONS),
         ("max_new_positions", MAX_POSITIONS),
-        ("max_public_gets", MAX_COHORTS*sup.MAX_BATCHES*50),
+        ("max_public_gets", MAX_AUTHORIZED_GETS),
     ):
         value = policy[key]
         require(type(value) is int and 1 <= value <= limit)
@@ -106,8 +120,10 @@ def _validate_states(activation, bases, states):
 
 def encode_states(activation, bases, states):
     _validate_states(activation, bases, states)
-    return canonical({"schema": SCHEMA, "authorization_sha256": authorization_digest(activation),
-                      "batches": [asdict(s) for s in states]})
+    raw=canonical({"schema": SCHEMA, "authorization_sha256": authorization_digest(activation),
+                   "batches": [asdict(s) for s in states]})
+    require(len(raw)<=MAX_STATE_BYTES)
+    return raw
 
 
 def decode_states(raw, activation, bases):
@@ -218,7 +234,7 @@ def _write(home, activation, previous, states):
     home = _private_directory(home)
     require(sup.read_activation() == activation and read_states(home, activation) == previous)
     raw = encode_states(activation, base_states(home, activation), states)
-    _atomic_private_write(home, state_name(activation), raw)
+    _atomic_private_write(home, state_name(activation), raw, max_bytes=MAX_STATE_BYTES)
     return read_states(home, activation)
 
 
@@ -243,9 +259,7 @@ def prepare_next(home, activation, states, *, evidence_home, paper_home, cutoff)
     # positions. Recheck immutable closed traces even if other positions
     # advanced. The normal tick rechecks the entire chain before any GET.
     latest, _ = sup.read_traces(paper_home)
-    for rows, _, _, _ in cohorts:
-        confirm_frozen_inventory(rows, latest)
-    confirm_frozen_inventory(selected, latest)
+    confirm_frozen_inventory(tuple(t for rows,_,_,_ in cohorts for t in rows)+selected,latest)
     require(sup.read_activation() == activation and read_states(home, activation) == states)
     persisted, _ = persist_frozen_plan(evidence_home, raw)
     require(persisted == digest)
@@ -283,3 +297,41 @@ def authorized_plan_chain(activation, *, home=STATE_HOME):
     if activation["schema"] == sup.ROLLING_ACTIVATION_SCHEMA:
         return plan_chain(home, activation)
     return validate_plan_chain((activation["plan_sha256"], *activation.get("supplemental_plan_sha256s", ())))
+
+
+def capacity_summary(activation, states, funding):
+    """Read-only quota projection from the *same* checked finance cohort chain.
+
+    Caller compares the exact activation and state before/after the report.
+    No plan IDs, authorization hashes or private paths are returned.
+    """
+    policy=validate_policy(activation)
+    plans=(*base_plans(activation),*(x.plan_sha256 for x in states))
+    details=funding.get("cohorts")
+    require(type(details) is list and len(details)==len(plans)
+            and all(type(x) is dict for x in details)
+            and tuple(x.get("plan_sha256") for x in details)==plans)
+    counts=tuple(x.get("frozen_positions") for x in details[len(base_plans(activation)):])
+    require(all(type(n) is int and 1<=n<=policy["max_positions_per_cohort"] for n in counts))
+    used=sum(counts)
+    require(used<=policy["max_new_positions"])
+    mode=states[-1].mode if states else "complete"
+    left_cohorts=policy["max_new_cohorts"]-len(states)
+    left_positions=policy["max_new_positions"]-used
+    left_gets=remaining_gets(activation,states)
+    require(left_cohorts>=0 and left_gets>=0)
+    if mode in ("halted","complete_with_gaps"):
+        status="blocked"
+    elif left_gets==0 and mode in ("ready","complete"):
+        status="capacity_exhausted"
+    elif mode!="complete":
+        status="processing"
+    elif min(left_cohorts,left_positions,left_gets)==0:
+        status="capacity_exhausted"
+    else:
+        status="available"
+    return {"status":status,"batch_mode":mode,
+            "cohorts_used":len(states),"cohorts_limit":policy["max_new_cohorts"],
+            "positions_used":used,"positions_limit":policy["max_new_positions"],
+            "public_gets_used":policy["max_public_gets"]-left_gets,
+            "public_gets_limit":policy["max_public_gets"]}

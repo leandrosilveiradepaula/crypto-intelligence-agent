@@ -25,6 +25,11 @@ FINANCE={"schema_version":"d637-owner-paper-finance-v1","orders_sent":False,
          "realized_cashflow_drawdown_quote":"23","funding_evidence_configured":True,
          "funding_resolved_closed_positions":219,"funding_pending_requests":17,
          "funding_rolling_enabled":True,"funding_outside_frozen_cohort_closed":4,
+         "funding_capacity":{"status":"available","batch_mode":"complete","cohorts_used":8,
+            "cohorts_limit":128,"positions_used":13,"positions_limit":128,
+            "public_gets_used":13,"public_gets_limit":500},
+         "closed_conditional_net_after_funding_low_quote":None,
+         "closed_conditional_net_after_funding_high_quote":None,
          "conditional_cashflow_after_funding_low_quote":None,
          "conditional_cashflow_after_funding_high_quote":None}
 ASSETS={"/":("profile-lab.html","text/html; charset=utf-8"),
@@ -142,6 +147,9 @@ def run(out_dir):
                     expect(page.locator("#finance-status")).to_contain_text("17 consultas pendentes")
                     expect(page.locator("#finance-status")).to_contain_text("Funding incremental autorizado")
                     expect(page.locator("#finance-status")).to_contain_text("4 posições encerradas ainda fora dos lotes")
+                    expect(page.locator("#finance-metrics")).to_contain_text("Líquido condicional das encerradas")
+                    expect(page.locator("#finance-metrics")).to_contain_text("8 / 128")
+                    expect(page.locator("#finance-metrics")).to_contain_text("13 / 500")
                     page.locator("#financeiro").screenshot(path=str(out_dir/f"finance-{width}.png"))
                     page.locator("#p-stop_roi").fill("25.12345678")
                     page.locator("#p-target-count").select_option("1")

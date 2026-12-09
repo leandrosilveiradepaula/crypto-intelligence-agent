@@ -324,9 +324,15 @@ def _read_owner_bytes(home: Path, name: str, limit: int) -> bytes:
     return raw
 
 
-def _atomic_private_write(home: Path, name: str, raw: bytes) -> None:
-    """Caller holds D425 single-writer lock; atomic replace, mode 0600."""
-    if (not 2 <= len(raw) <= _MAX_MANIFEST_BYTES
+def _atomic_private_write(home: Path, name: str, raw: bytes, *,
+                          max_bytes: int = _MAX_MANIFEST_BYTES) -> None:
+    """Atomic replace, mode 0600; caller holds the relevant single-writer lock.
+
+    Legacy callers retain the same manifest limit. The rolling funding state
+    uses an explicit larger bound, never an unbounded write.
+    """
+    if (type(max_bytes) is not int or not _MAX_MANIFEST_BYTES<=max_bytes<=2*1024*1024
+            or not 2 <= len(raw) <= max_bytes
             or "/" in name or "\\" in name or name.startswith(".")):
         raise DataValidationError("D448 output bounds invalid")
     target = home / name
