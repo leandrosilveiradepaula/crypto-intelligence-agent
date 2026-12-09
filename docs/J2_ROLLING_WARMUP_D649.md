@@ -53,7 +53,7 @@ O primeiro ensaio focal no predecessor afc9b279c81057144f1d2f7ca4a5139f23449f8c
 passou cinco testes novos e nove regressões D644; a bateria mista teve
 dois nomes de módulos inválidos e excedeu timeout, não representa aceite
 da suíte. Job 80939637ef184b678aab40cb77cbbbd6 disparado no head técnico
-corrigido df9843a13796350ddd266b7008c749f936cc3971, conclusão a confirmar.
+corrigido df9843a13796350ddd266b7008c749f936cc3971, exit0: 36 testes PASS em 225,526s. A versão técnica dos arquivos de runtime não mudou nas adições de preflight.
 
 ## Gate e próxima ação
 
@@ -69,3 +69,24 @@ e bytes/counters do funding. Não resetar o estado nem reiniciar o
 motor; root/TTY e rollover natural sob locks existentes. Confirmar
 coorte PAPER real e continuidade após publicação. Não repetir D648.
 Gate visual/móvel separado da CI. Nenhuma ordem real e custo zero.
+
+## D650 — compatibilidade do sucessor, verificada no servidor
+
+Job 4545999f29f846f79a2f01615dde85e5 exit0 em
+e316b2b1cbf30121f4c380bd877e90c85c44aceb: preflight real somente
+leitura, runtime D644 verdadeiro, prefixo e estado 11 coortes/19
+posições/19 GETs preservados, zero OPEN pendente, elegível para seleção
+flat/held compatível; arquivo de estado e perfil inalterados, zero
+GET de mercado/ordens. O preflight ancora o recibo D644 e sua
+autorização no recibo D643 anterior. Não é autorização de publicação.
+Job 5af6654e669a436c8025eaab0d5e9787 exit0 em
+917e5a48f55e2366aedb7225b8db9508f2484504: 14 testes PASS
+(recibo/digest alterado, prefixo fora dos limites, alteração de
+autorização, regressões de transação e financiamento). Nenhuma mutação
+operacional. D644/D648 permanecem instaladas. PR #864 agrega a
+correção, preflight e evidências; CI final/revisão e instalador único
+ainda pendentes. PR #863 (interface) tem CI verde no head
+63dd640e3227c8e1266fad50ab487cbac5713c09, ainda draft; não confundir
+com publicação ou aceite visual. A escolha técnica é preservar a
+sequência de publicação descrita acima, sem exigir comandos separados
+ao PO enquanto o pacote não estiver pronto.
