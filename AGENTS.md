@@ -20,6 +20,8 @@ Antes de encerrar, verificar e registrar: (a) existe outra tarefa segura e acess
 
 **Sem execução assíncrona fictícia:** após o fim da resposta não há continuidade automática sem executor/automação real.
 
+**Coordenação com o supervisor de coleta:** não manter jobs administrativos residentes (`agente-financeiro-admin-*.service`) atravessando janelas do supervisor. Mesmo leitura pura é classificada como `competing_service` pelo guard D558. Para homologação contínua, preferir leituras pontuais e agendadas sem serviço administrativo residente; confirmar ausência de concorrentes antes do próximo tick. Cancelar somente o próprio job de observação quando causar disputa, preservar seu log e nunca afrouxar o guard, forçar GET, reiniciar o motor ou cancelar outro serviço para contornar o bloqueio.
+
 ## Gates humanos
 Exigem autorização: mudança material de produto; gastos adicionais; ampliação sensível de acesso; exclusão/perda de dados; migrations e releases de produção sujeitos a gate; ativação de negociação real ou execução de ordens. Merges sem produção podem ser executados autonomamente depois de revisão, CI/aceite e head SHA exato verificados. Não habilitar auto-merge indiscriminado.
 
