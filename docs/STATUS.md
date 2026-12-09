@@ -1,5 +1,17 @@
 # STATUS — Crypto Intelligence Agent
 
+## 09/12/2026 — D643 runtime operacional, D644 gate final
+
+Rollover D643 confirmado, preflight D644 real apto com histórico9 lotes/17 posições/17 GETs idêntico. J1 14UTC50/50, painel9/9 rotas200. Motor ainda teve abstenções REST; D644 permanece próxima publicação. CI Windows falhou apenas no hash do checkout CRLF; corrigido teste sem tocar produção. Cliente móvel e prova de coorte D644 pendentes. Histórico anual quase completo mas halted/no_progress, pesquisa estratégica adiada. Zero ordens/custo.
+
+## 09/12/2026 — D644 pacote motor-only validado
+
+93 testes PASS e preflight/repin simulado sobre estado real9 coortes/17 posições/17 GETs. Painel/supervisor/guard e autorização D643 preservados; nenhuma migração. CI final, rollover D643 e publicação local pendentes. Ver docs/J2_LOCAL_WARMUP_D644.md.
+
+## 09/12/2026 — D643 selecionada; D644 código candidato
+
+D643 painel ativo,259/259 fechadas reconciliadas,9/128 lotes e17/500 GETs, histórico preservado. Motor D643 selecionado sem restart, rollover ainda não comprovado. D644 reuso de WS local por contrato e fallback REST, replay9 ciclos/450 avaliações equivalentes,76% redução potencial de GETs de warmup; testes novos9/9 e regressões verdes. CI/revisão e instalador D644 pendentes; não selecionada. Mobile cliente pendente. Zero ordens/custo.
+
 ## 09/12/2026 — D643 pacote coordenado preparado
 
 116/116 testes owner PASS e preflight real compatível, instalador único com migração 30→128 preservando 16/128/500, histórico e motor. Painel compatível primeiro; recuperação pós-fronteira por receipt comprovada em fixture. D642 segue ativa; dez registros horários N50 completos na janela consultada. CI/revisão e seleção administrativa D643 pendentes; primeiro lote pós-D642 e cliente móvel ainda não comprovados. Sem ordens/custo.

@@ -40,6 +40,7 @@ from .j4_private_paper_ws_operator_d425 import (
 )
 from .market_data import DataGapError, DataValidationError
 from .j2_rest_n50_history_d461 import RestN50History
+from .j2_local_warmup_d644 import LocalN50History
 from .j2_rest_ws_causal_warmup_d462 import (
     CAUSAL_REJECTION_REASONS, CausalWarmupRejected,
     read_causal_rest_warmup_ws_cohort,
@@ -218,7 +219,7 @@ class PublicPaperCycle:
         config: PaperPublicCycleConfig,
         contract_for_quote: Callable[[BybitTickerQuote], PaperLinearContractFixture],
         risk_for_quote: Callable[[BybitTickerQuote], PaperRiskObservation],
-        historical_rest_warmup: RestN50History | None = None,
+        historical_rest_warmup: RestN50History | LocalN50History | None = None,
     ):
         if (type(scope) is not OfflineReviewedStreamScope
                 or not 1 <= len(scope.contracts) <= _MAX_COHORT
@@ -229,7 +230,7 @@ class PublicPaperCycle:
                 or not isinstance(private_paper_directory, Path)
                 or not callable(contract_for_quote) or not callable(risk_for_quote)
                 or (historical_rest_warmup is not None
-                    and (type(historical_rest_warmup) is not RestN50History
+                    and (type(historical_rest_warmup) not in (RestN50History,LocalN50History)
                          or historical_rest_warmup.scope_sha256 != scope.registry_sha256
                          or historical_rest_warmup.snapshot_file is None))):
             raise DataValidationError("D449 typed independent public cohort and PAPER inputs required")
@@ -730,7 +731,9 @@ class PublicPaperCycle:
                 "event_counts": dict(sorted(self._counts.items())),
                 "risk_diagnostics_d639":{k:self._risk_diagnostics.get(k,0)
                                          for k in sorted(D639_RISK_COUNTERS)},
-                "historical_rest_warmup_enabled": self._rest_warmup is not None,
+                "historical_rest_warmup_enabled": (self._rest_warmup is not None and
+                    (type(self._rest_warmup) is not LocalN50History or len(self._rest_warmup.ws_symbols)<50)),
+                **({"historical_local_warmup_enabled":True} if type(self._rest_warmup) is LocalN50History else {}),
                 "paper_demo_depth_assumption_enabled": self._config.paper_demo_ignore_book_depth,
                 "marketwide_n50_independently_verified": False,
                 "financial_backtest_approved": False,

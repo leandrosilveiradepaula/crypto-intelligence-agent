@@ -26,6 +26,7 @@ from .j2_bybit_closed_research_bridge import BybitClosedResearchSeries
 from .j2_rest_n50_history_d461 import (
     RestN50History, reopen_frozen_rest_n50_for_research,
 )
+from .j2_local_warmup_d644 import LocalN50History,reopen as reopen_local_history
 from .j4_private_paper_ws_operator_d425 import _owner_file
 from .market_data import ClosedCandle, DataGapError, DataValidationError
 
@@ -40,13 +41,19 @@ class CausalRestWsResearch:
     rest_warmup_count: int
     ws_confirmed_close_count: int
     last_ws_received_ms: int
-    historical_rest_snapshot_sha256: str
+    historical_rest_snapshot_sha256: str | None
     ws_confirmed_event_sha256: str
+    historical_local_snapshot_sha256: str | None = None
+    historical_ws_count: int = 0
 
     def sanitized_report(self) -> dict:
         return {
-            "schema_version": "d462-causal-rest24-ws1-closed-hour-v1",
-            "status": "causal_rest_warmup_and_ws_close_validated_for_paper_research",
+            "schema_version": ("d644-causal-historical-warmup-ws-close-v1"
+                               if self.historical_local_snapshot_sha256 else
+                               "d462-causal-rest24-ws1-closed-hour-v1"),
+            "status": ("causal_local_history_and_ws_close_validated_for_paper_research"
+                       if self.historical_local_snapshot_sha256 else
+                       "causal_rest_warmup_and_ws_close_validated_for_paper_research"),
             "symbol": self.series.candles[-1].symbol,
             "rest_historical_candles": self.rest_warmup_count,
             "post_ack_ws_confirmed_candles": self.ws_confirmed_close_count,
@@ -55,6 +62,9 @@ class CausalRestWsResearch:
             "last_ws_event_sha256": self.ws_confirmed_event_sha256,
             "combined_research_sha256": self.series.journal_digest_sha256,
             "historical_and_live_sources_distinct": True,
+            **({"historical_ws_candles":self.historical_ws_count,
+                "local_snapshot_sha256":self.historical_local_snapshot_sha256}
+               if self.historical_local_snapshot_sha256 else {}),
             "source_authenticated": False,
             "native_protective_orders": False,
             "orders_sent": False,
@@ -80,7 +90,7 @@ class CausalWarmupRejected(DataGapError):
         super().__init__("D566 causal REST/WS cohort rejected: " + reason)
 
 
-def _join_receipts(*, history: RestN50History, scope: OfflineReviewedStreamScope,
+def _join_receipts(*, history: RestN50History | LocalN50History, scope: OfflineReviewedStreamScope,
                    journal_path: Path, open_ms: int, receipts: dict[str, int],
                    full_cohort: bool) -> dict[str, CausalRestWsResearch]:
     """One immutable archive decode and one SQLite read transaction.
@@ -89,7 +99,8 @@ def _join_receipts(*, history: RestN50History, scope: OfflineReviewedStreamScope
     shared read is not a cache across cohorts or a replacement for receipt
     validation. No network, no position writes, no tolerance change.
     """
-    if (type(history) is not RestN50History
+    local=type(history) is LocalN50History
+    if (type(history) not in (RestN50History,LocalN50History)
             or type(scope) is not OfflineReviewedStreamScope
             or not isinstance(journal_path, Path)
             or type(receipts) is not dict
@@ -114,7 +125,8 @@ def _join_receipts(*, history: RestN50History, scope: OfflineReviewedStreamScope
                    or history.captured_at_ms >= t for s, t in receipts.items())):
         raise CausalWarmupRejected("input")
     try:
-        frozen = reopen_frozen_rest_n50_for_research(
+        reader=reopen_local_history if local else reopen_frozen_rest_n50_for_research
+        frozen = reader(
             private_j2_directory=history.snapshot_file.parent,
             filename=history.snapshot_file.name,
         )
@@ -124,15 +136,18 @@ def _join_receipts(*, history: RestN50History, scope: OfflineReviewedStreamScope
                 or frozen.source_mode != history.source_mode
                 or frozen.symbols != history.symbols
                 or frozen.captured_at_ms != history.captured_at_ms
-                or frozen.history_hours != history.history_hours):
+                or frozen.history_hours != history.history_hours
+                or (local and (frozen!=history or dict(frozen.launches)!={
+                    s:m.launch_time_ms for s,m in members.items()}))):
             raise CausalWarmupRejected("archive")
     except (DataGapError, DataValidationError, OSError) as exc:
         raise CausalWarmupRejected("archive") from exc
     all_bars = dict(frozen.series)
     for symbol in receipts:
         bars = all_bars[symbol]
+        expected=_WS if local and symbol in frozen.ws_symbols else _REST
         if (len(bars) != history.history_hours or bars[-1].close_time_ms + 1 != open_ms
-                or any(c.quality != _REST for c in bars)
+                or any(c.quality != expected for c in bars)
                 or any(y.open_time_ms != x.open_time_ms + HOUR_MS
                        for x, y in zip(bars, bars[1:]))):
             raise CausalWarmupRejected("archive")
@@ -203,30 +218,34 @@ def _join_receipts(*, history: RestN50History, scope: OfflineReviewedStreamScope
             base_volume=Decimal(data["volume_base"]),
             quote_volume=Decimal(data["turnover_usdt"]), quality=_WS,
         )
+        historical_ws=local and symbol in frozen.ws_symbols
         combined = sha256(json.dumps({
-            "schema": "d462-rest24-plus-postack-ws1-v1",
+            "schema": "d644-historical-plus-postack-ws1-v1" if local else "d462-rest24-plus-postack-ws1-v1",
             "scope": scope.registry_sha256,
             "symbol": symbol,
-            "rest_history_sha256": frozen.digest_sha256,
+            ("local_history_sha256" if local else "rest_history_sha256"): frozen.digest_sha256,
             "ws_payload_sha256": digest,
             "ws_open_ms": open_ms,
             "ws_received_ms": received_ms,
         }, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
         output[symbol] = CausalRestWsResearch(
             series=BybitClosedResearchSeries(
-                tuple(all_bars[symbol]) + (ws,), combined, registry, _STATUS,
+                tuple(all_bars[symbol]) + (ws,), combined, registry,
+                "research_only_public_closed_series" if historical_ws else _STATUS,
             ),
-            rest_warmup_count=history.history_hours,
+            rest_warmup_count=0 if historical_ws else history.history_hours,
             ws_confirmed_close_count=1,
             last_ws_received_ms=received_ms,
-            historical_rest_snapshot_sha256=frozen.digest_sha256,
+            historical_rest_snapshot_sha256=None if local else frozen.digest_sha256,
             ws_confirmed_event_sha256=digest,
+            historical_local_snapshot_sha256=frozen.digest_sha256 if local else None,
+            historical_ws_count=history.history_hours if historical_ws else 0,
         )
     return output
 
 
 def read_causal_rest_warmup_ws_close(
-    *, history: RestN50History,
+    *, history: RestN50History | LocalN50History,
     scope: OfflineReviewedStreamScope,
     journal_path: Path, symbol: str,
     open_ms: int, received_ms: int,
@@ -246,7 +265,7 @@ def read_causal_rest_warmup_ws_close(
 
 
 def read_causal_rest_warmup_ws_cohort(
-    *, history: RestN50History, scope: OfflineReviewedStreamScope,
+    *, history: RestN50History | LocalN50History, scope: OfflineReviewedStreamScope,
     journal_path: Path, open_ms: int, receipts: dict[str, int],
 ) -> dict[str, CausalRestWsResearch]:
     """D566: atomic all-50 preparation, no partial cohort ever returned."""

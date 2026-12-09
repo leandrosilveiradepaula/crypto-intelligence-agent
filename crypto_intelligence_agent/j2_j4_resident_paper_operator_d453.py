@@ -285,6 +285,7 @@ def run_resident_paper_observer(
     serialize_rest_with_history: bool = False,
     observe_public_risk_tiers: bool = False,
     observe_held_during_warmup: bool = False,
+    reuse_local_history: bool = False,
 ) -> dict:
     """Repeat real D451/D450 + D452 across leases with fail-closed held fallback.
 
@@ -320,6 +321,9 @@ def run_resident_paper_observer(
     progress = PaperPrimaryProgress()
     last_held = held_summary(None)
     offline = primary_lease is not None or held_fallback_lease is not None
+    if type(reuse_local_history) is not bool or (reuse_local_history and (
+            offline or not auto_capture_rest_warmup or not serialize_rest_with_history)):
+        raise DataValidationError("D644 real-only coordinated local history opt-in required")
     if type(observe_held_during_warmup) is not bool or (offline and observe_held_during_warmup):
         raise DataValidationError("D626 real-only held warmup observation flag")
     if (type(observe_public_risk_tiers) is not bool or (observe_public_risk_tiers and not serialize_rest_with_history)):
@@ -351,6 +355,7 @@ def run_resident_paper_observer(
             **({"serialize_rest_with_history":True} if serialize_rest_with_history else {}),
             **({"observe_public_risk_tiers":True} if observe_public_risk_tiers else {}),
             **({"observe_held_during_warmup":True} if observe_held_during_warmup else {}),
+            **({"reuse_local_history":True} if reuse_local_history else {}),
         )
         held_fallback_lease = lambda: run_held_paper_without_n50(
             private_paper_directory=home,
