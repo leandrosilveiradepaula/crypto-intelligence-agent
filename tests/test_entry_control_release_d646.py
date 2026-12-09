@@ -47,6 +47,8 @@ class Fixture:
             "archive":"c"*64,"annual":"d"*64,"funding":[9,17,17,259],
             "switch":self.r.owner_control()})
         self.r.check_baseline=Mock()
+        p.readonly.side_effect=lambda x:x
+        p.data.return_value={"revision":"b"*64}
         s.DROP.write_bytes(self.r.drop(False))
 
     def commands(self):
@@ -90,7 +92,7 @@ class Transaction(TestCase):
             self.assertEqual(s.RECEIPT.read_bytes(),r.receipt())
             self.assertEqual(s.DROP.read_bytes(),r.drop(True))
             self.assertEqual(f.commands(),[("ctl","stop","panel"),("ctl","daemon-reload"),("ctl","start","panel")])
-            self.assertEqual([x.args[1] for x in r.check_baseline.call_args_list],[False,True])
+            self.assertEqual([x.args[1] for x in r.check_baseline.call_args_list],[True])
             f.h.cmd.reset_mock()
             with patch.object(s,"capacity",return_value=(9,17,17,259)):
                 r.select()
@@ -100,7 +102,7 @@ class Transaction(TestCase):
     def test_rollback_on_failed_projection(self):
         with TemporaryDirectory() as d,paths(Path(d)),redirect_stderr(io.StringIO()):
             f=Fixture(Path(d));r=f.r
-            r.check_baseline.side_effect=[None,s.Stop("projection")]
+            r.check_baseline.side_effect=s.Stop("projection")
             with self.assertRaisesRegex(s.Stop,"projection"):r.select()
             self.assertEqual(s.DROP.read_bytes(),r.drop(False))
             self.assertFalse(s.RECEIPT.exists());self.assertFalse(s.INTENT.exists())
@@ -126,6 +128,26 @@ class Transaction(TestCase):
             s.DROP.write_bytes(b"foreign")
             with self.assertRaises(s.Stop):r.select()
             f.h.cmd.assert_not_called()
+
+    def test_fresh_preselection_conflict_never_restarts_panel(self):
+        with TemporaryDirectory() as d,paths(Path(d)):
+            f=Fixture(Path(d));r=f.r
+            r.owner_control.return_value=s.checked_control(control(False,True,1),enabled=False)
+            # The fixture's baseline was captured before the other control.
+            with self.assertRaisesRegex(s.Stop,"preselection_changed"):r.select()
+            f.h.cmd.assert_not_called()
+            self.assertEqual(s.DROP.read_bytes(),r.drop(False))
+            self.assertFalse(s.RECEIPT.exists())
+
+    def test_recover_after_old_panel_stop_before_drop(self):
+        with TemporaryDirectory() as d,paths(Path(d)),redirect_stdout(io.StringIO()):
+            f=Fixture(Path(d));r=f.r
+            s.INTENT.write_bytes(f.h.canonical(r.baseline()))
+            f.h.show.side_effect=lambda unit,key:"inactive" if key=="ActiveState" else "yes"
+            r.select()
+            self.assertEqual(s.RECEIPT.read_bytes(),r.receipt())
+            self.assertEqual(f.commands(),[("ctl","start","panel"),("ctl","stop","panel"),
+                                           ("ctl","daemon-reload"),("ctl","start","panel")])
 
     def test_durable_receipt_after_fsync_error_never_rolls_back(self):
         with TemporaryDirectory() as d,paths(Path(d)),redirect_stderr(io.StringIO()):

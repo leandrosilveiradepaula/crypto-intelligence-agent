@@ -290,7 +290,8 @@ class Release:
                 require(self.http_control()==self.owner_control(),"entry_control_projection_changed")
                 print("D646_ALREADY_SELECTED=YES")
                 return
-            if exists(INTENT):
+            recovering=exists(INTENT)
+            if recovering:
                 before=self.load_intent()
                 require(self.static()==before["static"],"pending_intent_static_changed")
             else:
@@ -299,15 +300,33 @@ class Release:
                 h.atomic_file(INTENT,h.canonical(before))
             raw=h.root_bytes(DROP)
             require(raw in (self.drop(False),self.drop(True)),"panel_selection_conflict")
-            try:
-                if raw==self.drop(False):
+            old_selected=raw==self.drop(False)
+            if old_selected:
+                # A crash after stop but before override can only restore
+                # the exact predecessor, then revalidate the durable intent.
+                if recovering:
+                    if h.show(h.PANEL,"ActiveState")!="active":
+                        self.config(False)
+                        h.cmd(h.CTL,"start",h.PANEL,timeout=30)
+                        self.wait(False)
                     self.check_baseline(before,False)
-                    self.p.idle_research()
+                else:
+                    # Fresh full readback already ran under the profile lock.
+                    # No second heavy annual/finance scan before the swap.
+                    self.runtime(False)
+                    require(self.static()==before["static"]
+                            and self.owner_control()==before["switch"]
+                            and self.p.readonly(self.p.data("/api/profile"))["revision"]==before["profile"],
+                            "preselection_changed")
+                self.p.idle_research()
+            # Refusals above this boundary never restart a healthy panel.
+            try:
+                if old_selected:
                     h.cmd(h.CTL,"stop",h.PANEL,timeout=30)
                     h.atomic_file(DROP,self.drop(True),replace=True)
                 # A crash after the exact override write is recoverable.
                 # Reload and start ONLY this panel, never the motor.
-                if h.show(h.PANEL,"NeedDaemonReload")=="yes":
+                if old_selected or h.show(h.PANEL,"NeedDaemonReload")=="yes":
                     h.cmd(h.CTL,"daemon-reload",timeout=45)
                 self.config(True)
                 h.cmd(h.CTL,"start",h.PANEL,timeout=30)

@@ -13,3 +13,5 @@ Stage root-owned e verificação integral por owner; lock de publicação existe
 ## Aceite
 
 Testes de modo, pins, sequência, transação, recuperação e rollback; CI e revisão do pacote. Ensaio isolado com produto D645 e diário real em leitura/cópia privada, rotas financeiras e controle; comparar com painel anterior sem POST na instância operacional. Gate administrativo único após aprovação do pacote. Cliente móvel real ainda exige autenticação SSH existente. Nenhum gasto, GET de mercado adicional, nova estratégia, alteração de perfil ou ordem real.
+
+Revisão da transação: a leitura integral inicial ocorre uma vez; imediatamente antes da troca conferir somente configuração, switch, revisão do perfil e pesquisa idle. Conflito pré-seleção não reinicia painel saudável. Recuperação após parada antes da override restaura apenas predecessor exato e revalida intent. Job4ed321289c224f3c94f5b70b24dd9d32 exit0 (62 testes no primeiro head), validar head sucessor.
