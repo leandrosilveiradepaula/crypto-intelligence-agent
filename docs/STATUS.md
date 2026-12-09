@@ -1,5 +1,9 @@
 # STATUS — Crypto Intelligence Agent
 
+## 09/12/2026 — D643 runtime operacional, D644 gate final
+
+Rollover D643 confirmado, preflight D644 real apto com histórico9 lotes/17 posições/17 GETs idêntico. J1 14UTC50/50, painel9/9 rotas200. Motor ainda teve abstenções REST; D644 permanece próxima publicação. CI Windows falhou apenas no hash do checkout CRLF; corrigido teste sem tocar produção. Cliente móvel e prova de coorte D644 pendentes. Histórico anual quase completo mas halted/no_progress, pesquisa estratégica adiada. Zero ordens/custo.
+
 ## 09/12/2026 — D644 pacote motor-only validado
 
 93 testes PASS e preflight/repin simulado sobre estado real9 coortes/17 posições/17 GETs. Painel/supervisor/guard e autorização D643 preservados; nenhuma migração. CI final, rollover D643 e publicação local pendentes. Ver docs/J2_LOCAL_WARMUP_D644.md.

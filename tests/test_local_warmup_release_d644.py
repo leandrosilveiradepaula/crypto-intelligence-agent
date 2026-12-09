@@ -2,6 +2,7 @@
 from contextlib import redirect_stdout,redirect_stderr
 from hashlib import sha1
 import io
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -83,6 +84,11 @@ class Contracts(TestCase):
         self.assertEqual(r.new_drop().replace(str(s.NEW_MOTOR).encode(),str(s.OLD_MOTOR).encode())
                          .replace(b" --reuse-local-history\n",b"\n"),r.old_drop())
         raw=(ROOT/"deploy/vps/publish_d643_durable_funding_once.py").read_bytes()
+        # Git's Windows checkout may expand LF to CRLF. This test compares
+        # the canonical Git blob, not a Windows working-tree byte pin.
+        # The Linux test and the actual root installer still check raw bytes.
+        if os.name=="nt":
+            raw=raw.replace(b"\r\n",b"\n")
         self.assertEqual(sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest(),s.HELPER_BLOB)
 
     def test_tree_diff_keeps_shared_code_exact(self):
