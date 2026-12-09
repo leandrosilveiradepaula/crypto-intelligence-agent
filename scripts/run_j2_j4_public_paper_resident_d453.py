@@ -212,6 +212,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--policy-file", required=True, type=Path)
     parser.add_argument("--rest-warmup-filename", type=str)
     parser.add_argument("--auto-capture-rest-warmup", action="store_true")
+    parser.add_argument("--reuse-local-history",action="store_true",
+                        help="D644 opt-in: complete local WS windows; REST for missing symbols")
     parser.add_argument("--observe-held-during-warmup",action="store_true",
                         help="D626 held-only observation during REST startup; joined before primary writer")
     parser.add_argument("--observe-public-risk-tiers",action="store_true",
@@ -296,6 +298,7 @@ def main(argv: list[str] | None = None) -> int:
         **({"serialize_rest_with_history":True} if args.serialize_rest_with_history else {}),
         **({"observe_public_risk_tiers":True} if args.observe_public_risk_tiers else {}),
         **({"observe_held_during_warmup":True} if args.observe_held_during_warmup else {}),
+        **({"reuse_local_history":True} if args.reuse_local_history else {}),
     )
     print(json.dumps(report, sort_keys=True, separators=(",", ":")))
     return 0 if (report["status"] == "bounded_run_completed"

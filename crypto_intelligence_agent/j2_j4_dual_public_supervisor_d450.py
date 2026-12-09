@@ -412,6 +412,7 @@ def run_dynamic_public_paper_lease_once(
     serialize_rest_with_history: bool=False,
     observe_public_risk_tiers: bool=False,
     observe_held_during_warmup: bool=False,
+    reuse_local_history: bool=False,
 ) -> dict:
     """Complete D451 -> pinned J2 epoch -> D452 -> D449/D450 finite lease.
 
@@ -426,6 +427,7 @@ def run_dynamic_public_paper_lease_once(
     )
     from .j2_j4_public_paper_cycle_d449 import PaperPublicCycleConfig
     from .j4_durable_paper_risk_d452 import build_dynamic_public_paper_cycle
+    from .j2_local_warmup_d644 import LocalN50History,capture_local_n50
     if primary_progress is not None and type(primary_progress) is not PaperPrimaryProgress:
         raise DataValidationError("D579 typed progress required")
     def stage(name):
@@ -439,6 +441,11 @@ def run_dynamic_public_paper_lease_once(
         raise DataValidationError("D624 real-only shared REST flag")
     if type(observe_public_risk_tiers) is not bool or (observe_public_risk_tiers and not serialize_rest_with_history):
         raise DataValidationError("D625 coordinated risk observation required")
+    if type(reuse_local_history) is not bool or (reuse_local_history and (
+            not auto_capture_rest_warmup or not serialize_rest_with_history
+            or public_rest_client is not None or public_rest_clock is not None
+            or kline_session_factory is not None or ticker_session_factory is not None)):
+        raise DataValidationError("D644 real-only coordinated local history opt-in required")
     shared_rest={"serialize_rest_with_history":True} if serialize_rest_with_history else {}
     flags = (allow_public_network, allow_public_websocket,
              confirm_personal_readonly_research, confirm_region_eligible,
@@ -495,18 +502,27 @@ def run_dynamic_public_paper_lease_once(
                         config.research.features.quote_volume_period + 1)
                     if config.research.entry_mode == "ema_cross" else 24
                 )
-            rest_history = capture_rest_n50_24h(
+            capture=capture_local_n50 if reuse_local_history else capture_rest_n50_24h
+            rest_history = capture(
                 snapshot=snapshot, private_j2_directory=private_j2_directory,
                 history_hours=history_hours,
                 allow_public_network=True,
                 confirm_personal_readonly_research=True,
                 confirm_region_eligible=True,
                 confirm_public_data_rights=True,
-                client=public_rest_client, wall_ms=public_rest_clock,
-                resume_rate_limited_warmup=True,
+                **({} if reuse_local_history else {"client":public_rest_client,"wall_ms":public_rest_clock,
+                    "resume_rate_limited_warmup":True}),
                 **shared_rest,
                 **({"stop_requested": stop_requested} if stop_requested is not None else {}),
             )
+            if type(rest_history) is LocalN50History:
+                import json
+                print(json.dumps({"status":"d644_local_warmup_complete",
+                    "historical_ws_symbols":len(rest_history.ws_symbols),
+                    "historical_rest_symbols":50-len(rest_history.ws_symbols),
+                    "history_hours":rest_history.history_hours,
+                    "snapshot_rest_gets":rest_history.rest_gets,"rest_resumed":rest_history.rest_resumed,
+                    "rejected_epochs":rest_history.rejected_epochs,"orders_sent":False},sort_keys=True),flush=True)
         elif rest_warmup_filename is not None:
             from .j2_rest_n50_history_d461 import (
                 reopen_frozen_rest_n50_for_research,
@@ -599,17 +615,24 @@ def run_dynamic_public_paper_lease_once(
         "dual_public_streams": lease,
         "marketwide_crypto_identity_verified": False,
         "public_feed_confirmed_24h_continuous": False,
-        "preclosed_rest_history_warmup_enabled": rest_history is not None,
+        "preclosed_rest_history_warmup_enabled": (rest_history is not None and
+            (type(rest_history) is not LocalN50History or len(rest_history.ws_symbols)<50)),
         "historical_rest_validated_closed_candles": (
-            rest_history.history_hours * len(rest_history.series)
+            rest_history.history_hours * len(rest_history.series) -
+            (rest_history.historical_ws_count if type(rest_history) is LocalN50History else 0)
             if rest_history else 0
         ),
         "historical_rest_digest_sha256": (
-            rest_history.digest_sha256 if rest_history else None
+            rest_history.digest_sha256 if rest_history and type(rest_history) is not LocalN50History else None
         ),
         "historical_rest_window_end_ms": (
-            rest_history.window_end_ms if rest_history else None
+            rest_history.window_end_ms if rest_history and
+            (type(rest_history) is not LocalN50History or len(rest_history.ws_symbols)<50) else None
         ),
+        **({"historical_local_snapshot_sha256":rest_history.digest_sha256,
+            "historical_local_ws_validated_closed_candles":rest_history.historical_ws_count,
+            "historical_local_snapshot_rest_gets":rest_history.rest_gets}
+           if type(rest_history) is LocalN50History else {}),
         "live_venue_liquidation_and_funding_verified": False,
         "orders_sent": False,
         "approved_for_live_use": False,
