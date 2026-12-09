@@ -2,7 +2,7 @@
 
 ## 09/12/2026 — D646 seleção única do painel D645
 
-Produto pinado D645 merge34a5c3a087ab37660ce96ad49186988a153ad36b/tree b59387bf594a4c959c44ea6a93e6bedd254eac31. Reusar helpers D644/D643/D641/D627 e comparação integral de árvores; validar runtime D644 e prefixo sem lock histórico. Intenção durável antes de parar apenas o painel, flag explícita de controle PAPER sob gate local, readback do switch sem POST. Rollback limitado ao override conhecido se operador não alterou o controle; receipt idempotente e sem replay de alterações. Preservar perfil, arquivos de pesquisa, funding e unidades não-panel. Não abrir rede ou credenciais; aceite do dispositivo separado. Ver docs/J5_PAPER_CONTROL_RELEASE_D646.md.
+Produto pinado D645 merge34a5c3a087ab37660ce96ad49186988a153ad36b/tree b59387bf594a4c959c44ea6a93e6bedd254eac31. Reusar helpers D644/D643/D641/D627 e comparação integral de árvores; validar runtime D644 e prefixo sem lock histórico. Intenção durável antes de parar apenas o painel, flag explícita de controle PAPER sob gate local, readback do switch sem POST. Rollback limitado ao override conhecido se operador não alterou o controle; receipt idempotente e sem replay de alterações. Preservar perfil, arquivos de pesquisa, funding e unidades não-panel. Não abrir rede ou credenciais; aceite do dispositivo separado. Como a árvore compartilhada é idêntica e runtime/interlock/prefixo foram comprovados, o fechamento causal D644 não é gate da publicação isolada do painel; continua exigido para o aceite do motor. Substitui o condicionamento técnico anterior, sem dispensar CI/revisão/gate root/TTY. Ver docs/J5_PAPER_CONTROL_RELEASE_D646.md.
 
 ## 09/12/2026 — D645 controle operacional de entradas PAPER
 
