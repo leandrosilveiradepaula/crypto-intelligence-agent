@@ -77,7 +77,7 @@ summary{cursor:pointer;min-height:var(--touch);padding-block:var(--s3);color:var
 .position-record-header strong{font-size:1rem}
 .record-status{border:var(--stroke);padding:var(--s1) var(--s2);border-radius:var(--pill-radius);font-size:var(--font-small);font-weight:600;background:var(--surface);color:var(--muted)}
 .record-status[data-tone="active"]{background:var(--accent-soft);color:var(--accent-strong)}
-.record-status[data-tone="partial"]{background:var(--success-bg);color:var(--success-text);border-color:var(--success-line)}
+.record-status[data-tone="partial"]{background:var(--accent-soft);color:var(--accent-strong);border-color:var(--line)}
 .record-data{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2)}
 .record-data>div{min-width:0;padding:var(--s2);background:var(--surface);border-radius:var(--small-radius)}
 .record-data dt{color:var(--muted);font-size:var(--font-small)}.record-data dd{margin:0;overflow-wrap:anywhere;font-weight:650;font-variant-numeric:tabular-nums}
@@ -96,7 +96,10 @@ summary{cursor:pointer;min-height:var(--touch);padding-block:var(--s3);color:var
 .metric-band .decision-metric{border:0;border-radius:0;margin:0;padding:var(--s4)}
 .metric-band .decision-metric strong{font-size:clamp(1.06rem,2.3vw,1.5rem)}
 .metric-group{margin-top:var(--s5)}.metric-group h3{margin:0 0 var(--s2)}
-.metric-group .metric-band{grid-template-columns:repeat(3,minmax(0,1fr))}
+.metric-group .metric-band{grid-template-columns:repeat(12,minmax(0,1fr))}
+.metric-group .metric-band>.decision-metric{grid-column:span 4}
+.metric-group .metric-band[data-count="4"]>.decision-metric{grid-column:span 3}
+.metric-group .metric-band[data-count="2"]>.decision-metric,.metric-group .metric-band[data-count="5"]>.decision-metric:nth-last-child(-n+2){grid-column:span 6}
 .decision-filter{display:flex;gap:var(--s2);flex-wrap:wrap;margin:var(--s3) 0}
 .decision-filter button{padding:var(--s2) var(--s3);background:var(--card);color:var(--text);border-color:var(--control);font-size:var(--font-small)}
 .decision-filter button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
@@ -119,6 +122,7 @@ section[aria-labelledby="annual-title"]{overflow-wrap:anywhere}#annual-rows deta
 .pill{border:var(--stroke);background:var(--surface);color:var(--muted);font-size:var(--font-small);border-radius:var(--pill-radius);font-weight:600;padding:var(--s1) var(--s2)}
 #theme-toggle{font-size:var(--font-small);padding:var(--s2) var(--s3);background:var(--card);color:var(--text);border-color:var(--control)}
 .workspace-heading{display:flex;flex-direction:column;gap:var(--s1);padding:var(--s4) 0 var(--s2)}
+.workspace-heading h1{width:fit-content;max-width:100%;overflow-wrap:anywhere}
 .workspace-heading p{max-width:85ch;font-size:var(--font-body);margin:0}
 .context-nav{display:flex;flex-wrap:wrap;gap:var(--s1);margin:0 0 var(--s3);border-bottom:var(--stroke)}
 .context-nav a{display:inline-flex;align-items:center;padding:var(--s2) var(--s3);min-height:var(--touch);color:var(--muted);text-decoration:none;font-weight:600;border-bottom:3px solid transparent}
@@ -136,6 +140,7 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 .operation-layout{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:var(--s4);align-items:start}
 .operation-layout>*{min-width:0}
 .operation-layout .position-card{background:var(--card)}
+#jump-entry-control{display:none}#entry-control-title{scroll-margin-top:var(--s3)}
 .operation-score{margin-top:var(--s5)}
 #entry-control-status{margin-bottom:var(--s1)}
 .control-help{border-top:var(--stroke)}.control-help summary{font-size:var(--font-small)}
@@ -147,10 +152,16 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 #history-rows,#paper-recent-closed-rows{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 .history-section{margin-top:var(--s5)}
 @media(min-width:1600px){main{padding-inline:var(--s8)}.card{padding:var(--s6)}}
-@media(max-width:1023px){main{padding-inline:var(--s5)}.operation-layout{grid-template-columns:1fr}#history-rows,#paper-recent-closed-rows{grid-template-columns:1fr}}
+@media(max-width:1023px){
+ main{padding-inline:var(--s5)}.operation-layout{grid-template-columns:1fr}#history-rows,#paper-recent-closed-rows{grid-template-columns:1fr}
+ #jump-entry-control{display:inline-block}
+ .metric-group .metric-band{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .metric-group .metric-band[data-count]>.decision-metric{grid-column:auto}
+ .metric-group .metric-band[data-count]>.decision-metric:last-child:nth-child(odd){grid-column:1/-1}
+}
 @media(max-width:720px){
  .grid,.exit-step,.decision-steps{grid-template-columns:repeat(2,minmax(0,1fr))}
- .metric-band,.metric-group .metric-band{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .metric-band{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:700px){
  html{scroll-padding-bottom:calc(var(--mobile-nav-height) + var(--s3) + env(safe-area-inset-bottom))}
@@ -170,7 +181,10 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
  .card{padding:var(--s3)}.context-nav{gap:1px}.decision-steps{gap:var(--s1)}
  .decision-metric,.metric-band .decision-metric{padding:var(--s3)}
  .finance-query label,.finance-query button{width:100%;max-width:none}
- .workspace-toolbar{gap:var(--s2)}.workspace-toolbar button{width:100%}
+ .workspace-toolbar{gap:var(--s2)}
+ #posicoes .workspace-toolbar .actions{width:100%}
+ #posicoes .workspace-toolbar .actions button{flex:1 1 120px;width:auto;padding-inline:var(--s2)}
+
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
 </style>
@@ -193,7 +207,7 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 <nav class="context-nav" data-context="research" aria-label="Telas de pesquisa"><a href="#laboratorio" data-context-route="laboratorio">Combinações</a><a href="#comparacao" data-context-route="comparacao">Comparar estratégias</a><a href="#annual-title" data-context-route="annual-title">Resultados anuais</a></nav>
 <div id="status" data-error="pending" role="status" aria-live="polite">Carregando perfil do servidor local…</div>
 <section id="posicoes" class="card" data-workspace-panel="posicoes" aria-label="Operação PAPER">
-<div class="workspace-toolbar"><div><h2>Visão geral do diário</h2><p>Operações simuladas · atualização local a cada 15 segundos</p></div><button type="button" id="paper-session-refresh" class="secondary">Atualizar posições</button></div>
+<div class="workspace-toolbar"><div><h2>Visão geral do diário</h2><p>Operações simuladas · atualização local a cada 15 segundos</p></div><div class="actions"><button type="button" id="paper-session-refresh" class="secondary">Atualizar posições</button><button type="button" id="jump-entry-control" class="secondary">Controle de entradas</button></div></div>
 <div class="operation-overview">
 <div class="metric-band" aria-label="Inventário do diário PAPER">
 <div class="decision-metric"><strong id="session-open">—</strong><span>Em aberto</span></div>
@@ -207,7 +221,7 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 <section aria-labelledby="open-position-title"><h2 id="open-position-title">Posições em acompanhamento</h2>
 <div id="paper-position-rows" class="results" aria-live="polite" tabindex="-1"></div></section>
 <section class="position-card" aria-labelledby="entry-control-title">
-<h3 id="entry-control-title">Controle de entradas</h3>
+<h3 id="entry-control-title" tabindex="-1">Controle de entradas</h3>
 <p id="entry-control-status" role="status" aria-live="polite" class="notice">Estado da pausa ainda não confirmado.</p>
 <p class="muted">Pausar novas entradas não encerra posições nem cancela saídas.</p>
 <label id="entry-control-confirm-label" class="check" hidden><input type="checkbox" id="entry-control-confirm" disabled> Confirmo a alteração do controle PAPER.</label>

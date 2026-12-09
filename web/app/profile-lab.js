@@ -652,7 +652,7 @@ async function loadFinance(){
     for(const [label,items] of grouped){
       const section=document.createElement("section");section.className="metric-group";
       const heading=document.createElement("h3");heading.textContent=label;
-      const band=document.createElement("div");band.className="metric-band";
+      const band=document.createElement("div");band.className="metric-band";band.dataset.count=String(items.length);
       for(const [title,value,style] of items)decisionMetric(band,title,value,style);
       section.append(heading,band);root.append(section);
     }
@@ -1600,6 +1600,11 @@ document.addEventListener("DOMContentLoaded",()=>{
   loadLabHistory();
   $("history-next").addEventListener("click",loadMoreHistory);
   $("paper-session-refresh").addEventListener("click",loadPaperSession);
+  $("jump-entry-control").addEventListener("click",()=>{
+    const title=$("entry-control-title");
+    title.focus({preventScroll:true});
+    title.scrollIntoView({block:"start",behavior:"instant"});
+  });
   $("entry-control-refresh").addEventListener("click",loadEntryControl);
   $("entry-control-change").addEventListener("click",changeEntryControl);
   $("entry-control-confirm").addEventListener("change",()=>renderEntryControl(entryControl));

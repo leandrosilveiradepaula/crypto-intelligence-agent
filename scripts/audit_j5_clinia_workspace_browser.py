@@ -220,6 +220,17 @@ def run(out_dir):
                     expect(page.locator("#paper-position-rows")).to_contain_text("BTCUSDT")
                     expect(page.locator("#paper-position-rows")).to_contain_text("Quantidade encerrada: 30%")
                     expect(page.locator("#paper-recent-closed-rows .record-status")).to_have_text("Encerrada")
+                    # Direct mobile access never writes or changes the entry switch.
+                    jump=page.locator("#jump-entry-control")
+                    if width<=1023:
+                        expect(jump).to_be_visible()
+                        jump.click()
+                        expect(page.locator("#entry-control-title")).to_be_focused()
+                        assert page.locator("#entry-control-title").evaluate(
+                            "e=>e.getBoundingClientRect().top>=0 && e.getBoundingClientRect().top<innerHeight/2")
+                        page.evaluate("window.scrollTo(0,0)")
+                    else:
+                        expect(jump).to_be_hidden()
                     # No write caused by opening a route, navigating or theme.
                     page.locator(".skip-link").focus();page.keyboard.press("Enter")
                     expect(page.locator("#workspace-heading")).to_be_focused()
@@ -240,6 +251,17 @@ def run(out_dir):
                                 expect(page.locator("#finance-metrics .metric-group")).to_have_count(3)
                                 expect(page.locator("#finance-metrics")).to_contain_text("Incompleto")
                                 expect(page.locator("#finance-status")).to_contain_text("2 posições")
+                                # Every visible finance row fills its band: no gray dummy cells.
+                                gaps=page.locator("#finance-metrics .metric-band").evaluate_all("""bands=>bands.map(b=>{
+                                  const right=b.getBoundingClientRect().right;
+                                  const rows=new Map();
+                                  for(const c of b.children){
+                                    const r=c.getBoundingClientRect(),y=Math.round(r.top);
+                                    rows.set(y,Math.max(rows.get(y)||0,r.right));
+                                  }
+                                  return Math.max(...Array.from(rows.values(),x=>right-x));
+                                })""")
+                                assert all(g<=2 for g in gaps),(width,theme,gaps)
                             if route=="entrada":
                                 expect(page.locator("#save")).to_be_enabled()
                             if route=="historico":
