@@ -128,8 +128,15 @@ class RecentFundingTests(TestCase):
             self.assertEqual(D(second["covered_subset_cashflow_before_funding_quote"]),cash)
             self.assertEqual(D(second["conditional_net_after_funding_low_quote"]),cash-D(".001"))
             self.assertEqual(D(second["conditional_net_after_funding_high_quote"]),cash+D(".001"))
+            position_funding={}
             partial,_=assess_recent_funding((a,b,replace(active(),position_id="active")),
-                    evidence_directory=home,closed_before_ms=E+2*BAR,source_mode=FIXTURE)
+                    evidence_directory=home,closed_before_ms=E+2*BAR,source_mode=FIXTURE,
+                    position_funding=position_funding)
+            self.assertEqual(set(position_funding),{a.position_id,b.position_id})
+            self.assertGreater(position_funding[a.position_id][0],D(0))
+            self.assertLess(position_funding[b.position_id][1],D(0))
+            self.assertEqual(sum(x[0] for x in position_funding.values()),D("-.001"))
+            self.assertEqual(sum(x[1] for x in position_funding.values()),D(".001"))
             self.assertIsNone(partial["conditional_net_after_funding_low_quote"])
             self.assertEqual(D(partial["covered_subset_conditional_net_after_funding_low_quote"]),cash-D(".001"))
             self.assertFalse(second["funding_settlement_verified"])

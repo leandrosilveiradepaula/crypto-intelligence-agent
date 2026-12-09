@@ -252,15 +252,16 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 <nav class="context-nav" data-context="research" aria-label="Telas de pesquisa"><a href="#laboratorio" data-context-route="laboratorio">Combinações</a><a href="#comparacao" data-context-route="comparacao">Comparar estratégias</a><a href="#annual-title" data-context-route="annual-title">Resultados anuais</a></nav>
 <div id="status" data-error="pending" role="status" aria-live="polite">Carregando perfil do servidor local…</div>
 <section id="posicoes" class="card" data-workspace-panel="posicoes" aria-label="Operação PAPER">
-<div class="workspace-toolbar"><div><h2>Visão geral do diário</h2><p>Operações simuladas · atualização local a cada 15 segundos</p></div><div class="actions"><button type="button" id="paper-session-refresh" class="secondary">Atualizar posições</button><button type="button" id="jump-entry-control" class="secondary">Controle de entradas</button></div></div>
+
 <section id="trade-overview" aria-labelledby="trade-overview-title">
-<div class="workspace-toolbar"><div><h2 id="trade-overview-title">Desempenho das operações</h2><p>Histórico completo do diário PAPER · USDT</p></div><button type="button" id="trade-refresh" class="secondary">Atualizar resultados</button></div>
+<div class="workspace-toolbar"><div><h2 id="trade-overview-title">Desempenho das operações</h2><p>Histórico completo do diário PAPER · USDT</p></div><div class="actions"><button type="button" id="trade-refresh" class="secondary">Atualizar resultados</button><button type="button" id="jump-entry-control" class="secondary">Controle de entradas</button></div></div>
 <div id="trade-kpis" class="metric-band" aria-label="Resultados acumulados"></div>
 <p id="trade-dashboard-status" class="muted" role="status" aria-live="polite">Carregando resultados do diário completo…</p>
 <div id="trade-cost-summary" class="trade-cost-line"></div>
 <div class="workspace-toolbar"><h3>Últimas operações</h3><a href="#historico">Ver todas as operações</a></div>
 <div id="trade-recent" class="trade-ledger" aria-label="Operações recentes"></div>
 </section>
+<div class="workspace-toolbar"><div><h2>Monitor de posições</h2><p>Operações simuladas · atualização local a cada 15 segundos</p></div><button type="button" id="paper-session-refresh" class="secondary">Atualizar posições</button></div>
 <div class="operation-overview">
 <div class="metric-band" aria-label="Inventário do diário PAPER">
 <div class="decision-metric"><strong id="session-open">—</strong><span>Em aberto</span></div>
@@ -333,7 +334,7 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 </div>
 <section id="financeiro" class="card" data-workspace-panel="financeiro" aria-label="Financeiro do histórico completo PAPER">
 <div class="workspace-toolbar"><div><h2>Resultado do diário completo</h2><p>Valores condicionais PAPER; não são saldo ou execução na corretora.</p></div></div>
-<section aria-labelledby="trade-finance-title"><h3 id="trade-finance-title">Resultado por ativo</h3><p class="muted">Posições encerradas · resultado após taxas e slippage, antes do funding.</p><div id="trade-asset-results" class="trade-asset-results"></div><h3 class="history-section">Evolução acumulada das operações encerradas</h3><p class="muted">Por data de fechamento, antes do funding. Não é saldo de conta nem curva de equity intrabar.</p><div id="trade-curve" class="trade-curve"></div></section><h3 class="history-section">Cenário de banca e risco</h3>
+<section aria-labelledby="trade-finance-title"><div class="workspace-toolbar"><h3 id="trade-finance-title">Resultado por ativo</h3><button type="button" id="trade-finance-refresh" class="secondary">Atualizar resultados</button></div><p id="trade-finance-status" class="muted" role="status" aria-live="polite">Carregando diário completo…</p><p class="muted">Posições encerradas · resultado após taxas e slippage, antes do funding.</p><div id="trade-asset-results" class="trade-asset-results"></div><h3 class="history-section">Evolução acumulada das operações encerradas</h3><p class="muted">Por data de fechamento, antes do funding. Não é saldo de conta nem curva de equity intrabar.</p><div id="trade-curve" class="trade-curve"></div></section><h3 class="history-section">Cenário de banca e risco</h3>
 <div class="finance-query"><label>Banca de referência (USDT)<input id="finance-bankroll" inputmode="decimal" placeholder="Ex.: 200"></label><button type="button" id="finance-refresh">Consultar financeiro completo</button></div>
 <div id="finance-metrics" aria-label="Totais financeiros do diário"></div>
 <p id="finance-status" class="muted" role="status" aria-live="polite">Nenhuma leitura completa solicitada.</p>

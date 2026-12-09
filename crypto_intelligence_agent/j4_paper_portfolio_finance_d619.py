@@ -522,7 +522,8 @@ def read_portfolio(*, paper_directory: Path, bankroll: Decimal,
                 traces,history_directory=j2_history_directory,cutoff_ms=cutoff))
     with _read_database(home/"paper-positions.sqlite",POSITION_TABLES,
                         "paper_position_meta",POSITION_VERSION) as conn:
-        if _inventory_digest(_inventory(conn)) != digest:
+        checked_inventory=_inventory(conn)
+        if _inventory_digest(checked_inventory) != digest:
             raise DataValidationError("D619 inventory changed during read; no stable report")
     with localcontext(_EXACT_CONTEXT):
         net=Decimal(report["cashflow_before_funding_quote"])
@@ -532,7 +533,12 @@ def read_portfolio(*, paper_directory: Path, bankroll: Decimal,
                "conditional_cashflow_after_funding_high_quote":None if low is None else _v(net-Decimal(low))}
     if include_trade_dashboard:
         from .paper_trade_dashboard_d649 import build_trade_dashboard
-        context["trade_dashboard"]=build_trade_dashboard(traces,report,position_funding,funding)
+        # Same opaque revision as D637 session/history, from the exact
+        # inventory already rechecked above; no separate database snapshot.
+        ordered=tuple((pid,checkpoint,d) for pid,d,checkpoint in
+                      sorted(checked_inventory,key=lambda x:(x[2],x[0]),reverse=True))
+        context["trade_dashboard"]={**build_trade_dashboard(traces,report,position_funding,funding),
+                                    "history_revision":_inventory_digest(ordered)}
     return {**report,**after,**context,"funding":funding,"position_inventory_sha256":digest,
             "position_inventory_stable_on_readback":True,
             "cross_database_atomic_snapshot_claimed":False,

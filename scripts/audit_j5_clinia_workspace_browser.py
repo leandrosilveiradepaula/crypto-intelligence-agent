@@ -214,6 +214,9 @@ def run(out_dir):
                     expect(page.locator("#trade-kpis .decision-metric")).to_have_count(4)
                     expect(page.locator("#trade-recent .trade-row")).to_have_count(2)
                     expect(page.locator("#trade-dashboard-status")).to_contain_text("1 encerradas")
+                    expect(page.locator("#trade-dashboard-status")).not_to_contain_text("diário mudou")
+                    if width>=1280:
+                        assert page.locator("#trade-recent .trade-row summary").first.evaluate("e=>e.getBoundingClientRect().top<innerHeight"), "operations must appear in the initial desktop viewport"
                     expect(page.locator("#trade-recent .trade-row").first).to_contain_text("Parcial")
                     page.locator("#trade-recent .trade-row").first.locator("summary").click()
                     expect(page.locator("#trade-recent .trade-row").first).to_contain_text("Saídas registradas (1)")
@@ -282,6 +285,13 @@ def run(out_dir):
                                 expect(page.locator("#trade-history .trade-row")).to_have_count(1)
                                 page.locator("#trade-outcome").select_option("all")
                                 page.locator("#trade-symbol").fill("")
+                                expect(page.locator("#trade-history .trade-row")).to_have_count(2)
+                                page.locator("#trade-outcome").select_option("winner")
+                                expect(page.locator("#trade-history")).to_contain_text("Nenhuma operação")
+                                page.locator("#trade-outcome").select_option("all")
+                                page.locator("#trade-side").select_option("SHORT")
+                                expect(page.locator("#trade-history")).to_contain_text("Nenhuma operação")
+                                page.locator("#trade-side").select_option("all")
                                 expect(page.locator("#trade-history .trade-row")).to_have_count(2)
                             if route=="posicoes":
                                 expect(page.locator("#paper-position-rows")).to_contain_text("50x")
