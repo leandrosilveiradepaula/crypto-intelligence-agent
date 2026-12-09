@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 09/12/2026 — D642 ampliar capacidade de coortes sem novo produto
+
+D641 funciona em runtime, funding incremental comprovado. Sete de oito coortes consumidas em aproximadamente dez horas com apenas 12/500 GETs e 12/128 posições novas. Não reduzir frequência artificialmente nem resetar counters. Preparar migração local administrativa 8→30 coortes, teto já suportado pelo runtime atual, mantendo 16/128/500 e todos BatchState/plans/slots. Estado novo exclusivo antes de marker, prefixo exato e intent durável; sem rollback após seleção. Não ampliar rede, estratégia ou acesso, não reinstalar/reiniciar. Teto32 total continua limitação; futura melhoria integrada dimensionará cadeia por posição/quota e leitura eficiente. Ver docs/J4_FUNDING_CAPACITY_D642.md.
+
 ## 08/12/2026 — D641 seleção única de motor, painel e funding incremental
 
 Reunir D639/D640/D641 no mesmo pacote de produto, sem publicar D639 isoladamente. Reusar os helpers D627/D638 com pins comprovados. Painel dual v2/v3 primeiro sob lock do perfil e pesquisa idle; rollback somente override do painel antes de receipt. Depois guard/supervisor/motor/marker v3 sob D539/perfil, validar compatibilidade de rotas/diário e estados legados, inicializar estado rolling antes de marker, conservar rotação natural; rollback somente antes do drop de motor, após fronteira revisar sem desfazer motor possivelmente ativo. A autorização usa limites explícitos e conserva identidade em repin; valores usados em fixture não são seleção real. Corrigir hint de lock para novos lotes rolling sem criar timer, janela ou retry de GET. Não alterar perfil, estratégia, J1, SSH, ordens ou custo. Ver docs/J4_COORDINATED_ROLLING_RELEASE_D641.md.
