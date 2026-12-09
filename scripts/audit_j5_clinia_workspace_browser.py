@@ -1,0 +1,291 @@
+"""D647 real owner-local HTTP + disposable durable PAPER journal visual QA.
+
+The server is the actual reviewed handler, not a browser route mock. All data
+are synthetic fixtures; no venue request, operational state, remote access or
+SSH authentication is exercised. Requires a non-root POSIX test owner.
+"""
+from __future__ import annotations
+
+import argparse
+from contextlib import contextmanager
+from dataclasses import replace
+from decimal import Decimal
+from hashlib import sha256
+from http.server import HTTPServer
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+from threading import Thread
+from unittest.mock import patch
+
+from crypto_intelligence_agent.j2_observed_paper_entry_d447 import reserve_observed_paper_entry
+from crypto_intelligence_agent.j4_private_paper_ws_operator_d425 import load_private_paper_routes
+from crypto_intelligence_agent.paper_entry_control_d645 import read_entry_control
+from crypto_intelligence_agent.paper_profile_d487 import snapshot
+from crypto_intelligence_agent.synthetic_order_lifecycle import PaperOrderEvent, PaperOrderEventKind
+from crypto_intelligence_agent.synthetic_partial_exits import ExitBasis, SyntheticExitTranche
+from scripts import serve_paper_profile_lab_d487 as server
+from test_j4_automatic_entry_materializer_d448 import D448PaperLifecycleTests, POLICY
+from test_j2_observed_paper_entry_d447 import inputs
+
+ROOT = Path(__file__).resolve().parents[1]
+WIDTHS = ((320,720),(360,800),(390,844),(768,1024),(1024,900),(1280,900),(1440,900),(1920,1080))
+ROUTES = {
+    "posicoes":"Operação PAPER", "historico":"Histórico PAPER",
+    "financeiro":"Financeiro", "diagnostico":"Decisões",
+    "avaliacao-historica":"Avaliação histórica", "entrada":"Indicadores",
+    "saidas":"Saídas e alavancagem", "carteira":"Risco de carteira",
+    "laboratorio":"Combinações", "comparacao":"Comparar estratégias",
+    "annual-title":"Resultados anuais",
+}
+
+
+@contextmanager
+def seeded_journal():
+    if os.name != "posix" or os.getuid() != os.geteuid() or os.geteuid() == 0:
+        raise RuntimeError("QA requires ordinary POSIX owner")
+    fixture = D448PaperLifecycleTests()
+    try:
+        fixture.setUp()
+        home = fixture.home.resolve()
+        policy = replace(POLICY, tranches=(
+            SyntheticExitTranche(ExitBasis.INITIAL_POSITION, Decimal("30")),
+            SyntheticExitTranche(ExitBasis.INITIAL_POSITION, Decimal("70")),
+        ), runner_floor_percent=Decimal(0))
+        old, args = fixture.pending()
+        fixture.arm(old, policy)
+        q = fixture.fill_quote(args)
+        fixture.complete(old, q, q.received_at_ms)
+        router = load_private_paper_routes(home)
+        pid = router.monitored_position_ids[0]
+        hit = replace(q, exchange_at_ms=q.exchange_at_ms+800,
+                      received_at_ms=q.received_at_ms+800, cross_sequence=q.cross_sequence+1,
+                      mark_price=Decimal("99.3"), last_price=Decimal("99.3"),
+                      bid_price=Decimal("99.2"), ask_price=Decimal("99.4"))
+        router.process(hit)
+        b = fixture.positions.load(pid)
+        stop = b.exit_orders[0]
+        at = hit.received_at_ms+500
+        fixture.positions.append_exit_events(pid, stop.intent.intent_id,
+            (PaperOrderEvent("fixture_d647_stop_fill", PaperOrderEventKind.FILL,
+                            at, b.initial_confirmed_units,
+                            hypothetical_reference_price_quote=Decimal("99.2")),), as_of_ms=at)
+        assert fixture.positions.load(pid).confirmed_remaining_units == 0
+        # New actual D447 intent one hour later, same symbol, different
+        # opened_at_ms. Reuse D613 archive route recovery.
+        a = inputs()
+        delta = 3_600_000
+        a["series"] = replace(a["series"], candles=tuple(replace(c,
+            open_time_ms=c.open_time_ms+delta, close_time_ms=c.close_time_ms+delta)
+            for c in a["series"].candles))
+        a["quote"] = replace(a["quote"], exchange_at_ms=a["quote"].exchange_at_ms+delta,
+                             received_at_ms=a["quote"].received_at_ms+delta)
+        a["now_ms"] += delta
+        a["observation"] = replace(a["observation"], observed_at_ms=a["now_ms"])
+        a["margin"] = replace(a["margin"], contract=replace(a["margin"].contract,
+            observed_at_ms=a["margin"].contract.observed_at_ms+delta))
+        reserved = reserve_observed_paper_entry(**a, journal=fixture.orders,
+                                               position_journal_path=fixture.position_path)
+        assert reserved.status == "paper_open_intent_reserved_only"
+        fixture.arm(reserved.intent_id, policy)
+        later = fixture.fill_quote(a)
+        with patch("crypto_intelligence_agent.j4_automatic_entry_materializer_d448._MAX_POSITIONS",1):
+            fixture.complete(reserved.intent_id, later, later.received_at_ms)
+        router = load_private_paper_routes(home)
+        active = router.monitored_position_ids[0]
+        hit = replace(later, exchange_at_ms=later.exchange_at_ms+800,
+                      received_at_ms=later.received_at_ms+800, cross_sequence=later.cross_sequence+1,
+                      mark_price=Decimal("102.2"), last_price=Decimal("102.2"),
+                      bid_price=Decimal("102.1"), ask_price=Decimal("102.3"))
+        router.process(hit)
+        target = fixture.positions.load(active).exit_orders[0]
+        assert target.tranche_step == 1
+        at = hit.received_at_ms+500
+        fixture.positions.append_exit_events(active, target.intent.intent_id,
+            (PaperOrderEvent("fixture_d647_partial_fill", PaperOrderEventKind.FILL,
+                            at, target.intent.requested_units,
+                            hypothetical_reference_price_quote=Decimal("102.1")),), as_of_ms=at)
+        assert 0 < fixture.positions.load(active).confirmed_remaining_units < Decimal("2.50")
+        profile = home/"strategy.json"
+        shutil.copyfile(ROOT/"docs/examples/d453_public_paper_policy.example.json", profile)
+        profile.chmod(0o600)
+        # No activation, funding provider or research directory.
+        history = home/"history"
+        history.mkdir(mode=0o700)
+        result = server._paper_session_read(directory=home, recent_limit=10)
+        assert result["position_count"] == 2 and result["open_position_count"] == 1
+        assert {p["status"] for p in result["positions"]} == {"PARTIAL","CLOSED"}
+        finance = server._paper_finance_read(directory=home, bankroll=Decimal(200))
+        assert finance["positions"] == 2 and finance["orders_sent"] is False
+        assert finance["funding_settlement_verified"] is False
+        yield home, profile, history, result, finance
+    finally:
+        fixture.doCleanups()
+
+
+@contextmanager
+def owner_server(home, profile, history):
+    handler = type("IsolatedOwnerHandler",(server.OwnerPaperProfileHandler,),{
+        "paper_session_directory":home, "paper_file":profile,
+        "history_directory":history, "paper_entry_control_enabled":True,
+    })
+    with HTTPServer(("127.0.0.1",0),handler) as http:
+        port = http.server_address[1]
+        with patch.object(server,"PORT",port):
+            thread = Thread(target=http.serve_forever, kwargs={"poll_interval":.01},daemon=True)
+            thread.start()
+            try:
+                yield "http://127.0.0.1:"+str(port)
+            finally:
+                http.shutdown()
+                thread.join(timeout=5)
+
+
+# Actual rendered foreground/background pairs for shared text and controls.
+# This is a targeted contrast/geometry check, not a claim of full WCAG audit.
+CONTRAST = """() => {
+ const style=getComputedStyle(document.documentElement);
+ const rgb=v=>{v=v.trim();if(!/^#[0-9a-fA-F]{6}$/.test(v))throw Error(v);
+   return [1,3,5].map(i=>parseInt(v.slice(i,i+2),16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4)};
+ const lum=v=>rgb(style.getPropertyValue(v)).reduce((a,x,i)=>a+x*[.2126,.7152,.0722][i],0);
+ const pairs=[["--text","--bg",4.5],["--text","--card",4.5],["--muted","--card",4.5],
+ ["--muted","--bg",4.5],["--muted","--surface",4.5],["--accent-strong","--card",4.5],
+ ["--on-accent","--accent",4.5],["--success-text","--success-bg",4.5],
+ ["--warn-text","--warn-bg",4.5],["--danger-text","--danger-bg",4.5],
+ ["--control","--input",3],["--control","--card",3],["--focus","--card",3]];
+ return pairs.map(([a,b,min])=>{const x=lum(a),y=lum(b);
+   return {a,b,min,ratio:(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};});
+}"""
+
+
+def workspace(page, route, title, width):
+    from playwright.sync_api import expect
+    expect(page.locator("h1")).to_have_text(title)
+    expect(page.locator("[data-workspace-panel]:visible")).to_have_count(1)
+    expect(page.locator('[data-workspace-panel="'+route+'"]')).to_be_visible()
+    expect(page.locator("[data-primary-route][aria-current]")).to_have_count(1)
+    overflow = page.evaluate("Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)-innerWidth")
+    assert overflow <= 1, (route,width,overflow)
+    # Test actual accessible hit targets in every active navigation area.
+    assert page.locator(".rail-link:visible").count() == 5
+    for link in page.locator(".rail-link:visible").all():
+        box=link.bounding_box()
+        assert box and box["width"]>=44 and box["height"]>=44,(route,width,box)
+    for link in page.locator(".context-nav:visible a").all():
+        box=link.bounding_box()
+        assert box and box["height"]>=44,(route,width,box)
+    # An active route must never place keyboard focus in a hidden workspace.
+    assert page.evaluate("!document.activeElement.closest('[hidden]')")
+    return overflow
+
+
+def run(out_dir):
+    from playwright.sync_api import sync_playwright, expect
+    out_dir.mkdir(parents=True,exist_ok=True)
+    records=[]
+    with seeded_journal() as (home, profile, history, session, finance):
+        with owner_server(home,profile,history) as origin, sync_playwright() as p:
+            exe=next((x for n in ("chromium","chromium-browser","google-chrome")
+                      if (x:=shutil.which(n))),None)
+            launch={"executable_path":exe} if exe else {"channel":"chrome"}
+            browser=p.chromium.launch(headless=True,args=[
+                "--disable-background-networking","--disable-sync","--no-first-run"],**launch)
+            try:
+                for width,height in WIDTHS:
+                    initial_profile=sha256(profile.read_bytes()).hexdigest()
+                    initial_control=read_entry_control(home)
+                    initial_session=server._paper_session_read(directory=home,recent_limit=10)
+                    ctx=browser.new_context(viewport={"width":width,"height":height},reduced_motion="reduce")
+                    page=ctx.new_page();errors=[];external=[];posts=[]
+                    page.on("pageerror",lambda e:errors.append(str(e)))
+                    def guard(route):
+                        req=route.request
+                        if not req.url.startswith(origin+"/"):
+                            external.append(req.url);route.abort();return
+                        if req.method=="POST":posts.append(req.url[len(origin):])
+                        route.continue_()
+                    # All owner-local requests go to the real HTTP server.
+                    # Never fulfill a response from this guard.
+                    page.route("**/*",guard)
+                    response=page.goto(origin+"/",wait_until="load")
+                    assert response.status==200 and response.headers["x-frame-options"]=="DENY"
+                    expect(page.locator("#session-open")).to_have_text("1")
+                    expect(page.locator("#session-closed")).to_have_text("1")
+                    expect(page.locator("#session-intents")).to_have_text("2")
+                    expect(page.locator("#entry-control-status")).to_contain_text("Pausa de novas entradas inativa")
+                    expect(page.locator("#paper-position-rows .position-record")).to_have_count(1)
+                    expect(page.locator("#paper-position-rows .record-status")).to_have_text("Saída parcial")
+                    expect(page.locator("#paper-position-rows")).to_contain_text("BTCUSDT")
+                    expect(page.locator("#paper-position-rows")).to_contain_text("Quantidade encerrada: 30%")
+                    expect(page.locator("#paper-recent-closed-rows .record-status")).to_have_text("Encerrada")
+                    # No write caused by opening a route, navigating or theme.
+                    page.locator(".skip-link").focus();page.keyboard.press("Enter")
+                    expect(page.locator("#workspace-heading")).to_be_focused()
+                    for theme in ("light","dark"):
+                        if page.locator("html").get_attribute("data-theme")!=theme:
+                            page.locator("#theme-toggle").click()
+                        expect(page.locator("html")).to_have_attribute("data-theme",theme)
+                        pairs=page.evaluate(CONTRAST)
+                        for pair in pairs:
+                            assert pair["ratio"]>=pair["min"],(theme,pair)
+                        for route,title in ROUTES.items():
+                            # Real native deep link, not test-only DOM manipulation.
+                            page.evaluate("route=>location.hash=route",route)
+                            overflow=workspace(page,route,title,width)
+                            if route=="financeiro":
+                                page.locator("#finance-bankroll").fill("200")
+                                page.locator("#finance-refresh").click()
+                                expect(page.locator("#finance-metrics .metric-group")).to_have_count(3)
+                                expect(page.locator("#finance-metrics")).to_contain_text("Incompleto")
+                                expect(page.locator("#finance-status")).to_contain_text("2 posições")
+                            if route=="entrada":
+                                expect(page.locator("#save")).to_be_enabled()
+                            if route=="historico":
+                                expect(page.locator("#paper-recent-closed-rows")).to_contain_text("Stop PAPER")
+                            if route=="posicoes":
+                                expect(page.locator("#paper-position-rows")).to_contain_text("50x")
+                            # Capture viewport with navigation and current route.
+                            page.evaluate("window.scrollTo(0,0)")
+                            page.screenshot(path=str(out_dir/f"{route}-{theme}-{width}.png"))
+                            records.append({"route":route,"theme":theme,"width":width,"overflow":overflow,
+                                            "minimum_token_contrast":round(min(x["ratio"] for x in pairs if x["min"]==4.5),3)})
+                    assert not posts,posts
+                    assert sha256(profile.read_bytes()).hexdigest()==initial_profile
+                    assert read_entry_control(home)==initial_control
+                    # Real HTTP CAS: mutate the disposable switch only, then
+                    # confirm journaled state survives navigation and reload.
+                    page.locator('a[data-primary-route="posicoes"]').click()
+                    page.locator("#entry-control-confirm").check()
+                    page.locator("#entry-control-change").click()
+                    expect(page.locator("#entry-control-status")).to_contain_text("pausadas")
+                    assert read_entry_control(home)["paused"] is True
+                    page.reload(wait_until="load")
+                    expect(page.locator("#entry-control-status")).to_contain_text("pausadas")
+                    expect(page.locator("#entry-control-change")).to_be_disabled()
+                    page.locator("#entry-control-confirm").check()
+                    page.locator("#entry-control-change").click()
+                    expect(page.locator("#entry-control-status")).to_contain_text("Pausa de novas entradas inativa")
+                    assert read_entry_control(home)["sequence"]==initial_control["sequence"]+2
+                    assert posts==["/api/paper-entry-control"]*2
+                    assert server._paper_session_read(directory=home,recent_limit=10)==initial_session
+                    assert sha256(profile.read_bytes()).hexdigest()==initial_profile
+                    assert not errors,errors
+                    assert not external,external
+                    ctx.close()
+            finally:
+                browser.close()
+    result={"status":"PASS","head":subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
+            "tree":subprocess.check_output(["git","rev-parse","HEAD^{tree}"],cwd=ROOT,text=True).strip(),
+            "records":records,"real_owner_local_http":True,"real_synthetic_journal":True,
+            "remote_ssh_device_authenticated":False,"public_network_requests":0,"orders_sent":False,
+            "positions_seeded":session["position_count"],"finance_positions":finance["positions"]}
+    (out_dir/"summary.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
+    return result
+
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out-dir",type=Path,required=True)
+    print(json.dumps(run(parser.parse_args().out_dir),sort_keys=True))
