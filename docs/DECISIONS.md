@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 09/12/2026 — D646 publicação isolada do controle PAPER
+
+D645 integrada; D644 em runtime. Preparar uma única publicação de painel com pin D645, escolha explícita somente leitura ou habilitar controle PAPER, sem POST durante release, intenção durável e rollback só do painel. Preservar autorizações e serviços, não ampliar acesso nem criar autenticação implícita. Gate root/TTY separado. Ver docs/J5_ENTRY_CONTROL_PUBLICATION_D646.md.
+
 ## 09/12/2026 — D645 controle operacional de entradas PAPER
 
 Reusar pausa AUTO2 persistente em vez de desligar indicadores ou parar serviço. UI no painel existente, GET owner-only e POST com flag OFF separada, confirmação/CAS/mesmo Origin/Host, mode=rw no arquivo existente, nenhum estado paralelo. Sem fechar posições, novas permissões, alterar perfil ou negociar. Publicação/ativação separada, sem interferir no testemunho D644. Ver docs/J5_PAPER_ENTRY_CONTROL_D645.md.

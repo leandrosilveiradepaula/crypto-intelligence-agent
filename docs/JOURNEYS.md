@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## 09/12/2026 — D645 integrada e D644 runtime confirmado; pacote D646
+
+D645 merge34a5c3a087ab37660ce96ad49186988a153ad36b/tree b59387bf594a4c959c44ea6a93e6bedd254eac31; CI48330313450/48330313707 SUCCESS, revisão6262782457 e diff head→merge vazio. D644 witness620c1ec1ebaf4efb830dcad9d1c9bb84: runtime PID1489517 desde15:00:45UTC, primeira tentativa rate limit, primeira preparação completa50/50:39 WS/11 REST,4 retomados/7 GET registrados no snapshot,24h,0 rejeitados; primeiro fechamento causal pendente. Job325f30d0f99d4a0ebd927a304b7062dc exit0 pins/recibos e unit D643/D644 íntegros. D646 pacote isolado, não publicado, validação/CI/gate local e dispositivo pendentes; ver docs/J5_ENTRY_CONTROL_PUBLICATION_D646.md.
+
 ## 09/12/2026 — D645 controle operacional de entradas PAPER
 
 Implementada pausa/retomada no painel com o mesmo switch AUTO2, confirmação/CAS e tratamento de resposta perdida. Job37eace66b25043aa8c29ffdc3b12f2d9 exit0 no head técnico ee95c098b1dff9adfd4eb13cec914e4df3c99b4d/tree2d8694875530fb623e01c60a2e32f3b074bafd4b:52/52 PASS incluindo HTTP, CAS concorrente, OPEN pendente, guard de fill e saídas, perfis e painel. Cópia SQLite privada via backup read-only do diário operacional:276 intenções,276 eventos,277 outros registros meta preservados byte a byte no conteúdo das linhas; dois transitions só na cópia; leitura real0.0356s, pausa real/perfil intactos, zero GET de mercado/ordens. CI browser e revisão/CI do head final pendentes. D644 selecionada, testemunho em curso. Release e opt-in do controle separados; sem alteração real, nova estratégia ou custo. Ver docs/J5_PAPER_ENTRY_CONTROL_D645.md.
