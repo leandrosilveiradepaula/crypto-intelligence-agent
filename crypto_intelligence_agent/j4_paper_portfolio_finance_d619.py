@@ -472,8 +472,10 @@ def read_portfolio(*, paper_directory: Path, bankroll: Decimal,
                    recent_funding_directory: Path | None = None,
                    recent_funding_plan_sha256: str | None = None,
                    recent_funding_supplemental_plan_sha256s: tuple[str,...] = (),
-                   audit_winners=False):
+                   audit_winners=False, include_trade_dashboard=False):
     home=_private_directory(paper_directory)
+    position_funding={} if include_trade_dashboard else None
+    funding_kwargs={"position_funding":position_funding} if include_trade_dashboard else {}
     traces,digest=read_traces(home)
     report=replay_portfolio(traces,bankroll=bankroll,alternate_fee_bps=alternate_fee_bps,
                             isolated_scenario_bps=isolated_scenario_bps)
@@ -493,17 +495,17 @@ def read_portfolio(*, paper_directory: Path, bankroll: Decimal,
         if recent_funding_supplemental_plan_sha256s:
             from .j4_funding_cohorts_d635 import assess_frozen_cohorts
             recent=assess_frozen_cohorts(traces,evidence_directory=recent_funding_directory,
-                    plan_sha256s=(recent_funding_plan_sha256,*recent_funding_supplemental_plan_sha256s))
+                    plan_sha256s=(recent_funding_plan_sha256,*recent_funding_supplemental_plan_sha256s),**funding_kwargs)
         else:
             from .j4_paper_recent_funding_d621 import assess_frozen_funding_against_inventory
             recent=assess_frozen_funding_against_inventory(traces,
-                    evidence_directory=recent_funding_directory,plan_sha256=recent_funding_plan_sha256)
+                    evidence_directory=recent_funding_directory,plan_sha256=recent_funding_plan_sha256,**funding_kwargs)
         context["recent_funding"]=recent
         funding=recent
     elif recent_funding_cutoff_ms is not None:
         from .j4_paper_recent_funding_d621 import assess_recent_funding
         recent,_=assess_recent_funding(traces,evidence_directory=recent_funding_directory,
-                            closed_before_ms=recent_funding_cutoff_ms)
+                            closed_before_ms=recent_funding_cutoff_ms,**funding_kwargs)
         context["recent_funding"]=recent
         funding=recent
     if audit_winners:
@@ -528,6 +530,9 @@ def read_portfolio(*, paper_directory: Path, bankroll: Decimal,
         high=funding["conditional_funding_cost_high_quote"]
         after={"conditional_cashflow_after_funding_low_quote":None if high is None else _v(net-Decimal(high)),
                "conditional_cashflow_after_funding_high_quote":None if low is None else _v(net-Decimal(low))}
+    if include_trade_dashboard:
+        from .paper_trade_dashboard_d649 import build_trade_dashboard
+        context["trade_dashboard"]=build_trade_dashboard(traces,report,position_funding,funding)
     return {**report,**after,**context,"funding":funding,"position_inventory_sha256":digest,
             "position_inventory_stable_on_readback":True,
             "cross_database_atomic_snapshot_claimed":False,

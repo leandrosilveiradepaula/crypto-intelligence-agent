@@ -195,7 +195,7 @@ def _mark_request(symbol,epoch):
 
 
 def assess_recent_funding(traces, *, evidence_directory: Path | None,
-                          closed_before_ms: int, source_mode=PUBLIC):
+                          closed_before_ms: int, source_mode=PUBLIC, position_funding=None):
     """Pure readback plus next exact GETs; never infer payment from WS."""
     if source_mode not in (PUBLIC,FIXTURE):
         raise DataValidationError("D621 source mode invalid")
@@ -272,8 +272,14 @@ def assess_recent_funding(traces, *, evidence_directory: Path | None,
             status[state]+=1
             if state not in ("observed_event_conditional_bounds","no_observed_event_in_covered_query"):
                 continue
-            lower+=Decimal(result["conditional_signed_funding_cost_low_quote"])
-            upper+=Decimal(result["conditional_signed_funding_cost_high_quote"])
+            lo=Decimal(result["conditional_signed_funding_cost_low_quote"])
+            hi=Decimal(result["conditional_signed_funding_cost_high_quote"])
+            lower+=lo
+            upper+=hi
+            if position_funding is not None:
+                if t.position_id in position_funding or lo>hi:
+                    raise DataValidationError("D649 conflicting position funding")
+                position_funding[t.position_id]=(lo,hi)
             events+=result["observed_exposed_events"]
             from .j4_paper_portfolio_finance_d619 import _flows
             covered_cashflow+=sum((g-f-s for _,_,g,f,s in _flows(t)),Decimal(0))
@@ -494,7 +500,7 @@ def read_frozen_plan(evidence_directory: Path, digest: str):
     return result
 
 
-def assess_frozen_funding_against_inventory(traces,*,evidence_directory:Path,plan_sha256:str):
+def assess_frozen_funding_against_inventory(traces,*,evidence_directory:Path,plan_sha256:str,position_funding=None):
     """Read exact approved cohort and compare to current inventory.
 
     Never re-plan enlarged symbol windows as new positions arrive. Keep
@@ -504,7 +510,8 @@ def assess_frozen_funding_against_inventory(traces,*,evidence_directory:Path,pla
     fixed,cutoff,digest,original=read_frozen_plan(evidence_directory,plan_sha256)
     confirm_frozen_inventory(fixed,traces)
     report,_=assess_recent_funding(fixed,evidence_directory=evidence_directory,
-                                  closed_before_ms=cutoff)
+                                  closed_before_ms=cutoff,
+                                  **({"position_funding":position_funding} if position_funding is not None else {}))
     complete_current=bool(traces) and len(fixed)==len(traces) and report["all_filled_positions_conditionally_covered"]
     return {**report,
             "frozen_plan_sha256":digest,"original_inventory_sha256":original,

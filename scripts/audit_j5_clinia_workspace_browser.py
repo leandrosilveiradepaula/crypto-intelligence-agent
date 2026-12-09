@@ -211,6 +211,13 @@ def run(out_dir):
                     page.route("**/*",guard)
                     response=page.goto(origin+"/",wait_until="load")
                     assert response.status==200 and response.headers["x-frame-options"]=="DENY"
+                    expect(page.locator("#trade-kpis .decision-metric")).to_have_count(4)
+                    expect(page.locator("#trade-recent .trade-row")).to_have_count(2)
+                    expect(page.locator("#trade-dashboard-status")).to_contain_text("1 encerradas")
+                    expect(page.locator("#trade-recent .trade-row").first).to_contain_text("Parcial")
+                    page.locator("#trade-recent .trade-row").first.locator("summary").click()
+                    expect(page.locator("#trade-recent .trade-row").first).to_contain_text("Saídas registradas (1)")
+                    page.locator("#trade-recent .trade-row").first.locator("summary").click()
                     expect(page.locator("#session-open")).to_have_text("1")
                     expect(page.locator("#session-closed")).to_have_text("1")
                     expect(page.locator("#session-intents")).to_have_text("2")
@@ -266,6 +273,16 @@ def run(out_dir):
                                 expect(page.locator("#save")).to_be_enabled()
                             if route=="historico":
                                 expect(page.locator("#paper-recent-closed-rows")).to_contain_text("Stop PAPER")
+                                expect(page.locator("#trade-history .trade-row")).to_have_count(2)
+                                page.locator("#trade-outcome").select_option("loser")
+                                expect(page.locator("#trade-history .trade-row")).to_have_count(1)
+                                page.locator("#trade-symbol").fill("ZZZ")
+                                expect(page.locator("#trade-history")).to_contain_text("Nenhuma operação")
+                                page.locator("#trade-symbol").fill("BTC")
+                                expect(page.locator("#trade-history .trade-row")).to_have_count(1)
+                                page.locator("#trade-outcome").select_option("all")
+                                page.locator("#trade-symbol").fill("")
+                                expect(page.locator("#trade-history .trade-row")).to_have_count(2)
                             if route=="posicoes":
                                 expect(page.locator("#paper-position-rows")).to_contain_text("50x")
                             # Capture viewport with navigation and current route.
