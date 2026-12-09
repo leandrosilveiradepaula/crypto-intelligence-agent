@@ -1,5 +1,9 @@
 # STATUS — Crypto Intelligence Agent
 
+## 09/12/2026 — D645 controle operacional de entradas PAPER
+
+Implementada pausa/retomada no painel com o mesmo switch AUTO2, confirmação/CAS e tratamento de resposta perdida. Job37eace66b25043aa8c29ffdc3b12f2d9 exit0 no head técnico ee95c098b1dff9adfd4eb13cec914e4df3c99b4d/tree2d8694875530fb623e01c60a2e32f3b074bafd4b:52/52 PASS incluindo HTTP, CAS concorrente, OPEN pendente, guard de fill e saídas, perfis e painel. Cópia SQLite privada via backup read-only do diário operacional:276 intenções,276 eventos,277 outros registros meta preservados byte a byte no conteúdo das linhas; dois transitions só na cópia; leitura real0.0356s, pausa real/perfil intactos, zero GET de mercado/ordens. CI browser e revisão/CI do head final pendentes. D644 selecionada, testemunho em curso. Release e opt-in do controle separados; sem alteração real, nova estratégia ou custo. Ver docs/J5_PAPER_ENTRY_CONTROL_D645.md.
+
 ## 09/12/2026 — D643 runtime operacional, D644 gate final
 
 Rollover D643 confirmado, preflight D644 real apto com histórico9 lotes/17 posições/17 GETs idêntico. J1 14UTC50/50, painel9/9 rotas200. Motor ainda teve abstenções REST; D644 permanece próxima publicação. CI Windows falhou apenas no hash do checkout CRLF; corrigido teste sem tocar produção. Cliente móvel e prova de coorte D644 pendentes. Histórico anual quase completo mas halted/no_progress, pesquisa estratégica adiada. Zero ordens/custo.

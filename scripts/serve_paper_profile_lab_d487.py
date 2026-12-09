@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import sys
 import time
 
@@ -35,6 +36,7 @@ from crypto_intelligence_agent.paper_closed_route_archive_d502 import (
 from scripts.inspect_paper_positions import multi_paper_snapshot
 from crypto_intelligence_agent.paper_position_inspection import inspect_paper_positions
 from crypto_intelligence_agent.paper_profile_d487 import save, snapshot
+from crypto_intelligence_agent.paper_entry_control_d645 import read_entry_control, change_entry_control
 from crypto_intelligence_agent.j2_rest_n50_history_d461 import (
     reopen_frozen_rest_n50_for_research, research_rest_n50_24h,
 )
@@ -625,6 +627,7 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
     research_archive: ResearchArchive | None = None
     annual_report_directory: Path | None = None
     funding_evidence_directory: Path | None = None
+    paper_entry_control_enabled: bool = False
 
     def log_message(self, fmt, *args):
         # Never log arbitrary client path, private profile or JSON body.
@@ -737,6 +740,15 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
                     "status":"no_valid_completed_public_lease",
                     "orders_sent":False,
                 })
+        if self.path == "/api/paper-entry-control":
+            path = type(self).paper_session_directory
+            if path is None:
+                return self._respond(503, {"status":"entry_control_unavailable","orders_sent":False})
+            try:
+                return self._respond(200, read_entry_control(
+                    path, enabled=type(self).paper_entry_control_enabled))
+            except (MarketDataError, OSError, ValueError, TypeError, sqlite3.DatabaseError):
+                return self._respond(503, {"status":"entry_control_unavailable","orders_sent":False})
         if self.path == "/api/paper-operator":
             path = type(self).paper_session_directory
             if path is None:
@@ -822,9 +834,38 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
                 return self._respond(503, {"status":"historical_research_unavailable"})
         return self._respond(404, {"status":"not_found"})
 
+    def _post_entry_control(self):
+        path = type(self).paper_session_directory
+        if type(self).paper_entry_control_enabled is not True or path is None:
+            return self._respond(403, {"status":"entry_control_disabled","orders_sent":False})
+        host = self.headers.get("Host")
+        for key, expected in (
+            ("Host", host), ("Origin", f"http://{host}"),
+            ("X-CIA-Paper-Entry-Control", "1"), ("Content-Type", "application/json"),
+        ):
+            if self.headers.get_all(key) != [expected]:
+                return self._respond(403, {"status":"same_origin_control_required","orders_sent":False})
+        lengths = self.headers.get_all("Content-Length") or []
+        if (self.headers.get_all("Transfer-Encoding") or len(lengths) != 1
+                or re.fullmatch(r"[0-9]{1,3}", lengths[0]) is None
+                or not 2 <= int(lengths[0]) <= 512):
+            return self._respond(400, {"status":"invalid_entry_control_request","orders_sent":False})
+        try:
+            self.connection.settimeout(5)
+            data = json.loads(self.rfile.read(int(lengths[0])).decode("ascii"),
+                object_pairs_hook=_no_duplicates, parse_constant=_reject_number,
+                parse_float=_reject_number)
+            result = change_entry_control(path, request=data, enabled=True,
+                now_ms=time.time_ns() // 1_000_000)
+            return self._respond(200, result)
+        except (MarketDataError, OSError, ValueError, TypeError, sqlite3.DatabaseError, OverflowError):
+            return self._respond(409, {"status":"entry_control_refused_reload","orders_sent":False})
+
     def do_POST(self):
         if not self._allowed():
             return self._respond(403, {"status":"loopback_only"})
+        if self.path == "/api/paper-entry-control":
+            return self._post_entry_control()
         if self.path not in ("/api/profile","/api/combination-research"):
             return self._respond(405, {"status":"profile_or_research_only"})
         host = self.headers.get("Host")
@@ -899,6 +940,8 @@ def main(argv=None) -> int:
     parser.add_argument("--policy-file", type=Path)
     parser.add_argument("--historical-directory", type=Path)
     parser.add_argument("--paper-session-directory", type=Path)
+    parser.add_argument("--enable-owner-paper-entry-control", action="store_true",
+                        help="Separately reviewed local PAPER opening pause/resume only")
     parser.add_argument("--demo-position-directory", type=Path)
     parser.add_argument("--annual-report-directory", type=Path,
                         help="Explicit opt-in to private finalized annual research reports")
@@ -918,6 +961,10 @@ def main(argv=None) -> int:
         _private_directory(args.historical_directory)
         if args.paper_session_directory is not None:
             _private_directory(args.paper_session_directory)
+        if args.enable_owner_paper_entry_control:
+            if args.paper_session_directory is None:
+                raise DataValidationError("D645 existing PAPER journal required")
+            read_entry_control(args.paper_session_directory, enabled=True)
         if args.demo_position_directory is not None:
             _private_directory(args.demo_position_directory)
         if args.annual_report_directory is not None:
@@ -931,6 +978,7 @@ def main(argv=None) -> int:
     OwnerPaperProfileHandler.paper_file = args.policy_file
     OwnerPaperProfileHandler.history_directory = args.historical_directory
     OwnerPaperProfileHandler.paper_session_directory = args.paper_session_directory
+    OwnerPaperProfileHandler.paper_entry_control_enabled = args.enable_owner_paper_entry_control
     OwnerPaperProfileHandler.demo_position_directory = args.demo_position_directory
     OwnerPaperProfileHandler.annual_report_directory = args.annual_report_directory
     OwnerPaperProfileHandler.funding_evidence_directory = args.funding_evidence_directory

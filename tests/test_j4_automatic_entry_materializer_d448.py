@@ -444,6 +444,28 @@ class D448PaperLifecycleTests(unittest.TestCase):
         self.assertTrue(result["hypothetical_open_fill_written"])
         self.assertEqual(self.orders.load(intent).snapshot.status, PaperOrderStatus.FILLED)
 
+    def test_d645_control_blocks_pending_fill_and_preserves_held_stop(self):
+        from crypto_intelligence_agent.paper_entry_control_d645 import change_entry_control
+        intent, args = self.pending()
+        self.arm(intent)
+        quote = self.fill_quote(args)
+        change_entry_control(self.home, request={"action":"pause","expected_sequence":0,"confirm":True},
+                             enabled=True, now_ms=quote.received_at_ms-2)
+        with self.assertRaises(DataValidationError):
+            self.complete(intent, quote, quote.received_at_ms)
+        self.assertEqual(self.orders.load(intent).snapshot.status, PaperOrderStatus.PENDING)
+        self.assertFalse((self.home/"paper-routes.json").exists())
+        change_entry_control(self.home, request={"action":"resume","expected_sequence":1,"confirm":True},
+                             enabled=True, now_ms=quote.received_at_ms-1)
+        result=self.complete(intent,quote,quote.received_at_ms)
+        self.assertTrue(result["hypothetical_open_fill_written"])
+        self.assertEqual(self.orders.load(intent).snapshot.status,PaperOrderStatus.FILLED)
+        before=(self.home/"paper-routes.json").read_bytes()
+        change_entry_control(self.home, request={"action":"pause","expected_sequence":2,"confirm":True},
+                             enabled=True, now_ms=quote.received_at_ms+1)
+        self.assertEqual((self.home/"paper-routes.json").read_bytes(),before)
+        self.assertEqual(len(load_private_paper_routes(self.home).monitored_position_ids),1)
+
     def test_d613_reopen_same_symbol_after_archive_and_restart(self):
         from crypto_intelligence_agent.synthetic_order_lifecycle import PaperOrderEvent, PaperOrderEventKind
         from crypto_intelligence_agent.paper_closed_route_archive_d502 import read_closed_route_archive

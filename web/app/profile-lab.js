@@ -358,6 +358,71 @@ async function getJson(url, options) {
   }
   return value;
 }
+let entryControl=null, entryControlBusy=false;
+function validateEntryControl(d){
+  if(!d || d.schema_version!=="d645-paper-entry-control-v1" ||
+     d.paper_only!==true || d.orders_sent!==false || d.live_trading_authorized!==false ||
+     typeof d.paused!=="boolean" || typeof d.mutation_enabled!=="boolean" ||
+     !Number.isSafeInteger(d.sequence) || d.sequence<0 || d.sequence>1000000000 ||
+     !Number.isSafeInteger(d.changed_at_ms) || d.changed_at_ms<0 ||
+     d.changed_at_ms>253402300799999 ||
+     d.paused!==(d.sequence%2===1) ||
+     (d.sequence===0 ? d.last_action!=="unset" || d.changed_at_ms!==0 :
+       d.last_action!==(d.paused?"pause":"resume") || d.changed_at_ms===0))
+    throw new Error("Estado do controle inválido.");
+  return d;
+}
+function renderEntryControl(d){
+  const prev=entryControl;
+  entryControl=d;
+  const allowed=!!d && d.mutation_enabled && d.sequence<1000000000;
+  const check=$("entry-control-confirm"), button=$("entry-control-change");
+  if(!d || !prev || prev.sequence!==d.sequence || prev.mutation_enabled!==d.mutation_enabled)
+    check.checked=false;
+  $("entry-control-confirm-label").hidden=!allowed;
+  check.disabled=!allowed || entryControlBusy;
+  button.hidden=!allowed;
+  button.disabled=!allowed || entryControlBusy || !check.checked;
+  $("entry-control-refresh").disabled=entryControlBusy;
+  button.textContent=d?.paused?"Retomar novas entradas":"Pausar novas entradas";
+  $("entry-control-status").textContent=d?
+    (d.paused?"Novas entradas PAPER pausadas.":"Pausa de novas entradas inativa; demais gates continuam.")+
+      " Revisão "+d.sequence+". "+
+      (allowed?"Controle disponível.":"Somente leitura; alteração não habilitada.")+
+      (d.changed_at_ms?" Última alteração: "+new Date(d.changed_at_ms).toLocaleString("pt-BR")+".":""):
+    "Estado da pausa indisponível. Não presumir que o motor aceita novas entradas.";
+}
+async function loadEntryControl(){
+  if(entryControlBusy)return;
+  entryControlBusy=true;renderEntryControl(entryControl);
+  try{renderEntryControl(validateEntryControl(await getJson("/api/paper-entry-control")));}
+  catch(e){renderEntryControl(null);}
+  finally{entryControlBusy=false;renderEntryControl(entryControl);}
+}
+async function changeEntryControl(){
+  if(entryControlBusy || !entryControl || !entryControl.mutation_enabled ||
+      !$("entry-control-confirm").checked || entryControl.sequence>=1000000000)return;
+  const previous=entryControl;
+  entryControlBusy=true;renderEntryControl(previous);
+  $("entry-control-confirm").checked=false;
+  $("entry-control-feedback").textContent="Solicitação local em andamento…";
+  try{
+    const result=validateEntryControl(await getJson("/api/paper-entry-control",{
+      method:"POST",headers:{"Content-Type":"application/json","X-CIA-Paper-Entry-Control":"1"},
+      body:JSON.stringify({action:previous.paused?"resume":"pause",expected_sequence:previous.sequence,confirm:true})
+    }));
+    if(result.sequence!==previous.sequence+1 || result.paused===previous.paused)
+      throw new Error("Resposta não confirma a alteração.");
+    renderEntryControl(result);
+    $("entry-control-feedback").textContent=result.paused?
+      "Pausa confirmada pelo diário PAPER.":"Retomada confirmada pelo diário PAPER.";
+  }catch(e){
+    // A lost response may follow a committed mutation. Never assume success
+    // or retry automatically; fetch the persisted state before another action.
+    renderEntryControl(null);
+    $("entry-control-feedback").textContent="Alteração não confirmada. Atualize o controle antes de tentar novamente.";
+  }finally{entryControlBusy=false;renderEntryControl(entryControl);}
+}
 async function load() {
   try {
     snapshot = await getJson("/api/profile");
@@ -1400,6 +1465,9 @@ document.addEventListener("DOMContentLoaded",()=>{
   loadLabHistory();
   $("history-next").addEventListener("click",loadMoreHistory);
   $("paper-session-refresh").addEventListener("click",loadPaperSession);
+  $("entry-control-refresh").addEventListener("click",loadEntryControl);
+  $("entry-control-change").addEventListener("click",changeEntryControl);
+  $("entry-control-confirm").addEventListener("change",()=>renderEntryControl(entryControl));
   for(const id of ["cost-maker","cost-taker","cost-entry-kind","cost-exit-kind","cost-entry-slip","cost-exit-slip","cost-reserve-taker","cost-maintenance"]){
     $(id).addEventListener("input",refreshCostScenario);
     $(id).addEventListener("change",refreshCostScenario);
@@ -1416,14 +1484,16 @@ document.addEventListener("DOMContentLoaded",()=>{
   $("custom-indicators").addEventListener("input",refreshCustom);
   $("custom-indicators").addEventListener("change",refreshCustom);
   document.querySelectorAll("input,select").forEach(node=>{
-    if (["annual-","matrix-","lab-","cost-","finance-"].some(prefix=>node.id.startsWith(prefix))) return;
+    if (["annual-","matrix-","lab-","cost-","finance-","entry-control-"].some(prefix=>node.id.startsWith(prefix))) return;
     node.addEventListener("input",()=>{edited=true;});
     node.addEventListener("change",()=>{edited=true;});
   });
   load();
   loadPaperSession();
+  loadEntryControl();
   loadDecisionFunnel();
   setInterval(loadPaperSession,15000);
+  setInterval(loadEntryControl,30000);
   setInterval(loadDecisionFunnel,60000);
   // Heavy historical research is explicitly requested, never auto-replayed.
 });

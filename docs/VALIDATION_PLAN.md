@@ -1,5 +1,9 @@
 # Plano de validação e gates
 
+## D645 — controle operacional de entradas
+
+Testar journal existente, schema/owner, estado default/desligado, confirmação e concorrência CAS, origem e formato HTTP, erro/reload, persistência após reinício e guard de OPEN/reserva/fill, REDUCE_ONLY preservado. QA em quatro larguras com journal temporário, sem POST perfil. Release e ativação separados. Ver docs/J5_PAPER_ENTRY_CONTROL_D645.md.
+
 ## D644 — warmup local causal
 
 Testar identidade launch/escopo, completude, recibos futuros, divergências, digest, snapshot exclusivo/releitura, fallback integral REST e retomada D608 sem retry, WAL protegido ativo/dormente, falta de companions, configuração OFF e join final D462. Comparar decisões com REST no mesmo perfil/horizonte; excluir escopos sem prova retrospectiva, sem usar dados posteriores na admissão real. CI/revisão e release separados; ensaio PAPER deve comprovar origem e GETs efetivos, rollover e ausência de regressão de sinais/posições. Ver docs/J2_LOCAL_WARMUP_D644.md.

@@ -40,7 +40,7 @@ a{color:var(--green)}:focus-visible{outline:3px solid #ffdfa2;outline-offset:3px
 .mono{font-variant-numeric:tabular-nums;font-weight:780}
 .muted{color:var(--muted);font-size:.8rem}
 .check{display:flex;gap:9px;align-items:center;padding:13px;background:#1c3343;border-radius:10px;margin:8px 0}
-.check input{width:19px;height:19px;accent-color:#81e7cd}footer{padding:24px 0;color:var(--muted);font-size:.77rem}
+.check[hidden],button[hidden]{display:none}.check input{width:19px;height:19px;accent-color:#81e7cd}footer{padding:24px 0;color:var(--muted);font-size:.77rem}
 .decision-steps[hidden]{display:none}
 section[aria-labelledby="annual-title"]{min-width:0;overflow-wrap:anywhere}
 section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-title"] select{min-width:0;max-width:100%}
@@ -84,6 +84,14 @@ section[aria-labelledby="annual-title"] label,section[aria-labelledby="annual-ti
 <h2>Posições e operações PAPER</h2>
 <p>Somente operações hipotéticas registradas no diário do motor, com ticker da Bybit. Uma intenção PENDING ainda NÃO é posição preenchida. Atualização local a cada 15 segundos: todas as posições abertas e até 10 registros recentes. Consulte o restante do histórico sob demanda.</p>
 <div id="paper-operator-status" class="notice">Monitor: ainda não confirmado. Stops são simulações locais, nunca ordens nativas.</div>
+<section class="position-card" aria-labelledby="entry-control-title">
+<h3 id="entry-control-title" style="margin:0">Controle de novas entradas PAPER</h3>
+<p id="entry-control-status" role="status" aria-live="polite" class="notice">Estado da pausa ainda não confirmado.</p>
+<p class="muted">A pausa persistente bloqueia novas reservas e fills de abertura PAPER após a confirmação do servidor. Não encerra posições, não cancela saídas e não é um stop de corretora. Retomar não garante novas entradas: todos os demais limites continuam válidos.</p>
+<label id="entry-control-confirm-label" class="check" hidden><input type="checkbox" id="entry-control-confirm" disabled> Confirmo a alteração do controle PAPER.</label>
+<div class="actions"><button type="button" id="entry-control-change" disabled hidden>Pausar novas entradas</button><button type="button" id="entry-control-refresh" class="secondary">Atualizar controle</button></div>
+<p id="entry-control-feedback" class="muted" role="status" aria-live="polite"></p>
+</section>
 <div id="paper-session-details" class="muted" role="status" aria-live="polite">Aguardando diário PAPER autorizado…</div>
 <div class="actions"><button type="button" id="paper-session-refresh" class="secondary">Atualizar posições PAPER</button></div>
 <h2 style="margin-top:18px">Desempenho da janela recente</h2>

@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 09/12/2026 — D645 controle operacional de entradas PAPER
+
+Reusar pausa AUTO2 persistente em vez de desligar indicadores ou parar serviço. UI no painel existente, GET owner-only e POST com flag OFF separada, confirmação/CAS/mesmo Origin/Host, mode=rw no arquivo existente, nenhum estado paralelo. Sem fechar posições, novas permissões, alterar perfil ou negociar. Publicação/ativação separada, sem interferir no testemunho D644. Ver docs/J5_PAPER_ENTRY_CONTROL_D645.md.
+
 ## 09/12/2026 — D644 seleção motor-only
 
 Manter supervisor, guard, manifest e painel D643 quando comparação integral das árvores prova código compartilhado idêntico. Repin motor_commit excluído do digest de autorização; nome/bytes do state preservados. Seleção só motor/drop e marker sob locks existentes, rollover real do predecessor obrigatório, sem reset/restart. Scratch privado no J2 existente. Gate root/TTY e revisão/CI. Ver docs/J2_LOCAL_WARMUP_D644.md.
