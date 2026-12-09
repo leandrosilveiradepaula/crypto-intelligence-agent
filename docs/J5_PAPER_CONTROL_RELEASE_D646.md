@@ -19,3 +19,9 @@ O gate local autoriza a disponibilização do controle no mesmo canal privado SS
 ## Aceite e evidências
 
 Fixtures: gate, blob pin, delta exato, switch e capacidade, seleção idempotente, rollback, retomada após interrupção, conflito, mudança concorrente de operador, receipt incerto e preservação das unidades. Testar também D645, D644 e regressões financeiras. Validar no host somente leitura (prefixo, runtime, checkout, switch, assets e perfil); não ativar D646 sem gate. Documentar SHA/árvore, CI e evidências reais antes do comando local.
+
+## Evidência no host (09/12)
+
+Job f1252a044ea747f587fc03ad2f386d0d exit0: checkout técnico ffd5fa46e11cf70623d0a4c0856102fca7b9db26/tree d0c5b333da9c14de8dd6d93ff854e9dd190530ee, 71 testes PASS, preflight owner D644 runtime_verified=true, prefixo e estado corrente9/17/17, pausa seq0 inativa, sem alteração. Job baaa4e0dbfff422ba02af4ae285f062d exit0: instalador blob b6df93293506eb266df5016d214213bbdd073422, helpers pinados, runtime D644 e D643 painel confirmados, perfil e configuração compartilhada íntegros, pesquisa idle, 259 posições fechadas/0 abertas,276 intenções,259 funding reconciliadas, quotas usadas9/17/17; intenção/receipt D646 ausentes. Somente leitura, sem publicação, mercado GET ou ordem real.
+
+D644 runtime real testemunhado no job620c1ec1ebaf4efb830dcad9d1c9bb84; primeira lease falhou rest_warmup/provider_rate_limit_no_retry, seguinte PID1489517 completou warmup24h de 39 contratos locais e11 REST (4 checkpoints retomados,7 snapshot GETs novos,0 epochs rejeitados),78% dos símbolos via histórico local. Não atribuir economia cumulativa sem contar GETs da primeira tentativa. Fechamento causal completo ainda não observado.

@@ -1,5 +1,9 @@
 # Plano de validação e gates
 
+## D646 — publicação isolada do controle PAPER
+
+Testar gate, árvore exata, helpers, transação, receipt incerto, recuperação e concorrência de operador, preservação de funding e configuração não-panel. Preflight owner/root somente leitura na VPS confirmado. Job f1252a044ea747f587fc03ad2f386d0d exit0: checkout técnico ffd5fa46e11cf70623d0a4c0856102fca7b9db26/tree d0c5b333da9c14de8dd6d93ff854e9dd190530ee, 71 testes PASS, preflight owner D644 runtime_verified=true, prefixo e estado corrente9/17/17, pausa seq0 inativa, sem alteração. Job baaa4e0dbfff422ba02af4ae285f062d exit0: instalador blob b6df93293506eb266df5016d214213bbdd073422, helpers pinados, runtime D644 e D643 painel confirmados, perfil e configuração compartilhada íntegros, pesquisa idle, 259 posições fechadas/0 abertas,276 intenções,259 funding reconciliadas, quotas usadas9/17/17; intenção/receipt D646 ausentes. Somente leitura, sem publicação, mercado GET ou ordem real. CI exata do pacote, evidência causal D644 e gate local ainda necessários antes de disponibilizar; nenhuma mutação no diário real durante instalação.
+
 ## D645 — controle operacional de entradas
 
 Testar journal existente, schema/owner, estado default/desligado, confirmação e concorrência CAS, origem e formato HTTP, erro/reload, persistência após reinício e guard de OPEN/reserva/fill, REDUCE_ONLY preservado. QA em quatro larguras com journal temporário, sem POST perfil. Release e ativação separados. Ver docs/J5_PAPER_ENTRY_CONTROL_D645.md.
