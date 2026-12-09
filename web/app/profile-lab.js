@@ -67,7 +67,7 @@ const RECENT_LIMIT=10;
 let historyCount = null, historyOffset = RECENT_LIMIT, historyRevision = null, loadedHistory = [];
 let paperRefreshInFlight = false, historyGeneration = 0;
 let tradeDashboard=null,tradeAttempted=false,tradeLoading=false,tradePage=0;
-let tradeReadRevision=null;
+let tradeReadRevision=null, tradeSnapshotStale=false;
 let previewFunnel = null, previewFilter = "historical_candidate";
 function syncProfileStatus(){
   const node=$("status");
@@ -560,7 +560,6 @@ async function loadPaperSession() {
     }
     showPositions("paper-position-rows",d.positions.filter(p=>p.status!=="CLOSED"),"Nenhuma posição PAPER em aberto.");
     showPositions("paper-recent-closed-rows",d.positions.filter(p=>p.status==="CLOSED"),"Nenhuma operação encerrada na janela recente.");
-    if(tradeDashboard && tradeReadRevision!==(d.history_revision??null))markTradeSnapshotChanged();
     if (historyCount !== d.position_count || historyRevision !== (d.history_revision??null)) {
       historyGeneration++;
       historyCount = d.position_count;
@@ -570,6 +569,7 @@ async function loadPaperSession() {
       $("history-rows").replaceChildren();
     }
     $("history-next").disabled = !(d.position_count > historyOffset);
+    if(tradeDashboard && tradeReadRevision!==historyRevision)markTradeSnapshotChanged();
   } catch(e) {
     for(const id of ["session-open","session-closed","session-intents"])$(id).textContent="—";
     $("paper-session-details").textContent=e.message==="session_not_started"?"Diário PAPER ainda não iniciado.":"Diário da sessão ainda indisponível. Não presumir posições ou fills.";
@@ -649,10 +649,12 @@ function validateTradeDashboard(d){
   return d;
 }
 function markTradeSnapshotChanged(){
+  if(tradeSnapshotStale)return;
+  tradeSnapshotStale=true;
   const text="O diário mudou desde a leitura. Atualize os resultados. Fotografia de "+tradeDate(tradeDashboard.observed_at_ms)+".";
   $("trade-dashboard-status").textContent=text;
   $("trade-finance-status").textContent=text;
-  renderTradeHistory();
+  $("trade-history-status").textContent+=" Diário atualizado; solicite nova leitura.";
 }
 function maybeLoadTradeDashboard(){
   if(!tradeAttempted&&!tradeLoading)loadTradeDashboard();
@@ -666,7 +668,7 @@ async function loadTradeDashboard(){
   $("trade-finance-status").textContent="Lendo operações e custos do diário completo…";
   try{
     const d=validateTradeDashboard(await getJson("/api/paper-trades"));
-    tradeDashboard=d;tradeReadRevision=d.history_revision;tradePage=0;
+    tradeDashboard=d;tradeReadRevision=d.history_revision;tradeSnapshotStale=false;tradePage=0;
     renderTradeDashboard();
     if(historyRevision!==null&&historyRevision!==tradeReadRevision)markTradeSnapshotChanged();
   }catch(e){
@@ -742,7 +744,7 @@ function renderTradeHistory(){
   tradePage=Math.max(0,Math.min(tradePage,Math.ceil(rows.length/TRADE_PAGE)-1));
   const first=tradePage*TRADE_PAGE,last=Math.min(first+TRADE_PAGE,rows.length);
   renderTradeRows($("trade-history"),rows.slice(first,last),"Nenhuma operação corresponde aos filtros.");
-  const stale=historyRevision!==null&&tradeReadRevision!==historyRevision;
+  const stale=tradeSnapshotStale||(historyRevision!==null&&tradeReadRevision!==historyRevision);
   $("trade-history-status").textContent=(rows.length? (first+1)+"–"+last+" de "+rows.length+" operações filtradas · "+tradeDashboard.positions+" no diário · período pela data de saída (abertas: entrada).":"0 operações nos filtros · "+tradeDashboard.positions+" no diário.")+" Leitura "+tradeDate(tradeDashboard.observed_at_ms)+(stale?". Diário atualizado; solicite nova leitura.":".");
   $("trade-prev").disabled=tradePage===0;$("trade-next").disabled=last>=rows.length;
 }
