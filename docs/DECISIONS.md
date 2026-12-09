@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## 09/12/2026 — D643 coortes proporcionais à quota e financeiro transparente
+
+D642 selecionada e comprovada. Corrigir teto independente de lotes para que a quota aprovada de posições (mínimo1 por coorte disjunta) dimensione a capacidade, com limite de inventário existente4096 e sem ampliar teto histórico de GETs/legado marker32. Para o perfil aprovado migrar30→128 coortes, preservar 16/128/500 e todos estados8/30. Writer rolling2MiB explícito, default D448 mantido, índice único por leitura; sem espera artificial. Painel separa líquido condicional das encerradas totalmente reconciliadas do fluxo global, apresenta uso e status das três quotas com snapshot estável. Migração worker/preflight e fixture, sem marker root ou publicação automática. Release futuro único compatível e gate local, nenhum novo comando ao PO antes do pacote pronto. Ver docs/J4_DURABLE_FUNDING_D643.md.
+
 ## 09/12/2026 — D642 ampliar capacidade de coortes sem novo produto
 
 D641 funciona em runtime, funding incremental comprovado. Sete de oito coortes consumidas em aproximadamente dez horas com apenas 12/500 GETs e 12/128 posições novas. Não reduzir frequência artificialmente nem resetar counters. Preparar migração local administrativa 8→30 coortes, teto já suportado pelo runtime atual, mantendo 16/128/500 e todos BatchState/plans/slots. Estado novo exclusivo antes de marker, prefixo exato e intent durável; sem rollback após seleção. Não ampliar rede, estratégia ou acesso, não reinstalar/reiniciar. Teto32 total continua limitação; futura melhoria integrada dimensionará cadeia por posição/quota e leitura eficiente. Ver docs/J4_FUNDING_CAPACITY_D642.md.

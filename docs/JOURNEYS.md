@@ -1,5 +1,9 @@
 # Jornadas — plano de execução
 
+## 09/12/2026 — J4/J5/J6 capacidade durável e leitura financeira
+
+D642 operacionalmente selecionada, prefixo8 e quota intactos. D643 agrega escala da cadeia, estado atômico, eficiência da validação e UX financeira, worker migratório e testes. Job921e14c7c7494642ad23c6ea46a4606f 103 PASS + cópia real30→128, sem escrita live, 255/259 encerradas reconciliadas. CI/revisão, instalador coordenado, prova de lote pós-D642 e mobile pendentes. Sem nova pesquisa estratégica. Ver docs/J4_DURABLE_FUNDING_D643.md.
+
 ## 09/12/2026 — J4/J5/J6 D641 operacional e capacidade
 
 Confirmados 10 fechamentos N50 50/50 desde publicação, motor D641/interlock true e sete coortes rolling completas. Funding254/254 encerradas, uma ativa. D642 mantém orçamento e estado, amplia somente coortes8→30 sem redeploy; job2d4af2c1594340b2b5e1a2ad4508a48f 39/39 e inspect real PASS. Próximo: CI/revisão, gate local config-only, comprovar continuidade; depois fechar aceitação móvel e dimensionar capacidade durável. Sem nova estratégia, ordens ou custos. Ver docs/J4_FUNDING_CAPACITY_D642.md.
