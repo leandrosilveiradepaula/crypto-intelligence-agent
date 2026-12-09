@@ -7,6 +7,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from decimal import Decimal
 from crypto_intelligence_agent.paper_profile_d487 import snapshot,save
+from crypto_intelligence_agent.paper_entry_control_d645 import read_entry_control,change_entry_control,JOURNAL
+from crypto_intelligence_agent.paper_order_store import SQLitePaperOrderJournal
+import time
 from scripts.run_j2_j4_public_paper_resident_d453 import read_owner_paper_policy
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -58,7 +61,10 @@ def run(out_dir):
                     raw["paper"]["target_distances_bps"][0]="100.123456"
                     policy.write_text(json.dumps(raw),encoding="ascii")
                     initial=snapshot(policy)
-                    calls=[];posts=[];forbidden=[];errors=[]
+                    home=home.resolve()
+                    SQLitePaperOrderJournal(home/JOURNAL)
+                    (home/JOURNAL).chmod(0o600)
+                    calls=[];posts=[];forbidden=[];errors=[];control_posts=[]
                     ctx=browser.new_context(viewport={"width":width,"height":900},reduced_motion="reduce",color_scheme="dark")
                     page=ctx.new_page();page.on("pageerror",lambda e:errors.append(str(e)))
                     def route(r):
@@ -69,6 +75,18 @@ def run(out_dir):
                         if req.method=="GET" and path in ASSETS:
                             name,ctype=ASSETS[path]
                             r.fulfill(status=200,content_type=ctype,body=(ROOT/"web/app"/name).read_bytes())
+                        elif req.method=="GET" and path=="/api/paper-entry-control":
+                            r.fulfill(status=200,json=read_entry_control(home,enabled=True))
+                        elif req.method=="POST" and path=="/api/paper-entry-control":
+                            payload=json.loads(req.post_data)
+                            control_posts.append(payload)
+                            assert req.headers.get("x-cia-paper-entry-control")=="1"
+                            try:
+                                result=change_entry_control(home,request=payload,enabled=True,
+                                    now_ms=time.time_ns()//1_000_000)
+                                r.fulfill(status=200,json=result)
+                            except Exception:
+                                r.fulfill(status=409,json={"status":"entry_control_refused_reload","orders_sent":False})
                         elif req.method=="GET" and path=="/api/profile":
                             r.fulfill(status=200,json=snapshot(policy))
                         elif req.method=="GET" and path=="/api/paper-session?limit=10":
@@ -89,6 +107,22 @@ def run(out_dir):
                     page.route("**/*",route)
                     page.goto(ORIGIN+"/",wait_until="load")
                     expect(page.locator("#save")).to_be_enabled()
+                    expect(page.locator("#entry-control-status")).to_contain_text("Pausa de novas entradas inativa")
+                    expect(page.locator("#entry-control-change")).to_be_disabled()
+                    page.locator("#entry-control-confirm").check()
+                    page.locator("#entry-control-change").click()
+                    expect(page.locator("#entry-control-status")).to_contain_text("pausadas")
+                    assert read_entry_control(home)["paused"] is True
+                    assert len(control_posts)==1 and not posts
+                    page.reload(wait_until="load")
+                    expect(page.locator("#entry-control-status")).to_contain_text("pausadas")
+                    expect(page.locator("#entry-control-change")).to_be_disabled()
+                    page.locator("#entry-control-confirm").check()
+                    page.locator("#entry-control-change").click()
+                    expect(page.locator("#entry-control-status")).to_contain_text("Pausa de novas entradas inativa")
+                    assert read_entry_control(home)["sequence"]==2
+                    assert len(control_posts)==2 and not posts
+                    page.locator("#entry-control-status").screenshot(path=str(out_dir/f"entry-control-{width}.png"))
                     expect(page.locator("#p-target-count")).to_have_value("2")
                     expect(page.locator("#p-budget-enabled")).not_to_be_checked()
                     expect(page.locator("#p-protect-partial-profit")).not_to_be_checked()
@@ -171,7 +205,7 @@ def run(out_dir):
                     assert not forbidden,forbidden
                     assert not errors,errors
                     records.append({"width":width,"overflow":overflow,"fixture_profile_posts":3,
-                                    "settings_roundtrip":True,"finance_partial_explicit":True})
+                                    "settings_roundtrip":True,"finance_partial_explicit":True,"entry_control_roundtrip":True,"entry_control_posts":len(control_posts)})
                     ctx.close()
         finally:browser.close()
     result={"status":"PASS","records":records,"public_network_requests":0,"orders_sent":False}

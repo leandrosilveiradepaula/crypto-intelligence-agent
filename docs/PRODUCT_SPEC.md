@@ -1,5 +1,9 @@
 # Especificação do produto
 
+## D645 — pausa e retomada operacional PAPER
+
+Expor o controle persistente de novas reservas/fills PAPER no painel existente, com estado real, confirmação, revisão CAS e feedback de erro sem repetição automática. Não fechar posições nem alterar saídas ou perfil. GET somente leitura e POST sob opt-in administrativo separado, sem ampliação de acesso. Ver docs/J5_PAPER_ENTRY_CONTROL_D645.md.
+
 ## D644 — reduzir consultas REST de preparação
 
 Aproveitar histórico horário confirmado local quando a janela completa de um contrato coincidir com a identidade atual, preservando origem e comprovantes; consultar REST para símbolos com lacunas. Manter todos os indicadores/risco, horizonte configurado, último fechamento causal, limites de rede e proteção de posições abertas. Diagnóstico informa fontes e consultas registradas, sem afirmar continuidade ou economia não medidas. Sem acesso novo ou ordens reais. Ver docs/J2_LOCAL_WARMUP_D644.md.
