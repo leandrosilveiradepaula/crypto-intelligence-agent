@@ -76,7 +76,9 @@ class Contracts(TestCase):
         self.assertEqual(roll.state_name(r.previous),roll.state_name(r.marker()))
         self.assertEqual(old.sha(old.canonical(r.previous)),
                          "bc08b77ec1d69a39c2ab463b6eccb8ea87d7d532cf2f99585eaece12453a7d46")
-        self.assertEqual(old.sha(r.old_drop()),
+        # The pinned unit bytes come from Linux; normalize only separators
+        # for this fixture. Keep the transaction assertions on every OS.
+        self.assertEqual(old.sha(r.old_drop().replace(b"\\",b"/")),
                          "d581983baa2e8e5bb926c08975343a9682cccb386b9094b8bf229d52ab22a6da")
         self.assertEqual(r.new_drop().replace(str(s.NEW_MOTOR).encode(),str(s.OLD_MOTOR).encode())
                          .replace(b" --reuse-local-history\n",b"\n"),r.old_drop())
