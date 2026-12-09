@@ -15,3 +15,35 @@ O PO acessou o painel D648 pelo túnel Windows e enviou captura privada. A conec
 Head técnico9c2b75304896e6faef47d1f94bd73f56f24d7d05/tree c2bc90c5eec9af1e293b2c68105fc4ec345fb29f. Job3cbb3631629e44a384363ddc5d00d955 exit0: 28 PASS, HTTP real com 2 posições descartáveis, parcial e encerrada, fluxo -1.4925675 USDT, funding ausente não presumido. Job3a4128ece05d4cb49296a725ba31678f exit0: leitura da candidata em checkout temporário como owner, 261 posições reais encerradas, 261 funding reconciliadas, bruto 0.913110700, taxas 15.44504456286, slippage 7.722522281430, pré-funding -22.254456144290 e após funding condicional [-22.265362103238400000,-22.264546798841650000], idempotência de cálculo por posição versus D619 e coortes, payload 339747 bytes, leitura 0.544s, zero GET de mercado/ordens. Nenhuma publicação. Acabamento: revisão opaca idêntica D637, preços de entrada/saída média visíveis, atualização na área financeira, primeira dobra desktop e filtros de ganho/perda/direção em QA. Tests finais e capturas da candidata ainda pendentes.
 
 Job2324009741cd4c7f9d613bc8c1692549 exit0: head e907c7400c2bc9721e8c44affff5a33461f8e045/tree1bd467f02922840905d55d8b3185133297734203, 61 testes PASS, HTTP real fixture2 posições, revisão idêntica D637, fluxo -1.4925675 USDT, sem ordens. Ajuste final de apresentação evita reconstruir histórico/foco a cada polling com fotografia desatualizada; aviso somente uma vez e refresh explícito. QA do SHA final ainda exigida.
+
+## QA visual final e pacote D651
+
+Produto visual exato 63dd640e3227c8e1266fad50ab487cbac5713c09/tree
+ff237f94b960c527eae0a10e2b1876b581de4c71. CI48397757318/48397757327
+SUCCESS. Artefato16333161733 SHA256 c9d838058b41be6b7a1384522fe3b2649b73d5664df5995560713b6cacedeb1d,
+CRC OK,307 arquivos. Merge de teste12d353120db90efc5d923a8fe93e346df1a81454
+com árvore idêntica à candidata:176/176 cenários em HTTP real e diário
+sintético, zero overflow, mínimo contraste de tokens5,496:1, zero
+rede pública/ordens, dispositivo remoto não autenticado.
+Inspecionadas capturas operação/histórico/financeiro,390/1440, claro e
+escuro. Desktop mostra totais e operações recentes na primeira dobra;
+mobile mostra totais/custos na primeira dobra, recentes logo abaixo
+da rolagem; busca e filtros na aba Histórico. Referência visual
+contratual existente preservada; não alegar nova comparação direta
+com todas as imagens Clinia ou aceite humano. Aceite visual do PO
+continua necessário, capturas com dados sintéticos disponibilizadas
+no chat privado.
+
+D651 instala somente painel, pin exato do produto acima e helper
+D648 fixo por blob, valida diff integral (job45b4957cc1064dbbb609b11c3b3c5635
+exit0), mesmos locks/controle/research idle/rollback, histórico,
+perfil e funding preservados. Reconciliar GET paper-trades com
+financeiro D637 existente e revisão de sessão; sem POST de teste,
+sem reiniciar motor. Job9970dcd9150345c29c07837783a11d2d exit0 em
+a774466dfc7893c16580f23df0192995dbb422f6:26 testes do pacote/predecessor
+PASS; preflight owner RO 261 posições/261 funding reconciliadas,
+mesma revisão, totais e linhas reconciliadas,0,638s,0 market GETs
+e ordens. Código do instalador separado do produto visual pinado.
+CI do pacote e revisão final pendentes. Publicar painel antes
+do motor D650 pois o helper exige D644 instalado. Root/TTY e
+aceite visual obrigatórios; não executar por merge ou job remoto.
