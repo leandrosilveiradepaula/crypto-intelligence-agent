@@ -90,3 +90,37 @@ ainda pendentes. PR #863 (interface) tem CI verde no head
 com publicação ou aceite visual. A escolha técnica é preservar a
 sequência de publicação descrita acima, sem exigir comandos separados
 ao PO enquanto o pacote não estiver pronto.
+
+## D650/D651 — pacote coordenado, 09/12
+
+Separar o produto motor do produto UI em pins imutáveis. D650 produto
+b8af0c3a6b5adbd0f413bfce98223f956256c7ce/tree
+e79c16120f39ecf2544bb4db2bd7605c5a97dd9c, parent D644 instalada;
+somente 11 arquivos da #864/head9c6eff26e07d8e3b56cceac77cfb6a0f9444eedf
+copiados por blob. Branch release/d650-motor-candidate é artefato
+isolado da mesma jornada, não implementação concorrente. Nenhuma
+mudança em J1/guard/supervisor/funding/transport/UI. Job
+51c0469976dd4a75b52dead671ede145 exit0: pin exato e preflight
+owner real,50 testes PASS no produto isolado. Pacote D650
+deploy/vps/publish_d650_rolling_warmup_once.py, blob
+93f686f4ec54565cb602c1a978a606067c402677. Helper D651 pinado
+a36a6723aea8262ef38a6336855ad8333cd72083/blob
+5585dfd6cc127aba16fb2ca3a5191a5500b93738. D650 verifica D644
+recibos/estado/guard/supervisor e D651 painel/recibo antes de
+selecionar; ancora painel e prefixo no backup, troca apenas
+motor_commit e WorkingDirectory, mesmo flag D644, daemon-reload,
+zero restart, recuperação antes/depois da fronteira. Confirma
+novo painel e prefixo após repin, autoriza funding somente quando
+interlock observar o novo runtime. Job5f413624ca89411889250e98177d08e5
+exit0 em f90fa7e28310b3a5fd4f1fd3b7bea7cdb1ae2bb0:20 testes PASS
+(pacote e predecessor). CI dos pacotes e aceite visual PO
+pendentes; não declarar release pronta ou integração concluída.
+D651 painel #863 pin63dd640e3227c8e1266fad50ab487cbac5713c09,
+176/176 browser,26 testes de pacote e preflight owner real261/261,
+mesma revisão e totais. D651 deve ser selecionada antes de D650.
+A última leitura operacional continua D644/D648,261 fechadas,
+0 abertas, funding261/261, abstenção rate limit no último ciclo.
+Sem novas consultas de mercado por estas validações, ordens ou
+gastos. Próxima ação: gates CI/revisão/aceite visual, integrar
+sem produção, executar um único fluxo administrativo local
+D651→D650, depois verificar o novo runtime e ciclo causal.
