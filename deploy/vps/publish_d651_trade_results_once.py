@@ -234,6 +234,10 @@ class Release:
             require(p.get(route)==h.root_bytes(NEW_PANEL/"web/app"/name),"panel_asset_mismatch")
         trades=p.readonly(p.data("/api/paper-trades"))
         check_trades(trades,d["finance"],d["positions"])
+        session=p.readonly(p.data("/api/paper-session?limit=10"))
+        require(self.base.d644.HEX64.fullmatch(trades["history_revision"])
+                and trades["history_revision"]==session["history_revision"]
+                and trades["positions"]==session["position_count"],"trade_history_revision_changed")
         require(p.data("/api/paper-trades",403,host="untrusted.invalid").get("status")
                 =="loopback_only","trade_host_validation")
         return {"profile":d["profile"],"archive":h.sha(h.canonical(d["archive"])),
