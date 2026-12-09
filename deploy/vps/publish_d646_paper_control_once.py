@@ -309,6 +309,16 @@ class Release:
         self.config(actual==self.new_drop(),loaded=False)
         if actual==self.new_drop():
             h.cmd(h.CTL,"stop",h.PANEL,timeout=30)
+            # A request may have committed between the first read and stop.
+            # Recheck after the HTTP writer is quiesced. If anything changed
+            # or cannot be read, retain the known new override and restore
+            # access; never strand a changed switch behind the old panel.
+            try:
+                require(self.owner_control()==record["before"]["control"],
+                        "operator_state_changed_during_stop_review")
+            except BaseException:
+                self.reconcile_panel(True)
+                raise
             h.atomic_file(self.drop,self.old_drop(),replace=True)
         h.cmd(h.CTL,"daemon-reload",timeout=45)
         self.config(False)

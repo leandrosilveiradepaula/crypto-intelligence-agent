@@ -45,7 +45,7 @@ def paths(home):
 class Fixture:
     def __init__(self,home):
         h=self.h=Mock()
-        d644=Mock();d644.HEX64=s.load_previous.__globals__.get("HEX64")
+        d644=Mock()
         import re
         d644.HEX64=re.compile(r"[a-f0-9]{64}\Z")
         d643=Mock();d643.PANEL_DROP=home/"drop"
@@ -170,6 +170,20 @@ class Transactions(TestCase):
             self.assertEqual([c.args for c in f.h.cmd.call_args_list],
                 [("systemctl","stop","panel"),("systemctl","daemon-reload"),("systemctl","start","panel")])
 
+    def test_operator_commit_between_rollback_read_and_stop_retains_new_panel(self):
+        with TemporaryDirectory() as d,paths(Path(d)),redirect_stderr(io.StringIO()):
+            f=Fixture(Path(d));r=f.r
+            f.after["finance"]["positions"]=16
+            def command(*args,**kw):
+                if args==("systemctl","stop","panel") and r.drop.read_bytes()==r.new_drop():
+                    f.state=s.control_report(control(paused=True),enabled=False)
+            f.h.cmd.side_effect=command
+            with self.assertRaisesRegex(s.Stop,"operator_state_changed_during_stop_review"):
+                r.select()
+            self.assertEqual(r.drop.read_bytes(),r.new_drop())
+            self.assertFalse(s.RECEIPT.exists())
+            r.reconcile_panel.assert_called_once_with(True)
+
     def test_regressed_shared_state_refuses_and_never_touches_funding(self):
         with TemporaryDirectory() as d,paths(Path(d)),redirect_stderr(io.StringIO()):
             f=Fixture(Path(d));r=f.r
@@ -179,7 +193,7 @@ class Transactions(TestCase):
             self.assertFalse(s.RECEIPT.exists())
 
     def test_receipt_fsync_uncertain_retains_new_panel(self):
-        with TemporaryDirectory() as d,paths(Path(d)),redirect_stderr(io.StringIO()):
+        with TemporaryDirectory() as d,paths(Path(d)),redirect_stderr(io.StringIO()),redirect_stdout(io.StringIO()):
             f=Fixture(Path(d));r=f.r
             def write(path,data,**kw):
                 path.write_bytes(data)
