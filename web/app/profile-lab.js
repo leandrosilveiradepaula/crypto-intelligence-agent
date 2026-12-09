@@ -6,7 +6,8 @@ const $ = id => document.getElementById(id);
 
 /* D647: workspace presentation only, never a trading or profile action. */
 const WORKSPACES=Object.freeze({
- posicoes:["posicoes","operations","Operação PAPER","Acompanhe posições, histórico e controle de novas entradas."],
+ posicoes:["posicoes","operations","Operação PAPER","Posições abertas, desempenho recente e controle de entradas."],
+ historico:["posicoes","operations","Histórico PAPER","Operações encerradas, intenções e demonstrações separadas."],
  financeiro:["financeiro","finance","Financeiro","Resultados condicionais, custos e funding do diário PAPER."],
  diagnostico:["diagnostico","decisions","Decisões","Entenda os sinais e filtros do último ciclo concluído."],
  "avaliacao-historica":["diagnostico","decisions","Avaliação histórica","Pesquisa retrospectiva dos 50 ativos, sem entradas ou ordens."],
@@ -31,6 +32,8 @@ function syncWorkspace(moveFocus=false){
   else node.removeAttribute("aria-current");
  }
  $("profile-actions").hidden=group!=="strategy";
+ $("operation-inspector").hidden=group!=="operations";
+ syncProfileStatus();
  $("workspace-heading").textContent=title;$("workspace-description").textContent=desc;
  document.title=title+" · Crypto Intelligence";
  if(changed&&moveFocus){$("workspace-heading").focus({preventScroll:true});window.scrollTo({top:0,behavior:"instant"});}
@@ -63,9 +66,14 @@ const RECENT_LIMIT=10;
 let historyCount = null, historyOffset = RECENT_LIMIT, historyRevision = null, loadedHistory = [];
 let paperRefreshInFlight = false, historyGeneration = 0;
 let previewFunnel = null, previewFilter = "historical_candidate";
+function syncProfileStatus(){
+  const node=$("status");
+  node.hidden=WORKSPACES[activeWorkspace]?.[1]!=="strategy" && node.dataset.error!=="true";
+}
 const status = (msg, error=false) => {
   $("status").textContent = msg;
   $("status").dataset.error = error ? "true" : "false";
+  syncProfileStatus();
 };
 const trim = value => String(value).trim().replace(",", ".");
 function numeric(id, maximum=100000) {
@@ -437,6 +445,7 @@ function renderEntryControl(d){
   button.disabled=!allowed || entryControlBusy || !check.checked;
   $("entry-control-refresh").disabled=entryControlBusy;
   button.textContent=d?.paused?"Retomar novas entradas":"Pausar novas entradas";
+  $("entry-control-status").dataset.tone=!d?"warning":d.paused?"warning":"neutral";
   $("entry-control-status").textContent=d?
     (d.paused?"Novas entradas PAPER pausadas.":"Pausa de novas entradas inativa; demais gates continuam.")+
       " Revisão "+d.sequence+". "+
@@ -516,6 +525,16 @@ async function loadPaperSession() {
   $("paper-session-refresh").disabled = true;
   try {
     const d=await getJson("/api/paper-session?limit="+RECENT_LIMIT);
+    if(d.status==="paper_session_not_started")throw new Error("session_not_started");
+    if(d.orders_sent!==false||!Array.isArray(d.intents)||!Array.isArray(d.positions)||
+       ![d.position_count,d.open_position_count,d.closed_position_count,d.intent_count??d.intents.length].every(v=>Number.isSafeInteger(v)&&v>=0)||
+       d.open_position_count+d.closed_position_count!==d.position_count||
+       d.positions.some(p=>!["OPEN","PARTIAL","CLOSED"].includes(p.status))||
+       d.positions.filter(p=>p.status!=="CLOSED").length!==d.open_position_count)
+      throw new Error("session_not_validated");
+    $("session-open").textContent=d.open_position_count;
+    $("session-closed").textContent=d.closed_position_count;
+    $("session-intents").textContent=d.intent_count??d.intents.length;
     $("paper-session-details").textContent =
       d.open_position_count+" em aberto · "+d.closed_position_count+
       " encerrada(s) · "+(d.intent_count ?? d.intents.length)+
@@ -536,7 +555,8 @@ async function loadPaperSession() {
       row.append(a,b);
       container.append(row);
     }
-    showPositions("paper-position-rows",d.positions || [],"Nenhuma posição automática preenchida.");
+    showPositions("paper-position-rows",d.positions.filter(p=>p.status!=="CLOSED"),"Nenhuma posição PAPER em aberto.");
+    showPositions("paper-recent-closed-rows",d.positions.filter(p=>p.status==="CLOSED"),"Nenhuma operação encerrada na janela recente.");
     if (historyCount !== d.position_count || historyRevision !== (d.history_revision??null)) {
       historyGeneration++;
       historyCount = d.position_count;
@@ -547,9 +567,10 @@ async function loadPaperSession() {
     }
     $("history-next").disabled = !(d.position_count > historyOffset);
   } catch(e) {
-    $("paper-session-details").textContent =
-      "Diário da sessão ainda indisponível. Não presumir posições ou fills.";
-    $("paper-position-rows").textContent="Estado não disponível.";
+    for(const id of ["session-open","session-closed","session-intents"])$(id).textContent="—";
+    $("paper-session-details").textContent=e.message==="session_not_started"?"Diário PAPER ainda não iniciado.":"Diário da sessão ainda indisponível. Não presumir posições ou fills.";
+    showPositions("paper-position-rows",[],"Estado não disponível.");
+    showPositions("paper-recent-closed-rows",[],"Estado não disponível.");
     $("paper-session-rows").replaceChildren();
     historyGeneration++;
     historyCount = null;
@@ -563,10 +584,12 @@ async function loadPaperSession() {
   }
   try {
     const op=await getJson("/api/paper-operator");
+    $("paper-operator-status").dataset.tone="neutral";
     $("paper-operator-status").textContent =
       "Operador local: "+op.status+" · sessões: "+op.cycle_attempts+
       ". Status recente, mas cobertura de stop e execução na corretora NÃO são garantidas.";
   } catch(e) {
+    $("paper-operator-status").dataset.tone="warning";
     $("paper-operator-status").textContent =
       "Operador sem confirmação recente. Não presumir stops ativos.";
   }
@@ -597,25 +620,42 @@ async function loadFinance(){
     const cap=d.funding_capacity;
     const capStatus={available:"Disponível",processing:"Lote em processamento",
       capacity_exhausted:"Limite de autorização atingido",blocked:"Bloqueado; revisão necessária"};
-    for(const [title,value] of [
-      ["Posições encerradas",String(results.closed??0)],
-      ["Positivas / negativas",(results.winner??0)+" / "+(results.loser??0)],
-      ["Resultado bruto (USDT)",fmt(d.gross_realized_quote)],
-      ["Taxas modeladas (USDT)",fmt(d.modeled_fees_quote)],
-      ["Slippage modelado (USDT)",fmt(d.modeled_slippage_quote)],
-      ["Fluxo pré-funding (USDT)",fmt(d.cashflow_before_funding_quote)],
-      ["Saldo de referência pré-funding (USDT)",fmt(d.reference_balance_before_funding_quote)],
-      ["Drawdown do fluxo realizado (USDT)",fmt(d.realized_cashflow_drawdown_quote)],
-      ["Funding reconciliado (encerradas)",d.funding_resolved_closed_positions==null?"Sem dados":d.funding_resolved_closed_positions+" / "+d.position_results.closed],
-      ["Líquido condicional das encerradas (USDT)",range(d.closed_conditional_net_after_funding_low_quote,d.closed_conditional_net_after_funding_high_quote)],
-      ["Fluxo total após funding condicional (USDT)",range(d.conditional_cashflow_after_funding_low_quote,d.conditional_cashflow_after_funding_high_quote)],
-      ...(cap?[
-        ["Capacidade do funding",capStatus[cap.status]??"Sem dados"],
-        ["Lotes autorizados",cap.cohorts_used+" / "+cap.cohorts_limit],
-        ["Posições adicionais autorizadas",cap.positions_used+" / "+cap.positions_limit],
-        ["Consultas adicionais autorizadas",cap.public_gets_used+" / "+cap.public_gets_limit]
-      ]:[])
-    ]) decisionMetric(root,title,value);
+    const tone=v=>{
+      if(typeof v!=="string"||! /^-?\d+(?:\.\d+)?$/.test(v))return "neutral";
+      const n=Number(v);return n>0?"positive":n<0?"negative":"neutral";
+    };
+    const grouped=[
+      ["Resultado e risco",[
+        ["Líquido condicional das encerradas (USDT)",range(d.closed_conditional_net_after_funding_low_quote,d.closed_conditional_net_after_funding_high_quote)],
+        ["Fluxo pré-funding (USDT)",fmt(d.cashflow_before_funding_quote),tone(d.cashflow_before_funding_quote)],
+        ["Saldo de referência pré-funding (USDT)",fmt(d.reference_balance_before_funding_quote)],
+        ["Drawdown do fluxo realizado (USDT)",fmt(d.realized_cashflow_drawdown_quote)]
+      ]],
+      ["Operações e custos",[
+        ["Posições encerradas",String(results.closed??0)],
+        ["Positivas / negativas",(results.winner??0)+" / "+(results.loser??0)],
+        ["Resultado bruto (USDT)",fmt(d.gross_realized_quote),tone(d.gross_realized_quote)],
+        ["Taxas modeladas (USDT)",fmt(d.modeled_fees_quote)],
+        ["Slippage modelado (USDT)",fmt(d.modeled_slippage_quote)]
+      ]],
+      ["Funding e cobertura",[
+        ["Funding reconciliado (encerradas)",d.funding_resolved_closed_positions==null?"Sem dados":d.funding_resolved_closed_positions+" / "+d.position_results.closed],
+        ["Fluxo total após funding condicional (USDT)",range(d.conditional_cashflow_after_funding_low_quote,d.conditional_cashflow_after_funding_high_quote)],
+        ...(cap?[
+          ["Capacidade do funding",capStatus[cap.status]??"Sem dados"],
+          ["Lotes autorizados",cap.cohorts_used+" / "+cap.cohorts_limit],
+          ["Posições adicionais autorizadas",cap.positions_used+" / "+cap.positions_limit],
+          ["Consultas adicionais autorizadas",cap.public_gets_used+" / "+cap.public_gets_limit]
+        ]:[])
+      ]]
+    ];
+    for(const [label,items] of grouped){
+      const section=document.createElement("section");section.className="metric-group";
+      const heading=document.createElement("h3");heading.textContent=label;
+      const band=document.createElement("div");band.className="metric-band";
+      for(const [title,value,style] of items)decisionMetric(band,title,value,style);
+      section.append(heading,band);root.append(section);
+    }
     note.textContent="Leitura sob demanda de "+d.positions+" posições e "+d.fill_events+" fills, banca de referência "+fmt(d.reference_bankroll_quote)+" USDT. "+
       (d.funding_evidence_configured?(d.funding_rolling_enabled?"Funding incremental autorizado; ":"Funding por coortes autorizadas; ")+(d.funding_pending_requests??"sem número de")+" consultas pendentes nos lotes. "+
          (Number.isSafeInteger(d.funding_outside_frozen_cohort_closed)?d.funding_outside_frozen_cohort_closed+" posições encerradas ainda fora dos lotes. ":""):"Funding não configurado neste painel. ")+
@@ -815,34 +855,58 @@ function refreshCostScenario(){
       costFmt(accum)+" USDT · diferença da parcela vs diário "+costFmt(delta)+" USDT.";
   }catch(e){output.textContent="Cenário inválido: "+e.message;risk.textContent="";}
 }
+function positionDisplayKey(p){
+  if(typeof p.symbol!=="string"||!["LONG","SHORT"].includes(p.side)||
+     !Number.isSafeInteger(p.opened_at_ms)||p.opened_at_ms<=0)return null;
+  return JSON.stringify([p.symbol,p.side,p.opened_at_ms]);
+}
 function showPositions(id,positions,emptyText) {
-  const root=$(id);
+  const root=$(id),previousFocus=document.activeElement;
+  const focusInside=root.contains(previousFocus);
+  const prior=new Map(),oldDuplicates=new Set();
+  for(const card of root.querySelectorAll("[data-record-key]")){
+    const key=card.dataset.recordKey;
+    if(prior.has(key)){oldDuplicates.add(key);continue;}
+    prior.set(key,{cost:card.querySelector(".cost-details")?.open===true,
+      exits:card.querySelector(".record-exits")?.open===true,
+      focus:card.contains(previousFocus)?previousFocus.dataset.recordAction:null});
+  }
+  for(const key of oldDuplicates)prior.delete(key);
   root.replaceChildren();
+  root.dataset.empty=String(!positions||!positions.length);
   if (!positions || !positions.length) {
     root.textContent=emptyText;
+    if(focusInside&&root.tabIndex===-1&&!root.closest("[hidden]"))root.focus({preventScroll:true});
     return;
   }
+  const counts=new Map();let focusTarget=null;
+  for(const p of positions){const key=positionDisplayKey(p);if(key!==null)counts.set(key,(counts.get(key)||0)+1);}
+
   const statusLabel={OPEN:"Aberta",PARTIAL:"Saída parcial",CLOSED:"Encerrada"};
   const closureLabel={STOP:"Stop PAPER",TARGETS:"Alvos PAPER",RUNNER:"Trailing residual PAPER",OTHER:"Outras saídas PAPER"};
   for (const p of positions) {
-    const card=document.createElement("div");
-    card.className="position-card";
-    const symbol=document.createElement("strong");
-    symbol.textContent=p.symbol+" · "+p.side+" · "+
-      (statusLabel[p.status] || "PAPER");
-    const detail=document.createElement("div");
-    detail.className="muted";
-    detail.textContent="Saldo: "+p.remaining_units+
-      " / "+p.initial_units+" · encerrado: "+p.filled_exit_units;
+    const card=document.createElement("article");
+    card.className="position-record";
+    const key=positionDisplayKey(p),stable=key!==null&&counts.get(key)===1;
+    if(stable)card.dataset.recordKey=key;
+    const before=stable?prior.get(key):null;
+    const header=document.createElement("div");header.className="position-record-header";
+    const symbol=document.createElement("strong");symbol.textContent=p.symbol+" · "+p.side;
+    const tag=document.createElement("span");tag.className="record-status";
+    tag.textContent=statusLabel[p.status]||"PAPER";
+    tag.dataset.tone=p.status==="OPEN"?"active":p.status==="PARTIAL"?"partial":"neutral";
+    header.append(symbol,tag);
+
+    const facts=document.createElement("dl");facts.className="record-data";facts.style.margin="0";
+    const fact=(label,value)=>{
+      const row=document.createElement("div"),dt=document.createElement("dt"),dd=document.createElement("dd");
+      dt.textContent=label;dd.textContent=value;row.append(dt,dd);facts.append(row);
+    };
+    fact("Quantidade restante",String(p.remaining_units)+" / "+String(p.initial_units));
+    fact("Margem inicial / alavancagem",p.requested_margin_quote==null||p.leverage_at_intent==null?"Não informadas":p.requested_margin_quote+" USDT · "+p.leverage_at_intent+"x");
     const levels=document.createElement("div");
     levels.className="muted";
-    const marginTerms=(p.requested_margin_quote===null ||
-      p.leverage_at_intent===null) ?
-      " · Margem/alavancagem não informadas nesta demonstração" :
-      " · Margem: "+p.requested_margin_quote+" USDT · "+
-      p.leverage_at_intent+"x";
-    levels.textContent="Stop (mark): "+p.stop_mark_price+
-      " · Alvos: "+(p.target_prices || []).join(" / ")+marginTerms;
+    levels.textContent="Stop (mark): "+p.stop_mark_price+" · Alvos: "+(p.target_prices||[]).join(" / ")+" · Quantidade encerrada: "+p.filled_exit_units;
     const summary=document.createElement("div");
     summary.className="muted";
     if (p.closure_reason && p.closure_reason!=="NONE") {
@@ -850,12 +914,13 @@ function showPositions(id,positions,emptyText) {
         (closureLabel[p.closure_reason] || "saída PAPER");
     }
     const pnl=document.createElement("div");
-    pnl.className="muted";
+    pnl.className="muted record-pnl";
     if (p.conditional_result_before_funding_quote!==null &&
         p.conditional_result_before_funding_quote!==undefined) {
       pnl.textContent="Resultado PAPER estimado antes de funding: "+
         p.conditional_result_before_funding_quote+" USDT"+
         " (somente parcela encerrada; não é saldo nem PnL na corretora)";
+      try{const value=costNumber(p.conditional_result_before_funding_quote);pnl.dataset.tone=value>0?"positive":value<0?"negative":"neutral";}catch(_){}
     } else {
       pnl.textContent="Resultado financeiro não disponível para esta demonstração.";
     }
@@ -876,8 +941,8 @@ function showPositions(id,positions,emptyText) {
     checkpoint.textContent=Number.isSafeInteger(p.as_of_ms) && p.as_of_ms>0 ?
       "Último checkpoint do diário: "+new Date(p.as_of_ms).toLocaleString("pt-BR") :
       "Último checkpoint não informado.";
-    const exits=document.createElement("details");
-    const exitTitle=document.createElement("summary");
+    const exits=document.createElement("details");exits.className="record-exits";
+    const exitTitle=document.createElement("summary");exitTitle.dataset.recordAction="exits";
     exitTitle.textContent="Ordens de saída simuladas (não são ordens na corretora)";
     exits.append(exitTitle);
     for (const order of (Array.isArray(p.exit_orders)?p.exit_orders:[])) {
@@ -892,9 +957,15 @@ function showPositions(id,positions,emptyText) {
       line.textContent="Nenhum registro de saída disponível.";
       exits.append(line);
     }
-    card.append(symbol,detail,progress,levels,summary,pnl,checkpoint);
+    card.append(header,facts,pnl,progress,levels);
+    if(summary.textContent)card.append(summary);
+    card.append(checkpoint);
     const costs=costBreakdownCard(p);
-    if(costs)card.append(costs);
+    if(costs){
+      costs.querySelector("summary").dataset.recordAction="cost";
+      costs.querySelector(".cost-compare").dataset.recordAction="compare";
+      costs.open=before?.cost===true;card.append(costs);
+    }
     const runner=p.runner_trailing;
     if(runner && runner.native_stop_verified===false){
       const line=document.createElement("div");
@@ -907,14 +978,24 @@ function showPositions(id,positions,emptyText) {
         " · sem proteção nativa na corretora.";
       card.append(line);
     }
+    exits.open=before?.exits===true;
     card.append(exits);
     root.append(card);
+    if(before?.focus){
+      for(const node of card.querySelectorAll("[data-record-action]"))
+        if(node.dataset.recordAction===before.focus)focusTarget=node;
+    }
+  }
+  if(focusInside&&!root.closest("[hidden]")){
+    if(focusTarget)focusTarget.focus({preventScroll:true});
+    else if(root.tabIndex===-1)root.focus({preventScroll:true});
   }
 }
 
-function decisionMetric(root, title, value) {
+function decisionMetric(root, title, value, tone="neutral") {
   const box = document.createElement("div");
   box.className = "decision-metric";
+  box.dataset.tone=tone;
   const strong = document.createElement("strong");
   strong.textContent = String(value);
   const caption = document.createElement("span");
