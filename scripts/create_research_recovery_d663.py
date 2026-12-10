@@ -69,6 +69,7 @@ def scope_roots(base,*,include_history):
     add("cross-benchmarks",profile/"cross-benchmarks-d660")
     add("lab-results",profile/"research-results-d572")
     add("legacy-lab-results",base/"paper-lab-archives")
+    add("annual-results",base/"d541-research-results",True)
     # These are the known existing historical research families, not repo
     # checkouts or arbitrary files from the owner's home. Other archives
     # must be deliberately added to the scope in a reviewed revision.
