@@ -5,6 +5,8 @@ from decimal import Decimal as D
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import stat
 from unittest import TestCase, skipUnless
 from unittest.mock import patch
 
@@ -145,3 +147,19 @@ class Notifications(TestCase):
             self.assertIn("Canal de alertas ativado",messages(db)[0])
             n.observe(db,t,check(t,s,d,o),n.channel(CONFIG))
             self.assertEqual(len(messages(db)),1)
+
+    @skipUnless(os.name=="posix","Linux managed credentials")
+    def test_systemd_acl_only_in_managed_readonly_directory(self):
+        from io import BytesIO
+        path=Path("/run/credentials/cia-paper-alerts-d654.service/telegram.json")
+        def info(mode,uid):
+            return SimpleNamespace(st_mode=mode,st_uid=uid,st_nlink=1,st_size=1)
+        file=info(stat.S_IFREG|0o440,0)
+        parent=info(stat.S_IFDIR|0o550,0)
+        with patch.dict(os.environ,{"CREDENTIALS_DIRECTORY":str(path.parent)}),patch.object(n.os,"geteuid",return_value=999),patch.object(n.os,"open",return_value=8),patch.object(n.os,"fstat",return_value=file),patch.object(n.os,"dup",return_value=9),patch.object(n.os,"fdopen",side_effect=lambda *a:BytesIO(b"x")),patch.object(n.os,"close"),patch.object(Path,"lstat",return_value=parent):
+            self.assertEqual(n.private_file(path,10),b"x")
+            with self.assertRaises(a.Unavailable):
+                n.private_file(Path("/tmp/telegram.json"),10)
+            file.st_mode=stat.S_IFREG|0o660
+            with self.assertRaises(a.Unavailable):
+                n.private_file(path,10)
