@@ -298,6 +298,9 @@ class CrossAccount:
                         and type(regime) is str and 0<len(regime)<=80,"signal identity")
                 seen.add(symbol)
             required=set(self.positions)|seen
+            if not required:
+                self.next_at=at+FIVE_MS
+                return True
             missing=sorted(s for s in required if s not in bars or
                 type(bars[s]) is not MarketBar or bars[s].at!=at or
                 self.terms.costs.enabled and not bars[s].funding_covered)
