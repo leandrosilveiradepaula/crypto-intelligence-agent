@@ -128,7 +128,7 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
                     preserve_recent_90d=False,observed_funding=False,maintenance_stress_bps=(),
                     exposure_diagnostics=False,frozen_financial_validation=None,
                     expected_frozen_sha256=None,review_preperiod_mark=False,
-                    entry_quality_raw=None):
+                    entry_quality_raw=None,entry_quality_symbols=None):
     quality = None
     if entry_quality_raw is not None:
         if (partition != "development" or frozen_financial_validation is not None
@@ -136,10 +136,23 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
                 or strategy_names is None):
             raise DataValidationError("D653 explicit focused development only; no frozen waiver")
         quality = parse_quality(entry_quality_raw)
+    if entry_quality_symbols is not None and quality is None:
+        raise DataValidationError("D653 symbol pilot requires explicit quality matrix")
     maintenance_grid=parse_maintenance_grid(maintenance_stress_bps)
     if maintenance_grid and not observed_funding:
         raise DataValidationError("D538 maintenance stress requires observed funding")
     plan=decode_plan(plan.encode())
+    members=plan.members
+    if entry_quality_symbols is not None:
+        allowed={symbol for symbol,_ in members if symbol!="BTCUSDT"}
+        if (type(entry_quality_symbols) not in (tuple,list) or not entry_quality_symbols
+                or any(type(s) is not str or s not in allowed for s in entry_quality_symbols)
+                or len(set(entry_quality_symbols))!=len(entry_quality_symbols)):
+            raise DataValidationError("D653 pilot requires unique existing non-BTC members")
+        # Original frozen plan is retained for every read and digest. A pilot
+        # is explicitly a subset of the cohort, never a replacement plan.
+        members=tuple((symbol,launch) for symbol,launch in members
+                      if symbol=="BTCUSDT" or symbol in entry_quality_symbols)
     if (partition not in _PARTS or type(confirm_frozen_hypotheses) is not bool
             or (partition=="holdout" and not confirm_frozen_hypotheses)
             or resolution not in ("1h","5m") or type(horizons) not in (tuple,list)
@@ -251,7 +264,7 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
         if key not in totals:
             totals[key]=fresh()
         _add(totals[key],one)
-    for symbol,launch in plan.members:
+    for symbol,launch in members:
         if symbol=="BTCUSDT":
             continue
         launch_open=((launch+HOUR_MS-1)//HOUR_MS)*HOUR_MS
@@ -388,7 +401,7 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
                                 for group in groups+(("side:"+side,) if quality is not None else ()):
                                     record((h,variant,stop,name,group),one)
         if progress is not None:
-            progress(len(manifest),len(plan.members))
+            progress(len(manifest),len(members))
     def summary(key,group):
         return summarize_replay(totals.get((*key,group),fresh()),margin=margin)
     result=[]
@@ -451,6 +464,8 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
                         **({"selected_strategy_names":list(settings)} if strategy_names is not None else {}),
                         **({"entry_quality_sha256":sha256(entry_quality_raw).hexdigest()}
                            if quality is not None else {}),
+                        **({"entry_quality_pilot_symbols":[s for s,_ in members if s!="BTCUSDT"]}
+                           if entry_quality_symbols is not None else {}),
                         **({"entry_experiments_sha256":sha256(entry_experiments_raw).hexdigest()}
                            if entry_experiments_raw is not None else {}),
                         **({"exit_experiments_sha256":sha256(exit_experiments_raw).hexdigest()}
@@ -458,7 +473,10 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
             **({"entry_quality":{"matrix":asdict(quality),"roundtrip_reference_cost_bps":roundtrip_cost_bps,
                 "method":"prior_directional_open_to_extreme_median_divided_by_reference_cost",
                 "signal_bar_excluded_from_room":True,"veto_after_original_trigger_and_cooldown":True,
-                "forecast_verified":False,"development_only":True}} if quality is not None else {}),
+                "forecast_verified":False,"development_only":True,
+                "cohort_pilot_only":entry_quality_symbols is not None,
+                "original_plan_member_count":len(plan.members),
+                "evaluated_non_btc_member_count":sum(s!="BTCUSDT" for s,_ in members)}} if quality is not None else {}),
             "common_research_filters":asdict(owner_policy.research),
             "common_exit_policy":asdict(owner_policy.exits),
             **({"exit_variants":describe_exit_experiments(variants),
