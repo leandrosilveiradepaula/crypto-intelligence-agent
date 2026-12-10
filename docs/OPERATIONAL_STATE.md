@@ -1,5 +1,9 @@
 # Estado operacional — J1 D360 aceita para pesquisa; J2/J3 prospectiva em preparação (15/11/2026 UTC)
 
+## 10/12/2026 UTC — PO reafirma entrega funcional antes de pesquisa estratégica
+
+Decisão PO 09/12/2026 22h23 BRT: fazer backtests e testes de estratégias somente após concluir o sistema. Suspender imediatamente novas baterias/otimizações/grades, preservar D653/D601/D549 e não selecionar estratégia. AGENTS.md commit c301d0d36967675fa43cbdb3e009a6a7fed21253; #796 comentário7571627333. Substitui interpretação anterior de retomada da pesquisa. Testes técnicos necessários ao funcionamento/homologação seguem autorizados. Readback real 604b319acef116495282fbdafcb68c772a800af6f13c5c810c20ac0e6d0c030e exit0 às01:23:31UTC: motor e painel ativos, supervisor último resultado success/timer ativo, J1 último resultado success, 264 posições PAPER, 263 encerradas e funding reconciliado, 1 aberta, zero funding fora/pendente para encerradas, líquido fechado condicionado [-21.919467886238400000,-21.918652581841650000] USDT. Nenhuma ordem real. Produto funcional desktop com canal privado existente; pendências de aceite móvel no dispositivo e entrega automática de notificações. Não declarar entrega integral; não iniciar estudo seguinte nem publicar código de pesquisa. Próxima prioridade exclusiva: resolver entrega efetiva de alertas e homologação móvel, sem ampliar acesso ou custo sem gate, concluir aceite do produto. Preservar motor/painel/perfil e evidências. Nenhum novo backtest ou alteração de runtime nesta ação.
+
 ## 2026-12-10 UTC — D653: bateria integral e interpretação concluídas
 
 - Jornada: retomada de pesquisa J3 autorizada, sem modificar PAPER D650/D651 ou perfil. #809 comentário 7571352005 contém evidências e resultados agregados. #866 head `a0f6d3a3b33281f2423191cefdf9c7800a6f05b4`, revisão técnica 6272095862. CI mobile 48445348529 success; CI geral 48445348539 ainda em execução na última leitura. Merge condicionado a CI verde no SHA exato.
