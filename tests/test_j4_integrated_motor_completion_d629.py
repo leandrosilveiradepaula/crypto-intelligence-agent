@@ -74,6 +74,36 @@ class ReferenceBudgetTests(unittest.TestCase):
         self.assertEqual(reason(BUDGET,observed_at_ms=T+6000),"paper_portfolio_budget_unavailable")
         self.assertEqual(reason(BUDGET,gross=D(1)),"paper_portfolio_budget_unavailable")
 
+    def test_cross_shared_maintenance_reservation_and_admission(self):
+        p=replace(BUDGET,cross_maintenance_bps=D(50))
+        self.assertEqual(parse_budget_policy(p.as_json()),p)
+        t=trade(exits=(),remaining=D(1))
+        b=replace(trade("short","SHORT",exits=(),remaining=D(1)),symbol="ETHUSDT")
+        s=state((t,b),(MarkWitness(t.symbol,D(80),T+4900,T+4950),
+                       MarkWitness(b.symbol,D(120),T+4900,T+4950)),policy=p)
+        self.assertEqual(s.committed_margin,D(4))
+        self.assertEqual(s.cross_reserved_margin,D("4.4"))
+        self.assertEqual(s.cross_maintenance_margin,D(1))
+        self.assertEqual(s.unrealized,D(-40))
+        self.assertGreater(s.cash,D(199))
+        report=s.report(p)
+        self.assertEqual(report["margin_mode"],"cross")
+        self.assertFalse(report["liquidation_verified"])
+        self.assertFalse(report["cross_reference_admission_stress"])
+        self.assertIsNone(budget_reason(policy=p,state=s,terms=TERMS,side="LONG",
+            units=D("2.5"),mark=D(100),observed_at_ms=s.as_of_ms,gross=D(200)))
+        tight=replace(p,reference_bankroll_quote=D(41),max_committed_margin_quote=D(41),
+                      max_reference_drawdown_quote=D(41),funding_reserve_quote=D(0))
+        limited=state((t,b),(MarkWitness(t.symbol,D(80),T+4900,T+4950),
+                             MarkWitness(b.symbol,D(120),T+4900,T+4950)),policy=tight)
+        self.assertTrue(limited.report(tight)["cross_reference_admission_stress"])
+        self.assertEqual(budget_reason(policy=tight,state=limited,terms=TERMS,side="LONG",
+            units=D("2.5"),mark=D(100),observed_at_ms=limited.as_of_ms,gross=D(200)),
+            "paper_reference_capital_insufficient")
+        self.assertIsNone(state((t,),(),policy=p))
+        with self.assertRaises(DataValidationError):
+            parse_budget_policy({**BUDGET.as_json(),"cross_maintenance_bps":"10000"})
+
     def test_held_correlation_does_not_convert_missing_to_zero(self):
         t=trade(exits=(),remaining=D(1))
         b=replace(trade("two","SHORT",exits=(),remaining=D(1)),symbol="ETHUSDT")

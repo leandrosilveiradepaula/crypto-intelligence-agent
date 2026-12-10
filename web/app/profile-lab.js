@@ -272,7 +272,7 @@ function refreshStopNote(){
     const roi=bps*leverage/100;
     const move=(bps/100).toLocaleString("pt-BR",{maximumFractionDigits:8});
     root.textContent="Distância bruta do stop: "+move+"% do preço. "+
-      (roi>=100?"O movimento pode consumir ou superar a margem inicial antes dos custos. A liquidação pode ocorrer antes do stop. ":"Custos e liquidação não estão incluídos nessa distância. ")+
+      (roi>=100?"A perda bruta pode superar o investimento inicial e consumir a banca compartilhada. Em Cross, o risco depende da conta inteira, não de uma barreira isolada. ":"Custos e risco da conta não estão incluídos nessa distância. ")+
       "Simulação PAPER; não garante execução nem proteção.";
   }catch(e){root.textContent="Stop inválido: "+e.message;}
 }
@@ -303,15 +303,22 @@ function readBudget(){
   const data=Object.fromEntries(BUDGET_FIELDS.map(k=>[k,exactAmount("p-budget-"+k,k==="funding_reserve_quote")]));
   const bank=data.reference_bankroll_quote.units;
   if(data.max_committed_margin_quote.units>bank||data.max_reference_drawdown_quote.units>bank||data.funding_reserve_quote.units>=bank) throw new Error("Margem e drawdown máximos não podem superar a banca; a reserva deve ser menor.");
-  return Object.fromEntries(BUDGET_FIELDS.map(k=>[k,data[k].text]));
+  const result=Object.fromEntries(BUDGET_FIELDS.map(k=>[k,data[k].text]));
+  const raw=$("p-budget-cross_maintenance_bps").value.trim();
+  if(raw){
+    const mm=exactAmount("p-budget-cross_maintenance_bps");
+    if(mm.units>=10000n*10n**18n)throw new Error("Manutenção hipotética deve ser menor que 10.000 bps.");
+    result.cross_maintenance_bps=mm.text;
+  }
+  return result;
 }
 function refreshBudget(){
   const on=$("p-budget-enabled").checked;
   $("budget-fields").hidden=!on;
-  for(const k of BUDGET_FIELDS) $("p-budget-"+k).disabled=!on;
+  for(const k of [...BUDGET_FIELDS,"cross_maintenance_bps"]) $("p-budget-"+k).disabled=!on;
   try {
     const v=readBudget();
-    $("budget-preview").textContent=v?"Orçamento adicional proposto: "+v.reference_bankroll_quote+" USDT de referência. Só será aplicado se você salvar.":"Orçamento adicional desativado; os limites existentes continuam valendo.";
+    $("budget-preview").textContent=v?"Banca compartilhada proposta: "+v.reference_bankroll_quote+" USDT. "+(v.cross_maintenance_bps?"Manutenção Cross hipotética: "+v.cross_maintenance_bps+" bps do nominal marcado. ":"Sem hipótese numérica de manutenção. ")+"Só será aplicado se você salvar.":"Orçamento adicional desativado; os limites existentes continuam valendo.";
   }catch(e){$("budget-preview").textContent="Orçamento inválido: "+e.message;}
 }
 function originalOrConvertedRoi(id,original,leverage){
@@ -351,7 +358,7 @@ function fill(model) {
   $("p-protect-partial-profit").checked=model.paper.protect_partial_profit===true;
   const budget=model.risk?.portfolio_budget;
   $("p-budget-enabled").checked=Boolean(budget);
-  for(const k of BUDGET_FIELDS) $("p-budget-"+k).value=budget?.[k]??"";
+  for(const k of [...BUDGET_FIELDS,"cross_maintenance_bps"]) $("p-budget-"+k).value=budget?.[k]??"";
   if(budget&&!$("finance-bankroll").value) $("finance-bankroll").value=budget.reference_bankroll_quote;
   refreshBudget();
   refreshExitCount();refreshStopNote();
@@ -1642,7 +1649,7 @@ function describeLabRow(row) {
   return parts.join(" + ");
 }
 
-let crossSelected=new Set(),crossBusy=false;
+let crossSelected=new Set(),crossBusy=false,crossCurrent=null;
 function describeCrossRow(row){
   const a=[];
   if(row.ema.length)a.push("Médias móveis exponenciais "+row.ema.join("/"));
@@ -1688,6 +1695,10 @@ function crossPreview(){
   $("cross-capital-preview").textContent=valid?
     "Valor nominal por entrada: "+crossFmt(i*l)+" USDT. Uma queda de 3% em LONG representa −"+crossFmt(i*l*.03)+" USDT antes dos custos, se a conta sustentar a posição.":"Informe uma banca inicial e os parâmetros da entrada.";
   $("cross-cost-fields").hidden=!$("cross-costs").checked;
+  const recovery=$("cross-mode").value==="recovery";
+  $("cross-normal-stops").hidden=recovery;
+  $("cross-recovery-fields").hidden=!recovery;
+  $("cross-recovery-help").hidden=!recovery;
 }
 function crossRequest(){
   if(!snapshot?.revision)throw Error("Carregue o perfil antes de salvar a configuração independente.");
@@ -1699,7 +1710,8 @@ function crossRequest(){
   const portions=[1,2,3,4].map(i=>crossDecimal("cross-partial-"+i,100,.0001));
   if(targets.some((v,i)=>i>0&&Number(v)<=Number(targets[i-1]))||Math.abs(portions.reduce((s,v)=>s+Number(v),0)-100)>1e-8)
     throw Error("Os quatro alvos devem ser crescentes e as parcelas somar 100%.");
-  const stops=$("cross-stops").value.trim().toLowerCase().split(/\s+/).map(v=>v==="sem"?null:v.replace(",","."));
+  const recovery=$("cross-mode").value==="recovery"?{multiplier:crossDecimal("cross-recovery-multiplier",10,1),post_stop_price_pct:crossDecimal("cross-recovery-stop",99.99,.01)}:null;
+  const stops=recovery?[null]:$("cross-stops").value.trim().toLowerCase().split(/\s+/).map(v=>v==="sem"?null:v.replace(",","."));
   if(!stops.length||stops.length>8||stops.some(v=>v!==null&&(!/^\d{1,2}(?:\.\d{1,2})?$/.test(v)||Number(v)<=0||Number(v)>=100))||
       new Set(stops.map(v=>v===null?null:Number(v))).size!==stops.length)throw Error("Informe de um a oito stops distintos, em porcentagem do preço, ou sem.");
   const bankroll=crossDecimal("cross-bankroll",1e12,.0001),invested=crossDecimal("cross-invested",1e6,.0001);
@@ -1715,21 +1727,28 @@ function crossRequest(){
     costs:{enabled:costs,entry_fee_bps:costs?crossDecimal("cross-entry-fee",1000):"0",exit_fee_bps:costs?crossDecimal("cross-exit-fee",1000):"0",
       entry_slippage_bps:costs?crossDecimal("cross-entry-slip",1000):"0",exit_slippage_bps:costs?crossDecimal("cross-exit-slip",1000):"0",
       funding_mode:costs?"observed_open_mark":"zero_assumption"},
-    strategies:names,indicator_matrix:{schema:"d520-indicator-research-matrix-v1",ema_reference_periods:matrixReferencePeriods(),profiles:selected.map(row=>({...row,label:describeCrossRow(row).slice(0,100)}))},entry_experiments:null}};
+    strategies:names,indicator_matrix:{schema:"d520-indicator-research-matrix-v1",ema_reference_periods:matrixReferencePeriods(),profiles:selected.map(row=>({...row,label:describeCrossRow(row).slice(0,100)}))},entry_experiments:null,...(recovery?{recovery}:{})}};
 }
 function renderCrossReport(d){
   if(d.schema!=="d660-benchmark-request-v1"||d.orders_sent!==false||d.profile_modified!==false||d.config.margin_mode!=="cross")
     throw Error("Resposta do benchmark inválida.");
   const status=$("cross-status"),root=$("cross-results");root.replaceChildren();
+  crossCurrent=d;
+  const dispatch=d.dispatch?.state;
+  const dispatchMessage=({failed:"Executor interrompido por erro. Requer inspeção.",no_progress:"Executor sem avanço confirmado. Requer inspeção.",unconfirmed:"Última etapa em execução ou interrompida sem confirmação.",progress:"Processamento parcial salvo; próxima etapa automática na janela disponível.",finished:"Processamento confirmado."})[dispatch];
+  $("cross-run").disabled=!d.execution_enabled||Boolean(d.run_request_sha256)||d.status!=="saved_not_executed";
   const labels={"saved_not_executed":"Configuração salva. Nenhuma simulação iniciada.",
+      "execution_requested":"Execução solicitada. Aguardando a primeira janela do executor.",
       "preparation_incomplete":"Preparação dos dados ainda incompleta.","prepared":"Dados preparados. Aguardando execução.",
       "scenario_work_incomplete":"Resultados parciais: há cenários pendentes.","finished_scenarios":"Cenários processados; confira a cobertura de cada um."};
-  status.textContent=(labels[d.status]||"Estado indisponível.")+" "+d.prepared+"/"+d.source_symbols+" ativos preparados; "+d.completed+"/"+d.expected+" cenários com resultado.";
+  status.textContent=(labels[d.status]||"Estado indisponível.")+" "+d.prepared+"/"+d.source_symbols+" ativos preparados; "+d.completed+"/"+d.expected+" cenários com resultado."+(dispatchMessage?" "+dispatchMessage:"");
   const cfg=d.config,summary=tradeEl("article","position-card");
   summary.append(tradeEl("strong",null,"Parâmetros congelados"),
     tradeEl("p",null,"Banca "+crossFmt(cfg.bankroll_quote)+" USDT · investido "+crossFmt(cfg.invested_quote)+" USDT · "+cfg.leverage+"x · custos "+(cfg.costs.enabled?"incluídos":"desativados")),
     tradeEl("p",null,"Alvos sobre o preço: "+cfg.targets_price_pct.join(" / ")+"% · parcelas: "+cfg.portions_initial_pct.join(" / ")+"% da inicial."),
     tradeEl("p",null,"Stops sobre o preço: "+cfg.stops_price_pct.map(v=>v===null?"sem stop":v+"%").join(" · ")));
+  if(cfg.recovery)summary.append(tradeEl("p",null,"3X · reforço "+cfg.recovery.multiplier+"x · stop após reforço "+cfg.recovery.post_stop_price_pct+"% sobre o preço do reforço · saída no zero do ciclo."));
+  summary.append(tradeEl("p","muted",d.run_request_sha256?"Solicitação de execução registrada.":d.execution_enabled?"Execução disponível após confirmação.":"Execução bloqueada até aceite funcional."));
   for(const label of Object.values(d.labels))summary.append(tradeEl("p","muted",label));
   const details=document.createElement("details");details.append(tradeEl("summary",null,"Parâmetros exatos dos indicadores e filtros"));
   const pre=tradeEl("pre",null,JSON.stringify({indicadores:d.indicator_matrix,experimentos:d.entry_experiments,filtros:d.research_profile},null,2));
@@ -1743,7 +1762,9 @@ function renderCrossReport(d){
       tradeEl("p",null,"Lucros de encerradas "+crossMoney(v.closed_profit_quote)+" · perdas "+crossMoney(v.closed_loss_quote)+" · resultado "+crossMoney(v.closed_net_quote)),
       tradeEl("p",null,"Saldo "+crossMoney(v.wallet_quote)+" · patrimônio marcado "+crossMoney(v.equity_quote)+" · parcial realizada de abertas "+crossMoney(v.open_realized_net_quote)),
       tradeEl("p",null,"Quatro alvos: "+v.target_hits.join(" / ")+" · fechamentos por stress da conta: "+(v.closed_by.account_stress_close||0)+" · drawdown modelado "+crossMoney(v.modeled_mark_drawdown_quote)),
-      tradeEl("p","muted","Encerramento por stress é hipotético, não liquidação real da corretora."));root.append(row);
+      tradeEl("p","muted","Encerramento por stress é hipotético, não liquidação real da corretora."));
+    if(v.recovery_enabled)row.append(tradeEl("p",null,"Reforços "+v.recovery_reinforced+" · recuperações "+v.recovery_zero+" · stops pós-reforço "+v.recovery_stopped+" · reforços recusados por capital "+(v.counts.recovery_rejected_capital||0)));
+    root.append(row);
   }
 }
 async function crossList(selected){
@@ -1752,7 +1773,7 @@ async function crossList(selected){
   for(const d of response.drafts)box.append(new Option(d.strategies.join(" + ")+" · "+d.bankroll_quote+" USDT · "+d.id.slice(-8),d.id));
   if([...box.options].some(o=>o.value===current))box.value=current;
   if(box.value)renderCrossReport(await getJson("/api/cross-benchmarks/"+box.value));
-  else $("cross-status").textContent=response.drafts.length+" configurações salvas. Selecione para consultar.";
+  else {crossCurrent=null;$("cross-run").disabled=true;$("cross-status").textContent=response.drafts.length+" configurações salvas. Selecione para consultar.";}
 }
 async function crossSave(){
   if(crossBusy)return;
@@ -1764,11 +1785,24 @@ async function crossSave(){
   }catch(e){$("cross-status").textContent="Configuração não salva: "+e.message;}
   finally{crossBusy=false;$("cross-save").disabled=false;}
 }
+async function crossRun(){
+  if(crossBusy||!crossCurrent?.execution_enabled||crossCurrent.run_request_sha256||crossCurrent.status!=="saved_not_executed")return;
+  if(!window.confirm("Solicitar a execução offline desta configuração congelada? Nenhuma ordem real será enviada."))return;
+  crossBusy=true;$("cross-run").disabled=true;
+  try{
+    const d=crossCurrent;
+    const result=await getJson("/api/cross-benchmarks/"+d.id+"/request-run",{method:"POST",headers:{"Content-Type":"application/json","X-CIA-Paper-Profile":"1"},body:JSON.stringify({config_sha256:d.config_sha256,profile_revision:d.profile_revision,confirmed:true})});
+    renderCrossReport(result);
+  }catch(e){$("cross-status").textContent="Solicitação não confirmada: "+e.message;}
+  finally{crossBusy=false;$("cross-run").disabled=!crossCurrent?.execution_enabled||Boolean(crossCurrent.run_request_sha256)||crossCurrent.status!=="saved_not_executed";}
+}
 function initCross(){
   renderCrossProfiles();crossPreview();
   for(const id of ["cross-bankroll","cross-invested","cross-leverage","cross-costs"])$(id).addEventListener("input",crossPreview);
   $("cross-costs").addEventListener("change",crossPreview);
   $("cross-save").addEventListener("click",crossSave);
+  $("cross-mode").addEventListener("change",crossPreview);
+  $("cross-run").addEventListener("click",crossRun);
   const refresh=()=>crossList().catch(e=>{$("cross-status").textContent="Consulta indisponível: "+e.message;});
   $("cross-refresh").addEventListener("click",refresh);$("cross-saved").addEventListener("change",refresh);
 }
@@ -2017,7 +2051,7 @@ document.addEventListener("DOMContentLoaded",()=>{
   for(const id of ["p-stop_roi","p-leverage"]) $(id).addEventListener("input",refreshStopNote);
   $("p-trailing-enabled").addEventListener("change",refreshTrailingFields);
   $("p-budget-enabled").addEventListener("change",refreshBudget);
-  for(const k of BUDGET_FIELDS) $("p-budget-"+k).addEventListener("input",refreshBudget);
+  for(const k of [...BUDGET_FIELDS,"cross_maintenance_bps"]) $("p-budget-"+k).addEventListener("input",refreshBudget);
   $("finance-refresh").addEventListener("click",loadFinance);
   for(const id of ["trade-refresh","trade-history-refresh","trade-finance-refresh"])$(id).addEventListener("click",()=>loadTradeDashboard());
   for(const id of ["trade-symbol","trade-outcome","trade-side","trade-period"])$(id).addEventListener(id==="trade-symbol"?"input":"change",()=>{tradePage=0;renderTradeHistory();});

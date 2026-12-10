@@ -891,14 +891,15 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
             return self._respond(403, {"status":"loopback_only"})
         if self.path == "/api/paper-entry-control":
             return self._post_entry_control()
-        if self.path not in ("/api/profile","/api/combination-research","/api/cross-benchmarks"):
+        run_request=re.fullmatch(r"/api/cross-benchmarks/(d660-[a-f0-9]{32})/request-run",self.path)
+        if self.path not in ("/api/profile","/api/combination-research","/api/cross-benchmarks") and not run_request:
             return self._respond(405, {"status":"profile_or_research_only"})
         host = self.headers.get("Host")
         if (self.headers.get("Origin") != f"http://{host}"
                 or self.headers.get("X-CIA-Paper-Profile") != "1"
                 or self.headers.get("Content-Type") != "application/json"):
             return self._respond(403, {"status":"same_origin_json_required"})
-        if self.path=="/api/cross-benchmarks":
+        if self.path=="/api/cross-benchmarks" or run_request:
             queue=type(self).cross_benchmark_queue
             if queue is None:return self._respond(503,{"status":"cross_benchmark_disabled","orders_sent":False})
             try:
@@ -906,6 +907,9 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
                 if not 2<=length<=150000:raise DataValidationError("bounded cross benchmark draft")
                 data=json.loads(self.rfile.read(length).decode("utf-8"),object_pairs_hook=_no_duplicates,
                                 parse_constant=_reject_number,parse_float=_reject_number)
+                if run_request:
+                    if not queue.execution_enabled:return self._respond(403,{"status":"cross_execution_not_enabled","orders_sent":False})
+                    return self._respond(202,queue.request_run(run_request.group(1),data))
                 return self._respond(201,queue.save(data))
             except (MarketDataError,OSError,ValueError,KeyError,TypeError,ArithmeticError,RecursionError):
                 return self._respond(400,{"status":"cross_benchmark_config_rejected","orders_sent":False})
@@ -978,6 +982,8 @@ def main(argv=None) -> int:
     parser.add_argument("--paper-session-directory", type=Path)
     parser.add_argument("--enable-owner-paper-entry-control", action="store_true",
                         help="Separately reviewed local PAPER opening pause/resume only")
+    parser.add_argument("--enable-cross-benchmark-requests",action="store_true",
+                        help="After functional acceptance, allow explicit offline run receipts; no worker launched here")
     parser.add_argument("--demo-position-directory", type=Path)
     parser.add_argument("--annual-report-directory", type=Path,
                         help="Explicit opt-in to private finalized annual research reports")
@@ -994,7 +1000,7 @@ def main(argv=None) -> int:
     try:
         read_owner_paper_policy(args.policy_file)
         archive=ResearchArchive(policy_file=args.policy_file)
-        cross_queue=CrossBenchmarkQueue(args.policy_file)
+        cross_queue=CrossBenchmarkQueue(args.policy_file,execution_enabled=args.enable_cross_benchmark_requests)
         _private_directory(args.historical_directory)
         if args.paper_session_directory is not None:
             _private_directory(args.paper_session_directory)

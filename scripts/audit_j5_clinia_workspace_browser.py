@@ -384,6 +384,18 @@ def run(out_dir):
                     expect(page.locator("#cross-results")).to_contain_text("Banca 200,00 USDT")
                     expect(page.locator("#cross-results")).to_contain_text("custos desativados")
                     assert posts==["/api/cross-benchmarks"]
+                    expect(page.locator("#cross-run")).to_be_disabled()
+                    page.locator("#cross-mode").select_option("recovery")
+                    expect(page.locator("#cross-recovery-stop")).to_be_visible()
+                    expect(page.locator("#cross-normal-stops")).to_be_hidden()
+                    page.locator("#cross-recovery-stop").fill("5")
+                    with page.expect_response(lambda response: response.url==origin+"/api/cross-benchmarks" and response.request.method=="POST") as saved_3x:
+                        page.locator("#cross-save").click()
+                    assert saved_3x.value.status==201
+                    expect(page.locator("#cross-results")).to_contain_text("3X")
+                    expect(page.locator("#cross-results")).to_contain_text("stop após reforço 5%")
+                    expect(page.locator("#cross-run")).to_be_disabled()
+                    assert posts==["/api/cross-benchmarks"]*2
                     assert sha256(profile.read_bytes()).hexdigest()==initial_profile
                     assert read_entry_control(home)==initial_control
                     # Real HTTP CAS: mutate the disposable switch only, then
@@ -400,7 +412,7 @@ def run(out_dir):
                     page.locator("#entry-control-change").click()
                     expect(page.locator("#entry-control-status")).to_contain_text("Pausa de novas entradas inativa")
                     assert read_entry_control(home)["sequence"]==initial_control["sequence"]+2
-                    assert posts==["/api/cross-benchmarks"]+["/api/paper-entry-control"]*2
+                    assert posts==["/api/cross-benchmarks"]*2+["/api/paper-entry-control"]*2
                     assert server._paper_session_read(directory=home,recent_limit=10)==initial_session
                     assert sha256(profile.read_bytes()).hexdigest()==initial_profile
                     assert not errors,errors

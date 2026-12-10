@@ -1,5 +1,9 @@
 # Especificação do produto
 
+## D661 — capacidade adicional da entrega funcional
+
+Laboratório anual: banca Cross, configuração editável e congelada por execução, opção 3X (reforço único, multiplicador default 3, stop posterior informado), custos opcionais, consulta de resultados, solicitação e executor externo separado. Sem negociação real e sem iniciar pesquisa antes de aceite. Orçamento de carteira PAPER: banca e manutenção hipotética agregadas, reserva marcada e exposição conjunta; sem perda máxima implícita por posição. Perfis existentes preservados. Ver docs/J3_CROSS_RECOVERY_D661.md.
+
 ## Margem cruzada obrigatória — decisão PO (10/12/2026, 15:12 BRT)
 
 Futuros perpétuos USDT no produto em margem CRUZADA (Cross): banca total compartilhada configurável, sem liquidação isolada por perda do valor inicialmente investido. Exemplo 1 USDT a50x = nominal50 USDT; LONG −3% do preço = −1,50 USDT bruto se sustentado pela conta, banca200→198,50. Banca inicial, alavancagem, investimento, quatro parciais, stop/no-stop, custos e indicadores explícitos; não fixar os exemplos como configuração. Contabilidade conjunta de posições simultâneas, saldo realizado, patrimônio por Mark Price, IM/MM agregadas e capital disponível, sem descontar reserva como gasto. Risco hipotético no nível da conta, MMR/tier e ordem intrabar declarados; sem alegação de cascata/fill real. D658 isolada preservada apenas como evidência histórica, não usar para escolher estratégia Cross. Prioridade #875: finalizar sistema, não executar benchmark de mercado até aceite funcional; fixtures técnicas permitidas. Não alterar perfil/posições existentes, produção, Telegram ou ordens reais. Ver docs/J3_CROSS_BENCHMARK_D660.md. A referência financeira D629 já existente no PAPER será reaproveitada na adaptação do runtime; diagnósticos isolados D622/D625 não devem ser apresentados como liquidação Cross. 

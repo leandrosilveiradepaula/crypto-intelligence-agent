@@ -1,0 +1,34 @@
+[Unit]
+Description=CIA owner-only offline annual Cross benchmark (D661)
+After=local-fs.target
+ConditionPathExists=/opt/cia-cross-benchmark/activated
+ConditionPathIsDirectory=/home/cia-probe/agent/d487-profile-20261123/cross-benchmarks-d660
+
+[Service]
+Type=oneshot
+User=cia-probe
+Group=cia-probe
+WorkingDirectory=/opt/cia-cross-benchmark/repo
+ExecStart=/home/cia-probe/agent/ws-venv/bin/python -B -m scripts.run_j3_cross_benchmark_worker_d661 --policy-file /home/cia-probe/agent/d487-profile-20261123/strategy.json --history-directory /home/cia-probe/agent/d528-history-20261124 --next --budget-seconds 900 --confirm-accepted-offline-research
+TimeoutStartSec=16min
+Restart=no
+UMask=0077
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/home/cia-probe/agent/d487-profile-20261123/cross-benchmarks-d660
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONNOUSERSITE=1
+StandardOutput=journal
+StandardError=journal
