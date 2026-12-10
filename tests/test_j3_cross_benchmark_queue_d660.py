@@ -69,3 +69,53 @@ class DraftTests(TestCase):
             self.assertIn(str(q.root/job/"policy.json"),argv)
             self.assertEqual(runner.call_args.kwargs["timeout"],195)
             self.assertEqual(p.read_bytes(),original)
+
+    def test_dispatch_only_confirmed_and_latches_no_progress_failure(self):
+        from unittest.mock import Mock
+        from subprocess import CompletedProcess
+        from scripts.run_j3_cross_benchmark_worker_d661 import run_next,run_slice
+        with TemporaryDirectory() as tmp:
+            home=Path(tmp);home.chmod(0o700)
+            p=home/"strategy.json";shutil.copyfile(ROOT/"docs/examples/d453_public_paper_policy.example.json",p);p.chmod(0o600)
+            original=p.read_bytes()
+            config=json.loads((ROOT/"docs/examples/d660_cross_benchmark.json").read_bytes())
+            config["strategies"]=["breakout"];config["indicator_matrix"]["profiles"]=[]
+            research={**json.loads(original)["research"],"experimental_paper_relaxation":False}
+            q=CrossBenchmarkQueue(p,execution_enabled=True)
+            draft=q.save({"profile_revision":sha256(original).hexdigest(),"config":config,"research":research})
+            job=draft["id"]
+            request={"config_sha256":draft["config_sha256"],"profile_revision":draft["profile_revision"],"confirmed":True}
+            runner=Mock(return_value=CompletedProcess([],0))
+            self.assertEqual(run_next(q,home/"unused",180,runner=runner)["status"],"no_requested_work")
+            runner.assert_not_called()
+            q.request_run(job,request)
+            run_next(q,home/"unused",180,runner=runner)
+            runner.assert_called_once()
+            self.assertEqual(q.status(job)["dispatch"],{"state":"no_progress","sequence":1})
+            self.assertEqual(run_next(q,home/"unused",180,runner=runner)["status"],"no_requested_work")
+            runner.assert_called_once()
+            # A deliberate, separately inspected retry preserves the prior receipt.
+            runner.return_value=CompletedProcess([],1)
+            with self.assertRaises(DataValidationError):run_slice(q,job,home/"unused",180,runner=runner,journal=True)
+            self.assertEqual(q.status(job)["dispatch"],{"state":"failed","sequence":2})
+            self.assertEqual(len(list((q.root/job/"dispatch").glob("*.json"))),4)
+            self.assertEqual(run_next(q,home/"unused",180,runner=runner)["status"],"no_requested_work")
+            self.assertEqual(runner.call_count,2)
+            self.assertEqual(p.read_bytes(),original)
+
+
+class WorkerWindowTests(TestCase):
+    def test_budget_uses_real_idle_timers_and_defers_on_ambiguity(self):
+        from datetime import datetime,timezone
+        from scripts.run_j3_cross_benchmark_worker_d661 import collection_budget
+        now=datetime(2026,12,10,19,20,tzinfo=timezone.utc).timestamp()
+        def read(*args):
+            if args[0]=="list-units":return ""
+            if args[1]=="--property=ActiveState":return "active" if args[-1].endswith(".timer") else "inactive"
+            if args[-1]=="cia-collection-supervisor.timer":return "Thu 2026-12-10 19:27:00 UTC"
+            return "Thu 2026-12-10 20:00:00 UTC"
+        self.assertEqual(collection_budget(900,read=read,clock=lambda:now),360)
+        self.assertEqual(collection_budget(900,read=read,clock=lambda:now+200),0)
+        self.assertEqual(collection_budget(900,read=lambda *a:"running" if a[0]=="list-units" else read(*a),clock=lambda:now),0)
+        self.assertEqual(collection_budget(900,read=lambda *a:"n/a" if a[1]=="--property=NextElapseUSecRealtime" else read(*a),clock=lambda:now),0)
+        self.assertEqual(collection_budget(900,read=lambda *a:"active" if a[-1]=="cia-post-collection.service" else read(*a),clock=lambda:now),0)

@@ -1741,7 +1741,7 @@ function renderCrossReport(d){
       "execution_requested":"Execução solicitada. Aguardando a primeira janela do executor.",
       "preparation_incomplete":"Preparação dos dados ainda incompleta.","prepared":"Dados preparados. Aguardando execução.",
       "scenario_work_incomplete":"Resultados parciais: há cenários pendentes.","finished_scenarios":"Cenários processados; confira a cobertura de cada um."};
-  status.textContent=(labels[d.status]||"Estado indisponível.")+" "+d.prepared+"/"+d.source_symbols+" ativos preparados; "+d.completed+"/"+d.expected+" cenários com resultado.";
+  status.textContent=(labels[d.status]||"Estado indisponível.")+" "+d.prepared+"/"+d.source_symbols+" ativos preparados; "+d.completed+"/"+d.expected+" cenários com resultado."+(dispatchMessage?" "+dispatchMessage:"");
   const cfg=d.config,summary=tradeEl("article","position-card");
   summary.append(tradeEl("strong",null,"Parâmetros congelados"),
     tradeEl("p",null,"Banca "+crossFmt(cfg.bankroll_quote)+" USDT · investido "+crossFmt(cfg.invested_quote)+" USDT · "+cfg.leverage+"x · custos "+(cfg.costs.enabled?"incluídos":"desativados")),
