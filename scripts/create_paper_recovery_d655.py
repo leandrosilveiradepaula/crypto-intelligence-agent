@@ -67,6 +67,7 @@ EPHEMERAL = frozenset((".d453-resident.lock",".paper-ws-operator.lock",
     "paper-last-public-lease-d459.json","paper-last-tier-reference-d625.json",
     "paper-last-warmup-handoff-d626.json","paper-operator-state-d453.json"))
 POINT = re.compile(r"recovery-[0-9]{8}T[0-9]{6}Z-[a-z0-9_]{8}")
+STAGING = re.compile(r"[.]d655-stage-[a-z0-9_]{8}")
 
 
 def require(ok):
@@ -251,8 +252,16 @@ def create_snapshot(*,profile_home=PROFILE_HOME,evidence_home=EVIDENCE_HOME,
         destination==p or destination.is_relative_to(p) or p.is_relative_to(destination)
         for p in (paper,evidence_home,state_home,profile_home)))
     existing=names(destination)
-    require(all(POINT.fullmatch(x) or x=="run.lock" for x in existing)
-            and sum(POINT.fullmatch(x) is not None for x in existing)<MAX_POINTS)
+    # A killed writer may leave a private staging directory. Preserve it,
+    # never count it as a recovery point or automatically delete its data.
+    # The main entrypoint holds the exclusive lock; a new run is isolated.
+    require(all(POINT.fullmatch(x) or STAGING.fullmatch(x) or x=="run.lock"
+                for x in existing)
+            and sum(POINT.fullmatch(x) is not None for x in existing)<MAX_POINTS
+            and sum(STAGING.fullmatch(x) is not None for x in existing)<MAX_POINTS)
+    for name in existing:
+        if POINT.fullmatch(name) or STAGING.fullmatch(name):
+            _private_directory(destination/name)
     require(shutil.disk_usage(destination).free>=MIN_FREE_BYTES+MAX_BYTES)
     start=time.monotonic()
     def check_time():

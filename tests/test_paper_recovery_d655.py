@@ -98,3 +98,17 @@ class RecoveryTests(TestCase):
             router.monitored_symbols=frozenset({"BTCUSDT","ETHUSDT"})
             with self.assertRaises(DataValidationError):
                 recovery.validate_copy(stage,{},("plan",),lambda:None)
+
+    def test_interrupted_private_stage_does_not_block_next_attempt(self):
+        dst=self.directory("backups")
+        stage=dst/".d655-stage-abcdefgh";stage.mkdir(mode=0o700)
+        (stage/"partial").write_bytes(b"retained")
+        profile=self.directory("profile");(profile/"paper_live").mkdir(mode=0o700)
+        evidence=self.directory("funding");state=self.directory("state")
+        with patch.object(recovery.shutil,"disk_usage",return_value=type("Usage",(),{"free":recovery.MIN_FREE_BYTES+recovery.MAX_BYTES})()),patch.object(recovery.sup,"_root_bytes",side_effect=RuntimeError("activation reached")):
+            with self.assertRaisesRegex(RuntimeError,"activation reached"):
+                recovery.create_snapshot(profile_home=profile,evidence_home=evidence,state_home=state,destination=dst)
+        self.assertEqual((stage/"partial").read_bytes(),b"retained")
+        stage.chmod(0o755)
+        with self.assertRaises((DataValidationError,OSError)):
+            recovery.create_snapshot(profile_home=profile,evidence_home=evidence,state_home=state,destination=dst)
