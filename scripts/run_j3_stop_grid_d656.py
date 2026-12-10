@@ -85,9 +85,18 @@ def main(argv=None):
                     "stress_100bps_possible_breach_count","stress_150bps_possible_breach_count")}
                     for order in ORDERS}})
     raw=json.dumps(report,default=str,sort_keys=True,separators=(",",":"),allow_nan=False).encode()
-    # Existing owner-only atomic exclusive writer; never overwrite prior evidence.
-    from crypto_intelligence_agent.j4_automatic_entry_materializer_d448 import _atomic_private_write
-    _atomic_private_write(a.report.parent,a.report.name,raw)
+    # Exclusive publication on the same filesystem, preserve all prior evidence.
+    import tempfile
+    if not 2<=len(raw)<=32*1024*1024:raise DataValidationError("D656 report size")
+    fd,tmp=tempfile.mkstemp(prefix=".d656-stage-",dir=a.report.parent)
+    try:
+        with os.fdopen(fd,"wb") as stream:
+            stream.write(raw);stream.flush();os.fsync(stream.fileno())
+        os.link(tmp,a.report,follow_symlinks=False)
+        directory_fd=os.open(a.report.parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:os.fsync(directory_fd)
+        finally:os.close(directory_fd)
+    finally:os.unlink(tmp)
     if a.report.read_bytes()!=raw:raise DataValidationError("D656 report readback differs")
     print(json.dumps({"status":"d656_completed","report_sha256":sha256(raw).hexdigest(),
         "profile_revision":rev,"plan":plan.digest,"selected_symbols":len(report["stop_study"]["selected_non_btc_members"]),
