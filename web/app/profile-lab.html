@@ -504,7 +504,7 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 <section id="laboratorio" class="card" data-workspace-panel="laboratorio" aria-label="Pesquisa de combinações de indicadores">
 <section aria-labelledby="cross-title">
 <h2 id="cross-title">Benchmark anual · margem cruzada</h2>
-<p>Uma banca compartilhada por todas as operações de cada cenário. Configure e salve sem mudar o PAPER em execução. O processamento de mercado está suspenso até o aceite do produto; salvar não inicia simulação.</p>
+<p>Uma banca compartilhada por todas as operações de cada cenário. Configure e salve sem mudar o PAPER em execução. Salvar não inicia simulação. O pedido de execução fica separado e só é habilitado após o aceite funcional.</p>
 <p class="notice">Histórico de 365 dias · velas de entrada de 1h · acompanhamento de 5 minutos até o desfecho ou fim dos dados disponíveis, sem prazo artificial.</p>
 <div class="grid"><label>Banca inicial (USDT)<input id="cross-bankroll" inputmode="decimal" placeholder="Ex.: 200"></label>
 <label>Valor investido por operação (USDT)<input id="cross-invested" inputmode="decimal" value="1"></label>
@@ -513,7 +513,15 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 <p id="cross-capital-preview" class="muted" aria-live="polite"></p>
 <fieldset class="indicator-family"><legend>Quatro parciais</legend>
 <div class="grid"><div class="indicator-slot"><strong>Parcial 1</strong><label>Movimento favorável do preço (%)<input id="cross-target-1" inputmode="decimal" value="1.5"></label><label>Percentual da posição inicial (%)<input id="cross-partial-1" inputmode="decimal" value="25"></label></div><div class="indicator-slot"><strong>Parcial 2</strong><label>Movimento favorável do preço (%)<input id="cross-target-2" inputmode="decimal" value="3"></label><label>Percentual da posição inicial (%)<input id="cross-partial-2" inputmode="decimal" value="25"></label></div><div class="indicator-slot"><strong>Parcial 3</strong><label>Movimento favorável do preço (%)<input id="cross-target-3" inputmode="decimal" value="5"></label><label>Percentual da posição inicial (%)<input id="cross-partial-3" inputmode="decimal" value="25"></label></div><div class="indicator-slot"><strong>Parcial 4</strong><label>Movimento favorável do preço (%)<input id="cross-target-4" inputmode="decimal" value="10"></label><label>Percentual da posição inicial (%)<input id="cross-partial-4" inputmode="decimal" value="25"></label></div></div></fieldset>
-<label>Stops sobre o preço (%) — separados por espaço<input id="cross-stops" value="4 5 6 sem" aria-describedby="cross-stop-help"></label>
+<fieldset class="indicator-family"><legend>Gestão da posição</legend>
+<label>Modo de saída<select id="cross-mode"><option value="normal">Tradicional / sem stop</option><option value="recovery">3X — recuperação por novo sinal</option></select></label>
+<div id="cross-normal-stops"><label>Stops sobre o preço (%) — separados por espaço<input id="cross-stops" value="4 5 6 sem" aria-describedby="cross-stop-help"></label></div>
+<div id="cross-recovery-fields" class="grid" hidden>
+<label>Multiplicador do reforço<input id="cross-recovery-multiplier" inputmode="decimal" value="3"></label>
+<label>Stop após reforço (% do preço do reforço)<input id="cross-recovery-stop" inputmode="decimal" placeholder="Informe o percentual"></label>
+</div>
+<p class="muted" id="cross-recovery-help" hidden>Sem stop inicial. Reforço único em novo sinal na mesma direção, apenas enquanto negativa e com margem disponível. As quatro parciais permanecem antes do reforço; depois, saída integral no zero a zero do ciclo, com stop de proteção.</p>
+</fieldset>
 <p class="muted" id="cross-stop-help">Use “sem” para incluir o cenário sem stop. Em margem cruzada, a perda pode superar o valor investido na operação. O risco é calculado sobre a conta.</p>
 <fieldset class="indicator-family"><legend>Custos no benchmark</legend><label class="check"><input type="checkbox" id="cross-costs"> Incluir custos</label><p class="muted">Desativado: taxas, slippage e funding iguais a zero. Ativado: taxas e slippage informados, funding histórico observado (não settlement confirmado).</p>
 <div class="grid" id="cross-cost-fields" hidden><label>Taxa de entrada (bps)<input id="cross-entry-fee" inputmode="decimal" value="6"></label><label>Taxa de saída (bps)<input id="cross-exit-fee" inputmode="decimal" value="6"></label><label>Slippage de entrada (bps)<input id="cross-entry-slip" inputmode="decimal" value="3"></label><label>Slippage de saída (bps)<input id="cross-exit-slip" inputmode="decimal" value="3"></label></div></fieldset>
@@ -523,7 +531,7 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 <label class="check"><input type="checkbox" id="cross-ema"> Cruzamento das três médias exponenciais de referência, com força relativa ao BTC</label>
 <div id="cross-custom-profiles" class="results"></div>
 </fieldset>
-<div class="actions"><button type="button" id="cross-save">Salvar configuração de benchmark</button><button type="button" id="cross-refresh" class="secondary">Consultar configurações e resultados</button></div>
+<div class="actions"><button type="button" id="cross-save">Salvar configuração de benchmark</button><button type="button" id="cross-refresh" class="secondary">Consultar configurações e resultados</button><button type="button" id="cross-run" class="secondary" disabled>Solicitar execução do benchmark</button></div>
 <p id="cross-status" class="muted" role="status" aria-live="polite">Nenhum benchmark iniciado por esta tela.</p>
 <label>Configurações salvas<select id="cross-saved"><option value="">Nenhuma selecionada</option></select></label>
 <div id="cross-results" class="results" aria-live="polite"></div>
