@@ -249,7 +249,9 @@ def main(argv=None):
                     for order in ORDERS:
                         path=root/"scenarios"/scenario_name(n,stop,order)/"summary.json"
                         if path.exists():
-                            d,h=read(path);require(d["identity"]["contract_sha256"]==cid,"report contract")
+                            d,h=read(path);require(d["identity"]["contract_sha256"]==cid and
+                                (d["identity"]["strategy"],d["identity"]["stop_bps"],d["identity"]["order"])==(n,stop,order),
+                                "report contract")
                             rows.append({"strategy":n,"label":contract["labels"][n],"stop_bps":stop,"order":order,
                                 "summary_sha256":h,**d["summary"]})
             print(json.dumps({"contract_sha256":cid,"config":config.describe(),
@@ -317,12 +319,16 @@ def main(argv=None):
                     for n in config.strategies:
                         for stop in config.stops:
                             for order in ORDERS:
-                                if time.monotonic()>=deadline:return 0
+                                if time.monotonic()>=deadline:
+                                    require(snapshot(a.policy_file)["revision"]==profile["revision"] and load_plan(home).digest==plan.digest,"frozen source changed")
+                                    return 0
                                 path=mkdir_private(scenarios/scenario_name(n,stop,order))
                                 result=run_scenario(path,source,config.terms,contract_sha=cid,stage_sha=msha,
                                     strategy=n,stop=stop,order=order,start=start,end=end,deadline=deadline)
                                 print(json.dumps({"strategy":n,"stop_bps":stop,"order":order,**result}),flush=True)
-                                if result["status"]=="checkpoint":return 0
+                                if result["status"]=="checkpoint":
+                                    require(snapshot(a.policy_file)["revision"]==profile["revision"] and load_plan(home).digest==plan.digest,"frozen source changed")
+                                    return 0
             require(snapshot(a.policy_file)["revision"]==profile["revision"] and load_plan(home).digest==plan.digest,
                     "frozen source changed")
     return 0

@@ -71,7 +71,9 @@ class BenchmarkConfig:
                 all(type(s) is str for s in strategies) and len(set(strategies))==len(strategies),
                 "explicit unique strategy selection")
         matrix=canonical(d["indicator_matrix"])
-        _,profiles,labels=parse_matrix(matrix)
+        _,profiles,labels=parse_matrix(matrix,allow_empty=True)
+        require(not any(item[1] is not None and item[1].rsi is not None and item[1].rsi.enabled
+                    for item in profiles),"RSI only as confirmation in annual research")
         entries=None;names=set(labels)
         if d["entry_experiments"] is not None:
             entries=canonical(d["entry_experiments"])
@@ -82,7 +84,7 @@ class BenchmarkConfig:
         return cls(d,CrossTerms(amount(d["bankroll_quote"]),terms,costs),tuple(stops),tuple(strategies),matrix,entries)
 
     def policies(self,owner):
-        settings,labels,warmup=make_policies(owner,self.matrix_raw,self.experiments_raw)
+        settings,labels,warmup=make_policies(owner,self.matrix_raw,self.experiments_raw,allow_empty_matrix=True)
         return {s:settings[s] for s in self.strategies},{s:labels[s] for s in self.strategies},warmup
 
     def describe(self):
