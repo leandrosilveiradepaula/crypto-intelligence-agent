@@ -245,6 +245,9 @@ class CrossAccount:
             self.status="account_stress_liquidated";self.terminal_at=at
             self._capture()
             return False
+        if not self.positions and self.wallet<=ZERO:
+            self.status="account_balance_exhausted";self.terminal_at=at
+            return False
         return True
 
     def _stop(self,p,at,price,stage,*,gap=False):
@@ -371,7 +374,10 @@ class CrossAccount:
                 "wins":sum(r["realized_net_quote"]>0 for r in self.closed),
                 "losses":sum(r["realized_net_quote"]<0 for r in self.closed),
                 "flat":sum(r["realized_net_quote"]==0 for r in self.closed),
-                "closed_gross_quote":closed_gross,"closed_profit_quote":closed_profit,
+                "closed_gross_quote":closed_gross,
+                "closed_gross_profit_quote":sum((max(ZERO,r["gross_quote"]) for r in self.closed),ZERO),
+                "closed_gross_loss_quote":sum((min(ZERO,r["gross_quote"]) for r in self.closed),ZERO),
+                "closed_profit_quote":closed_profit,
                 "closed_loss_quote":closed_loss,"closed_net_quote":closed_profit+closed_loss,
                 "open_realized_net_quote":sum((r["realized_net_quote"] for r in open_records),ZERO),
                 "gross_realized_quote":self.totals["gross"],"fees_quote":self.totals["fees"],
@@ -386,3 +392,55 @@ class CrossAccount:
                 "account_breach":self.breach,"records":records,"costs_enabled":self.terms.costs.enabled,
                 "reference_only":True,"actual_liquidation_verified":False,
                 "funding_settlement_verified":False,"orders_sent":False}
+
+
+    def finish(self,end):
+        require(self.status=="running" and self.next_at==end,"finish requires exact end of available data")
+        self.status="data_end";self.terminal_at=end
+
+    def state(self):
+        """Checkpoint without closed history; the enclosing journal binds it."""
+        positions=[]
+        for _,p in sorted(self.positions.items()):
+            positions.append({k:getattr(p,k) for k in ("symbol","side","opened","entry","regime",
+                "remaining","gross","fees","slippage","funding","hits","mark","fills")})
+        return {k:getattr(self,k) for k in ("start","next_at","wallet","status","reason",
+            "terminal_at","breach","peak","drawdown","max_open","max_initial","max_maintenance",
+            "max_exposure")}|{"positions":positions,"counts":dict(self.counts),"totals":dict(self.totals)}
+
+    @classmethod
+    def restore(cls,terms,*,stop_bps,order,state,closed):
+        """Only used with verified immutable checkpoint chains, not network input."""
+        a=cls(terms,stop_bps=stop_bps,order=order,start=state["start"])
+        with localcontext(CTX):
+            for k in ("next_at","status","reason","terminal_at","breach","max_open"):
+                setattr(a,k,state[k])
+            for k in ("wallet","peak","drawdown","max_initial","max_maintenance","max_exposure"):
+                setattr(a,k,D(state[k]))
+            require(a.next_at>=a.start and a.next_at%FIVE_MS==0 and
+                a.status in ("running","data_end","unresolved_data_gap","account_stress_liquidated","account_balance_exhausted"),
+                "checkpoint clock or status")
+            require(type(state["counts"]) is dict and all(type(v) is int and v>=0 for v in state["counts"].values()),
+                "checkpoint counts")
+            a.counts=Counter(state["counts"])
+            require(set(state["totals"])==set(a.totals),"checkpoint cash fields")
+            a.totals={k:D(v) for k,v in state["totals"].items()}
+            def fills(values):
+                return [{k:(D(v) if k in ("fraction","price_reference","gross_quote","fee_quote","slippage_quote") else v)
+                         for k,v in f.items()} for f in values]
+            for item in state["positions"]:
+                p=CrossPosition(item["symbol"],item["side"],item["opened"],D(item["entry"]),terms.position,
+                    stop_bps,item["regime"],mark=D(item["mark"]))
+                for k in ("remaining","gross","fees","slippage","funding"):
+                    setattr(p,k,D(item[k]))
+                p.hits=item["hits"];p.fills=fills(item["fills"])
+                require(p.symbol not in a.positions and ZERO<p.remaining<=ONE and 0<=p.hits<=3
+                        and p.opened<a.next_at,"checkpoint open position")
+                a.positions[p.symbol]=p
+            decimal_fields=("entry_price","initial_invested_quote","initial_nominal_quote","remaining",
+                "gross_quote","fees_quote","slippage_quote","funding_quote","realized_net_quote",
+                "unrealized_gross_quote","last_mark","return_realized_on_initial_invested_pct")
+            a.closed=[{**r,**{k:D(r[k]) for k in decimal_fields},"fills":fills(r["fills"])} for r in closed]
+            require(all(r["closed"] is True and r["remaining"]==ZERO for r in a.closed),"checkpoint closed record")
+            a.report()
+        return a
