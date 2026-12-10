@@ -2,7 +2,7 @@
 
 ## Estado e escopo (10/12/2026 UTC)
 
-Preparação da pesquisa, não autorização de nova grade ou alteração do perfil PAPER. O fluxo funcional D650/D651 de entrada, gestão e encerramento e funding incremental já tem evidência real. Entrega automática privada de avisos e sessão móvel ainda têm gates externos. Respeitar a decisão PO de 07/12 em AGENTS.md: novas grades/otimizações somente após a retomada da pesquisa. Nenhuma seleção de estratégia, ordem real, alteração de alavancagem, stop, margem, perfil, publicação ou custo autorizado.
+Preparação original da pesquisa. Atualização de 09/12 21h37 BRT: o PO respondeu "prossiga" após o plano, interpretado como retomada de pesquisa offline, sem alteração do perfil PAPER. D653 é a primeira entrega, com contrato e matriz em docs/J3_ENTRY_QUALITY_D653.md e #809 comentário7571067645; execução piloto e integral devem ser distinguidas. O fluxo funcional D650/D651 de entrada, gestão e encerramento e funding incremental já tem evidência real. Entrega automática privada de avisos e sessão móvel ainda têm gates externos. Respeitar a decisão PO de 07/12 em AGENTS.md: novas grades/otimizações somente após a retomada da pesquisa. Nenhuma seleção de estratégia, ordem real, alteração de alavancagem, stop, margem, perfil, publicação ou custo autorizado.
 
 ## Evidência observacional nova: diário de 263 operações encerradas
 
