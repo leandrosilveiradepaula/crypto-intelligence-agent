@@ -5,7 +5,7 @@ from decimal import Decimal as D
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import TestCase
+from unittest import TestCase, skipUnless
 from unittest.mock import patch
 
 from scripts import run_paper_notifications_d654 as n
@@ -48,6 +48,7 @@ def messages(db):
 
 
 class Notifications(TestCase):
+    @skipUnless(os.name == "posix", "private Linux outbox permissions")
     def test_baseline_late_entry_partial_and_close_and_funding(self):
         t,s,d,o=fixture()
         full=deepcopy(t["rows"])
@@ -82,6 +83,7 @@ class Notifications(TestCase):
             self.assertEqual(len(messages(db)),5)
             self.assertNotIn("private-a",str(messages(db)))
 
+    @skipUnless(os.name == "posix", "private Linux outbox permissions")
     def test_history_rewrite_or_channel_change_rolls_back(self):
         t,s,d,o=fixture()
         with database() as db:
@@ -97,6 +99,7 @@ class Notifications(TestCase):
                 n.observe(db,t,check(t,s,d,o),n.channel(CONFIG))
             self.assertEqual(len(messages(db)),1)
 
+    @skipUnless(os.name == "posix", "private Linux outbox permissions")
     def test_retry_and_ack_and_no_repeat_after_restart(self):
         t,s,d,o=fixture()
         with database() as db:
@@ -132,6 +135,7 @@ class Notifications(TestCase):
             with self.assertRaises(a.Unavailable):
                 n.paired_chat(CONFIG["token"],nonce,batch)
 
+    @skipUnless(os.name == "posix", "private Linux outbox permissions")
     def test_initialization_does_not_flood_prior_operations(self):
         t,s,d,o=fixture()
         with database() as db:
