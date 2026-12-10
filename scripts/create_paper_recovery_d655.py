@@ -48,9 +48,15 @@ MOTOR_PIN = "b8af0c3a6b5adbd0f413bfce98223f956256c7ce"
 PANEL_PIN = "63dd640e3227c8e1266fad50ab487cbac5713c09"
 SUCCESSOR_MOTOR = "518eb791ecd3e2d7a9042f6e81a4f435f077bcc2"
 SUCCESSOR_PANEL = "596a60528775829d0c9ce25a53b974d56a5bc976"
+GROSS_PANEL = "77c016ef0611bfc08decbf3eaf00abfe2510728f"
+GROSS_PANEL_NAME = "d659-panel-repo"
+CROSS_MOTOR = "2012424537a586dc45cf95ee3615574c7a7e4319"
+CROSS_PANEL = "557d5b06c3c5d57dc9e085ed35a0e31c07d0df2c"
+CROSS_PANEL_NAME = "d661-panel-repo"
 RUNTIME_PAIRS = {
     MOTOR_PIN: (PANEL_PIN, "d650-motor-repo", "d649-panel-repo"),
     SUCCESSOR_MOTOR: (SUCCESSOR_PANEL, "d655-motor-repo", "d655-panel-repo"),
+    CROSS_MOTOR: (CROSS_PANEL, "d661-motor-repo", CROSS_PANEL_NAME),
 }
 PROFILE_HOME = Path("/home/cia-probe/agent/d487-profile-20261123")
 EVIDENCE_HOME = Path("/home/cia-probe/agent/d621-recent-paper-funding")
@@ -247,7 +253,7 @@ def report(paper,evidence,chain):
 
 
 def runtime_pair(activation):
-    """Accept only the two reviewed pairs, and only a live matching runtime."""
+    """Accept only reviewed pairs, and only a live matching runtime."""
     from scripts import run_j3_local_supervisor_d558 as supervisor
     motor=activation["motor_commit"]
     require(motor in RUNTIME_PAIRS)
@@ -258,6 +264,10 @@ def runtime_pair(activation):
     unit="cia-paper-config-d498.service"
     def show(prop):
         return supervisor.command("show","-P",prop,unit)
+    if motor==SUCCESSOR_MOTOR and show("WorkingDirectory")==str(base/GROSS_PANEL_NAME):
+        panel,panel_name=GROSS_PANEL,GROSS_PANEL_NAME
+    if motor==SUCCESSOR_MOTOR and show("WorkingDirectory")==str(base/CROSS_PANEL_NAME):
+        panel,panel_name=CROSS_PANEL,CROSS_PANEL_NAME
     work=base/panel_name
     require(show("WorkingDirectory")==str(work)
             and supervisor.command("show","-P","WorkingDirectory",sup.PAPER_SERVICE)==str(base/motor_name))
