@@ -136,6 +136,32 @@ def verify_private_chat(config):
             and str(result.get("id")) == config["chat_id"])
 
 
+def paired_chat(token, nonce, updates):
+    """Exactly one matching owner-sent nonce in a private conversation.
+
+    No usernames are trusted, no automatic selection of the first chat,
+    and no webhook or Telegram message history is modified.
+    """
+    require(type(token) is str and TOKEN.fullmatch(token)
+            and type(nonce) is str and re.fullmatch(r"CIA-[a-f0-9]{24}",nonce)
+            and type(updates) is list and len(updates)<=100)
+    ids=set()
+    for u in updates:
+        require(type(u) is dict)
+        m=u.get("message")
+        if type(m) is not dict or m.get("text")!=nonce:
+            continue
+        chat=m.get("chat")
+        sender=m.get("from")
+        require(type(chat) is dict and chat.get("type")=="private"
+                and type(chat.get("id")) is int and CHAT.fullmatch(str(chat["id"]))
+                and type(sender) is dict and sender.get("id")==chat["id"]
+                and sender.get("is_bot") is False)
+        ids.add(str(chat["id"]))
+    require(len(ids)==1)
+    return {"token":token,"chat_id":next(iter(ids))}
+
+
 def connect(path):
     parent = path.parent
     s = parent.lstat()
