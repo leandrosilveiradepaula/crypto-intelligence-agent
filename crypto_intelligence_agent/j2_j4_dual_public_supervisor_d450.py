@@ -301,6 +301,8 @@ def run_finite_n50_paper_streams(
             # explicit abstentions, never synthetic candles.
             allow_temporal_discard=True,
             allow_server_bounded_trade_clock=True,
+            **({"request_close_repair":cycle.claim_missing_close_repair}
+               if not injections and cycle._rest_warmup is not None else {}),
             **kline_clock_args,
         )
         ticker_future = pool.submit(
@@ -371,6 +373,7 @@ def run_finite_n50_paper_streams(
         "ticker_sessions_attempted": ticker_result.sessions_attempted,
         "ticker_reconnects": ticker_result.reconnects,
         "kline_confirmed_events_appended": kline_result.closed_events_appended,
+        "kline_close_repair_attempts": kline_result.close_repair_attempts,
         "kline_postclose_trade_clock_accepted": (
             kline_result.accepted_postclose_trade_clock
         ),

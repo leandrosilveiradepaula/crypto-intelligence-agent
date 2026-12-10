@@ -249,6 +249,7 @@ class WSRunReport:
     discarded_trade_after_end_unbounded: int = 0
     discarded_server_clock_ahead: int = 0
     discarded_server_clock_stale: int = 0
+    close_repair_attempts: int = 0
 
     def sanitized_report(self) -> dict:
         return {
@@ -318,6 +319,7 @@ def supervise_ws_research(
     allow_server_bounded_trade_clock: bool = False,
     allow_server_clock_discard: bool = False,
     stop_requested: Callable[[], bool] | None = None,
+    request_close_repair: Callable[[int], bool] | None = None,
 ) -> WSRunReport:
     """Collect confirmed hourly WS events for a finite, *injected* lease.
 
@@ -342,7 +344,11 @@ def supervise_ws_research(
             or type(allow_server_clock_discard) is not bool
             or (on_confirmed_frame is not None and not callable(on_confirmed_frame))
             or (stop_requested is not None and not callable(stop_requested))
-            or (allow_server_bounded_trade_clock and not allow_temporal_discard)):
+            or (allow_server_bounded_trade_clock and not allow_temporal_discard)
+            or (request_close_repair is not None and (
+                not callable(request_close_repair) or on_confirmed_frame is None
+                or not allow_declared_gaps or not allow_temporal_discard
+                or allow_server_clock_discard))):
         raise DataValidationError("injected WS research capabilities required")
     groups = _topic_batches(scope)
     if allow_server_clock_discard and (not allow_temporal_discard
@@ -354,6 +360,7 @@ def supervise_ws_research(
     discarded_server_clock = [0, 0]
     accepted_postclose = discarded_before = discarded_after = 0
     sessions = complete_sessions = sends = acks = pings = pongs = 0
+    repair_attempts = 0
     started = clock()
     if type(started) not in (int, float) or not math.isfinite(started):
         raise DataValidationError("WS monotonic clock invalid")
@@ -365,7 +372,7 @@ def supervise_ws_research(
                            preack_discarded, ignored_open,
                            tuple(discarded_closed), accepted_postclose,
                            discarded_before, discarded_after,
-                           *discarded_server_clock)
+                           *discarded_server_clock, repair_attempts)
 
     for attempt in range(budget.max_sessions):
         if stop_requested is not None and stop_requested():
@@ -463,6 +470,24 @@ def supervise_ws_research(
                         return report("ws_budget_ended_research_only" if
                                       len(acknowledged_topics) == sum(map(len, groups))
                                       else "ws_budget_ended_abstain")
+                    # D655: a single best-effort reconnect for a missing
+                    # close, under the SAME time/session/frame allowance.
+                    # Never abandon queued validated work or pre-ACK data.
+                    if (request_close_repair is not None and not repair_attempts
+                            and attempt+1 < budget.max_sessions
+                            and pending_index == len(groups)
+                            and pending_ping is None
+                            and remaining > RECONNECT_WAIT_SECONDS*(2**attempt)+3
+                            and (type(session) is not BufferedKlineSession
+                                 or not session.unconsumed_or_failed())):
+                        wanted = request_close_repair(wall_ms())
+                        if type(wanted) is not bool:
+                            raise DataValidationError("invalid close repair request")
+                        if wanted:
+                            repair_attempts += 1
+                            # Close this kline connection only. The paired
+                            # ticker continues while the supervisor reconnects.
+                            break
                     if (pending_ping is not None
                             and now - pending_ping >= PONG_DEADLINE_SECONDS):
                         raise OSError("pong missing")

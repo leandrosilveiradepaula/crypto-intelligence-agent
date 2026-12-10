@@ -539,6 +539,11 @@ def run_resident_paper_observer(
             "real_orders_sent": False,
             "protected_positions_at_venue": False,
         }
+        # D655 optional count-only receipt. Legacy D509 readers ignore this
+        # field; do not change SAFE_PAPER_EVENT_COUNTS on the installed panel.
+        repairs = counter("kline_close_repair_attempts")
+        if returned and repairs in (0,1):
+            summary["kline_close_repair_attempts"] = repairs
         # Optional new top-level receipt field. Do not extend the legacy
         # SAFE_PAPER_EVENT_COUNTS whitelist consumed by the installed D637
         # panel. Missing/injected-invalid diagnostics are unknown, not zero.
