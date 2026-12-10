@@ -12,6 +12,7 @@ from scripts.run_j3_annual_lifecycle_d658 import publish,read,digest
 from scripts.run_j3_cross_benchmark_d660 import scenario_name
 
 SCHEMA="d660-benchmark-request-v1"
+RUN_SCHEMA="d661-cross-run-request-v1"
 NAME=re.compile(r"d660-[a-f0-9]{32}\Z")
 SHA=re.compile(r"[a-f0-9]{64}\Z")
 MAX_DRAFTS=32
@@ -37,7 +38,9 @@ class CrossBenchmarkQueue:
     may later use its config.json, policy.json and exact policy revision with
     the same D660 CLI. No arbitrary paths or command arguments from HTTP.
     """
-    def __init__(self,policy_file:Path):
+    def __init__(self,policy_file:Path,*,execution_enabled=False):
+        require(type(execution_enabled) is bool,"explicit execution switch")
+        self.execution_enabled=execution_enabled
         self.policy=_private_directory(policy_file.parent)/policy_file.name
         self.root=self.policy.parent/"cross-benchmarks-d660"
 
@@ -121,8 +124,47 @@ class CrossBenchmarkQueue:
             d,cfg=self._request(p)
             rows.append({"id":d["id"],"bankroll_quote":str(cfg.terms.bankroll),
                          "strategies":list(d["labels"].values()),"stops":cfg.document["stops_price_pct"],
-                         "costs_enabled":cfg.terms.costs.enabled})
+                         "costs_enabled":cfg.terms.costs.enabled,"recovery":cfg.describe()["recovery"]})
         return {"schema":SCHEMA,"drafts":rows,"this_request_starts_market_work":False,"orders_sent":False}
+
+    def _run_receipt(self,path,d):
+        receipt=path/"run-request.json"
+        if not receipt.exists() and not receipt.is_symlink():return None
+        r,h=read(receipt)
+        expected={"schema":RUN_SCHEMA,"id":d["id"],"config_sha256":d["config_sha256"],
+                  "policy_revision":d["policy_revision"],"confirmed":True,
+                  "orders_sent":False,"profile_modified":False}
+        require(r==expected,"run request differs from frozen draft")
+        return h
+
+    def request_run(self,job,data):
+        """Persist consent, never start a subprocess from the panel."""
+        require(self.execution_enabled,"benchmark execution not enabled")
+        exact(data,("config_sha256","profile_revision","confirmed"))
+        require(data["confirmed"] is True,"explicit confirmation required")
+        require(type(job) is str and NAME.fullmatch(job) is not None,"draft id")
+        root=self._root()
+        require(root is not None,"draft unavailable")
+        path=root/job;d,_=self._request(path)
+        require(data["config_sha256"]==d["config_sha256"] and
+                data["profile_revision"]==d["policy_revision"],"run request revision changed")
+        if self._run_receipt(path,d) is None:
+            receipt={"schema":RUN_SCHEMA,"id":job,"config_sha256":d["config_sha256"],
+                     "policy_revision":d["policy_revision"],"confirmed":True,
+                     "orders_sent":False,"profile_modified":False}
+            try:publish(path/"run-request.json",receipt)
+            except FileExistsError:pass
+        require(self._run_receipt(path,d) is not None,"run receipt unavailable")
+        return self.status(job)
+
+    def authorized_workspace(self,job):
+        """Worker gets exactly a verified frozen draft and its authorization."""
+        require(type(job) is str and NAME.fullmatch(job) is not None,"draft id")
+        root=self._root()
+        require(root is not None,"draft unavailable")
+        path=root/job;d,_=self._request(path)
+        require(self._run_receipt(path,d) is not None,"run request required")
+        return path,d
 
     def status(self,job):
         require(type(job) is str and NAME.fullmatch(job) is not None,"draft id")
@@ -130,12 +172,16 @@ class CrossBenchmarkQueue:
         require(root is not None,"draft unavailable")
         path=root/job;d,cfg=self._request(path)
         result={"schema":SCHEMA,"id":job,"profile_revision":d["policy_revision"],
-            "config":cfg.describe(),"research_profile":d["research_profile"],"labels":d["labels"],
+            "config":cfg.describe(),"config_sha256":d["config_sha256"],
+            "execution_enabled":self.execution_enabled,"run_request_sha256":self._run_receipt(path,d),
+            "research_profile":d["research_profile"],"labels":d["labels"],
             "indicator_matrix":cfg.document["indicator_matrix"],"entry_experiments":cfg.document["entry_experiments"],
             "status":"saved_not_executed","prepared":0,"source_symbols":49,"completed":0,
             "expected":cfg.describe()["scenario_count"],"rows":[],"orders_sent":False,"profile_modified":False}
         cp=path/"contract.json"
-        if not cp.exists():return result
+        if not cp.exists():
+            if result["run_request_sha256"] is not None:result["status"]="execution_requested"
+            return result
         c,cid=read(cp)
         require(c["config"]==cfg.document and c["profile_revision"]==d["policy_revision"]
                 and c["research_profile"]==d["research_profile"] and c["labels"]==d["labels"] and len(c["members"])==49,
