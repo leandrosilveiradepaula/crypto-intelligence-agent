@@ -496,6 +496,17 @@ class Release:
                 and h.show(SERVICE,"ProtectSystem")=="strict"
                 and h.show(SERVICE,"WorkingDirectory")==str(RECOVERY/"repo"),"backup_sandbox_contract")
 
+    def verify_backup(self,proof,record,report=None):
+        import pwd
+        counts=verify_recovery_point(proof,record["profile_sha256"],
+                    uid=pwd.getpwnam(self.h.OWNER).pw_uid,report=report)
+        before=record["before"]
+        require(counts["position_count"]>=before["positions"]
+                and counts["intent_count"]>=before["intents"]
+                and counts["funding_resolved"]>=before["finance"]["resolved"],
+                "backup_inventory_before_intent")
+        return counts
+
     def backup_evidence(self):
         import pwd
         h=self.h
@@ -506,11 +517,10 @@ class Release:
         found=completed_recovery(raw,since_us=since,uid=pwd.getpwnam(h.OWNER).pw_uid)
         if found is None:return None
         proof,report=found
-        verify_recovery_point(proof,record["profile_sha256"],uid=pwd.getpwnam(h.OWNER).pw_uid,report=report)
+        self.verify_backup(proof,record,report)
         return proof
 
     def first_backup(self):
-        import pwd
         h=self.h;record=self.read_intent()
         intent_digest=h.sha(h.canonical(record))
         if exists(BACKUP_RECEIPT):
@@ -518,7 +528,7 @@ class Release:
             require(raw==h.canonical(d) and d=={"schema":"d655-first-recovery-v2",
                     "package":PACKAGE,"result":"success","intent_sha256":intent_digest,
                     "proof":d["proof"]},"backup_receipt_conflict")
-            verify_recovery_point(d["proof"],record["profile_sha256"],uid=pwd.getpwnam(h.OWNER).pw_uid)
+            self.verify_backup(d["proof"],record)
             return
         require(self.phase()==0,"backup_missing_before_selection")
         proof=self.backup_evidence()

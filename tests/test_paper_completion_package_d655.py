@@ -111,3 +111,35 @@ class DurableBackupProof(TestCase):
         self.assertFalse(m.contention(m.Stop("first_recovery_not_verified")))
         self.assertFalse(m.contention(BlockingIOError()))
         self.assertEqual(m.error_reason(m.Stop("first_recovery_not_verified")),"first_recovery_not_verified")
+
+
+    def test_first_backup_reuses_completed_proof_without_new_service_run(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        release=m.Release.__new__(m.Release)
+        release.h=Mock()
+        release.h.canonical.side_effect=lambda obj:repr(obj).encode()
+        release.h.sha.return_value="e"*64
+        release.read_intent=Mock(return_value={"profile_sha256":"a"*64})
+        release.phase=Mock(return_value=0)
+        proof={"snapshot":"verified"}
+        release.backup_evidence=Mock(return_value=proof)
+        with patch.object(m,"exists",return_value=False):
+            release.first_backup()
+        release.h.cmd.assert_not_called()
+        release.h.j1_ready.assert_not_called()
+        release.h.atomic_file.assert_called_once()
+        release.backup_evidence.assert_called_once()
+
+    def test_failed_or_missing_journal_never_creates_receipt(self):
+        from unittest.mock import Mock
+        release=m.Release.__new__(m.Release)
+        release.h=Mock()
+        release.read_intent=Mock(return_value={"profile_sha256":"a"*64})
+        release.phase=Mock(return_value=0)
+        release.backup_evidence=Mock(return_value=None)
+        with patch.object(m,"exists",return_value=False):
+            with self.assertRaisesRegex(m.Stop,"first_recovery_not_verified"):
+                release.first_backup()
+        release.h.cmd.assert_called_once_with(release.h.CTL,"start",m.SERVICE,timeout=135)
+        release.h.atomic_file.assert_not_called()
