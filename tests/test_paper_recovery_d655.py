@@ -52,6 +52,7 @@ class RecoveryTests(TestCase):
                "d586-funding-lease-"+"c"*64+".json","paper-operator-state-d453.json")
         for n in names:(paper/n).write_bytes(b"{}")
         (evidence/("d621-plan-"+"d"*64+".json")).write_bytes(b"{}")
+        (evidence/".paper-ws-operator.lock").touch()
         with patch.object(recovery.roll,"base_plans",return_value=("d"*64,)),patch.object(recovery.roll,"state_name",return_value="d640-rolling-"+ "e"*64+".json"):
             items=recovery.inventory(paper,evidence,state,{})
             self.assertIn("paper/paper-routes.json",items)
@@ -59,6 +60,7 @@ class RecoveryTests(TestCase):
             self.assertIn("paper/paper-closed-route-"+"b"*64+".json",items)
             self.assertNotIn("paper/runner-d566-test.sqlite-wal",items)
             self.assertNotIn("paper/paper-operator-state-d453.json",items)
+            self.assertNotIn("funding/.paper-ws-operator.lock",items)
             (paper/"unknown-ledger.sqlite").write_bytes(b"{}")
             with self.assertRaises(DataValidationError):
                 recovery.inventory(paper,evidence,state,{})
