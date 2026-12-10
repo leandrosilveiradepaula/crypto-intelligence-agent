@@ -240,7 +240,7 @@ def main(argv=None):
         print("D654_DEVICE_RECEIPT_CONFIRMATION=PENDING")
         print("D654_ORDERS_SENT=NO")
         return 0
-    except (Stop,OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError,RuntimeError):
+    except (Exception, KeyboardInterrupt):
         # Deliberately avoid exception/command output containing any token.
         print("D654_ACTIVATION_NOT_CONFIRMED; preserve existing files and inspect service status locally")
         return 65
