@@ -201,7 +201,11 @@ def validate_copy(stage,activation,chain,check_time):
                           "paper_position_routed_for_continuous_held_monitor"})
     route=paper/"paper-routes.json"
     router=load_private_paper_routes(paper,enable_hypothetical_exit_fills=True) if route.exists() else None
-    require(set(router.monitored_position_ids if router else ())==active)
+    routed=set(router.monitored_position_ids if router else ())
+    active_symbols={t.symbol for t in traces if t.remaining>0}
+    require(active<=routed<={t.position_id for t in traces}
+            and set(router.monitored_symbols if router else ())==active_symbols
+            and len(active_symbols)==len(active))
     # D425 creates its lock in the new staging copy. It is NOT recovery data.
     lock=paper/".paper-ws-operator.lock"
     if lock.exists():
