@@ -126,11 +126,28 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
                     target_diagnostics=False,separate_open_mark=False,
                     preserve_recent_90d=False,observed_funding=False,maintenance_stress_bps=(),
                     exposure_diagnostics=False,frozen_financial_validation=None,
-                    expected_frozen_sha256=None,review_preperiod_mark=False):
+                    expected_frozen_sha256=None,review_preperiod_mark=False,
+                    include_no_stop=False,stop_study_symbols=None):
     maintenance_grid=parse_maintenance_grid(maintenance_stress_bps)
     if maintenance_grid and not observed_funding:
         raise DataValidationError("D538 maintenance stress requires observed funding")
     plan=decode_plan(plan.encode())
+    if (type(include_no_stop) is not bool or
+            (include_no_stop and (partition!="development" or resolution!="5m"
+                or not observed_funding or not maintenance_grid or not separate_open_mark
+                or not target_diagnostics or exit_experiments_raw is not None
+                or strategy_names is None or frozen_financial_validation is not None
+                or expected_frozen_sha256 is not None or review_preperiod_mark
+                or preserve_recent_90d or days!=90 or confirm_frozen_hypotheses))):
+        raise DataValidationError("D656 no-stop study requires focused 90d development, 5m, funding and stress, common unmanaged exits")
+    members=plan.members
+    if stop_study_symbols is not None:
+        allowed={symbol for symbol,_ in members if symbol!="BTCUSDT"}
+        if (not include_no_stop or type(stop_study_symbols) not in (tuple,list)
+                or not stop_study_symbols or any(type(x) is not str or x not in allowed for x in stop_study_symbols)
+                or len(set(stop_study_symbols))!=len(stop_study_symbols)):
+            raise DataValidationError("D656 explicit unique non-BTC pilot subset required")
+        members=tuple((s,launch) for s,launch in members if s=="BTCUSDT" or s in stop_study_symbols)
     if (partition not in _PARTS or type(confirm_frozen_hypotheses) is not bool
             or (partition=="holdout" and not confirm_frozen_hypotheses)
             or resolution not in ("1h","5m") or type(horizons) not in (tuple,list)
@@ -191,8 +208,9 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
     use_exit_experiments=exit_experiments_raw is not None
     variants=(parse_exit_experiments(exit_experiments_raw,owner_policy.exits)
               if use_exit_experiments else {"owner_baseline":(owner_policy.exits,None,"Perfil de referência")})
-    exits={(name,stop):(replace(p,stop_distance_bps=Decimal(stop)),m)
-           for name,(p,m,_) in variants.items() for stop in grid}
+    exit_grid=(*grid,None) if include_no_stop else grid
+    exits={(name,stop):((p if stop is None else replace(p,stop_distance_bps=Decimal(stop))),m)
+           for name,(p,m,_) in variants.items() for stop in exit_grid}
     scenario_count=len(labels)*len(horizons)*len(exits)
     if frozen is not None and (scenario_count!=96 or sorted(variants)!=frozen["exit_variants"]):
         raise DataValidationError("D549 frozen grid mismatch")
@@ -204,7 +222,7 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
     traced_paths=0
     duration=HOUR_MS if resolution=="1h" else FIVE_MS
     def fresh():
-        return empty_replay_totals(include_payoff=use_exit_experiments,
+        return empty_replay_totals(include_payoff=use_exit_experiments or include_no_stop,
                                    include_target_diagnostics=target_diagnostics,
                                    include_open_mark=separate_open_mark,
                                    include_observed_funding=observed_funding,
@@ -222,7 +240,7 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
         if key not in totals:
             totals[key]=fresh()
         _add(totals[key],one)
-    for symbol,launch in plan.members:
+    for symbol,launch in members:
         if symbol=="BTCUSDT":
             continue
         launch_open=((launch+HOUR_MS-1)//HOUR_MS)*HOUR_MS
@@ -329,7 +347,8 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
                                 decision_end_ms=at,now_ms=plan.observed_at_ms,margin=margin,
                                 policy=policy,research_max_horizon_hours=research_max_horizon_hours,
                                 management=management,observed_funding=funding_history,
-                                maintenance_grid=maintenance_grid,return_exposure=exposure_diagnostics)
+                                maintenance_grid=maintenance_grid,return_exposure=exposure_diagnostics,
+                                disable_stop=stop is None)
                             for name in names:
                                 if outcomes is not None:
                                     traced_paths+=1
@@ -348,7 +367,7 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
                                 for group in groups:
                                     record((h,variant,stop,name,group),one)
         if progress is not None:
-            progress(len(manifest),len(plan.members))
+            progress(len(manifest),len(members))
     def summary(key,group):
         return summarize_replay(totals.get((*key,group),fresh()),margin=margin)
     result=[]
@@ -382,11 +401,11 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
             result.append({"horizon_hours":h,"stop_bps":stop,"rows":rows,
                            "common_covered_symbol_hours":covered[h],
                            **({"exit_variant":variant} if use_exit_experiments else {})})
-    return {"schema_version":SCHEMA,
+    return {"schema_version":"d656-development-stop-comparison-v1" if include_no_stop else SCHEMA,
             "status":"exploratory_replay_completed" if any(covered.values()) else "no_complete_common_paths",
             "requested_days":days,"partition":partition,"partition_ranges_ms":splits,
             "decision_range_ms":[start,last_decision],"horizons_hours":list(horizons),
-            "stop_grid_bps":list(grid),"scenario_count":len(labels)*len(horizons)*len(exits),
+            "stop_grid_bps":list(exit_grid),"scenario_count":len(labels)*len(horizons)*len(exits),
             "resolution":resolution,"leverage_at_intent":50,"warmup_hours":warmup,
             "expected_symbol_hours_after_launch":expected,"eligible_symbol_hours":eligible,
             "excluded_missing_warmup_or_btc":expected-eligible,
@@ -437,6 +456,12 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
                 "financial_validation_contract_sha256":expected_frozen_sha256,
                 "validation_scope":"reserved_short_horizon_conditional_research",
                 "independent_data_access_attested":False} if frozen is not None else {}),
+            **({"stop_study": {"no_stop_value":None,"stop_unit":"underlying_price_bps",
+                "no_initial_or_managed_stop":True,"maintenance_stress_not_liquidation":True,
+                "selected_non_btc_members":[s for s,_ in members if s!="BTCUSDT"],
+                "cohort_pilot_only":stop_study_symbols is not None,
+                "all_scenarios_share_signals_and_horizons":True}}
+                if include_no_stop else {}),
             "winner_selected":False,"out_of_sample_results_validated":False,
             "portfolio_simulated":False,"funding_settlement_verified":False,
             "liquidation_verified":False,"intrabar_path_verified":False,

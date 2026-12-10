@@ -122,12 +122,14 @@ def compare_exit_scenarios(
     management: ResearchStopManagement | None = None,
     separate_open_mark: bool = False,
     trace_exposure: bool = False,
+    disable_stop: bool = False,
 ) -> dict[str, ExitScenario]:
     """Two scenario references, each with conserved normalized exit quantities.
 
     At an opening gap through the stop, use that observed open (not the better
     stop threshold). A favorable gap uses target levels, not gap improvement.
     Target fractions come from PRE1, including remaining-balance semantics.
+    In explicit research-only no-stop mode, no initial or managed stop is applied.
     A stop consumes ALL remaining exposure including the runner. Any exposure
     surviving the horizon is marked at the final close with assumed exit
     costs; that is not an instruction to close an actual runner. Fees/slippage
@@ -136,7 +138,8 @@ def compare_exit_scenarios(
     if (type(direction) is not ResearchDirection
             or type(policy) is not PaperEntryExitPolicy
             or type(margin) is not SyntheticMarginBasis
-            or type(separate_open_mark) is not bool or type(trace_exposure) is not bool):
+            or type(separate_open_mark) is not bool or type(trace_exposure) is not bool
+            or type(disable_stop) is not bool or (disable_stop and management is not None)):
         raise DataValidationError("D517 explicit immutable research terms required")
     if management is not None and (type(management) is not ResearchStopManagement
             or any(n is not None and n>len(policy.target_distances_bps)
@@ -149,7 +152,7 @@ def compare_exit_scenarios(
     sign = _ONE if direction is ResearchDirection.LONG else -_ONE
     with localcontext(_CTX):
         entry = bars[0].open
-        initial_stop = entry * (_ONE-sign*policy.stop_distance_bps/BPS_DENOMINATOR)
+        initial_stop = None if disable_stop else entry * (_ONE-sign*policy.stop_distance_bps/BPS_DENOMINATOR)
         targets = tuple(entry*(_ONE+sign*d/BPS_DENOMINATOR)
                         for d in policy.target_distances_bps)
         notional = margin.entry_notional_quote
@@ -164,7 +167,7 @@ def compare_exit_scenarios(
 
             def stop_at(price, *, gap=False):
                 nonlocal remaining, stopped_fraction, exit_value, stop_bar_index
-                if remaining and sign*(price-stop) <= 0:
+                if remaining and stop is not None and sign*(price-stop) <= 0:
                     exit_value += remaining*(price if gap else stop)
                     stopped_fraction += remaining
                     stop_bar_index = bar_index
@@ -302,8 +305,8 @@ def empty_replay_totals(*, include_payoff=False, include_target_diagnostics=Fals
 def accumulate_replay(totals: dict, candles, *, direction, decision_end_ms,
                       now_ms, margin, policy, research_max_horizon_hours=12,
                       management=None,observed_funding=None,maintenance_grid=(),
-                      return_exposure=False) -> dict[str, ExitScenario] | None:
-    if type(return_exposure) is not bool:
+                      return_exposure=False,disable_stop=False) -> dict[str, ExitScenario] | None:
+    if type(return_exposure) is not bool or type(disable_stop) is not bool or (disable_stop and management is not None):
         raise DataValidationError("D540 explicit exposure diagnostic flag required")
     grid=parse_maintenance_grid(maintenance_grid)
     expected={f"stress_{bps}bps_evaluated_count" for bps in grid}
@@ -322,7 +325,7 @@ def accumulate_replay(totals: dict, candles, *, direction, decision_end_ms,
         now_ms=now_ms, margin=margin, policy=policy,
         research_max_horizon_hours=research_max_horizon_hours,management=management,
         separate_open_mark="realized_gross_quote" in totals["adverse_first"],
-        trace_exposure=funding_enabled or return_exposure)
+        trace_exposure=funding_enabled or return_exposure,disable_stop=disable_stop)
     totals["complete_path_count"] += 1
     totals["ordering_sensitive_count"] += int(
         outcomes["adverse_first"] != outcomes["favorable_first"]

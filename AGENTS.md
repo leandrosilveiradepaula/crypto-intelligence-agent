@@ -1,5 +1,9 @@
 # Crypto Intelligence Agent — regras para agentes
 
+## Retomada autorizada — pesquisa de stops (PO, 10/12/2026, 02:39 BRT)
+
+O PO autorizou expressamente novos testes após aceite funcional: comparar stops de 4%, 5%, 6% e sem stop. Esta autorização substitui a suspensão anterior **somente para esta bateria offline**, não autoriza trocar perfil PAPER, fazer ordens, abrir reserva D549 ou retomar D653/ML/otimização geral. Percentuais seguem a convenção histórica de distância do preço do ativo (400/500/600 bps), não ROI. Preservar a referência 50x e sizing do perfil lido; manter sinais, parciais, custos e janelas iguais. "Sem stop" significa sem stop inicial ou móvel na pesquisa, não sem risco de liquidação. Stress mark/funding separado dos PnL contrafactuais, não tratar como liquidação real nem promover configuração. Telegram adiado; celular aceito. Acompanhamento D655 e backup agendado permanece independente. Registrar matriz antes do resultado, evidências #809 e estado operacional. Custo zero.
+
 ## Padrão de UX/UI desktop e celular — decisão PO, 09/12/2026
 
 Aplicar linguagem visual e critérios da skill `crm-clinia-ux` ao Crypto Intelligence Agent, sem copiar marca, código, dados ou funções CRM/clínicas. Referências originais privadas, design system central semântico, composição compartilhada, navegação contextual, tema claro e escuro, mobile-first, acessibilidade e estados honestos. UI/UX Pro Max como apoio. Preservar APIs e regras PAPER. Não publicar capturas privadas. CI verde não é aceite visual: comparar capturas reais da candidata no SHA exato, registrar P0/P1, obter aceite humano de interface e manter gate administrativo de produção. Ver `docs/ux/CLINIA_CRYPTO_CONTRACT.md`.
