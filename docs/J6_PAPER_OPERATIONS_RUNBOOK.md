@@ -63,3 +63,7 @@ Escopo integrado de acabamento, não pesquisa estratégica. Produção permanece
 ### Revisão de continuidade do backup D655
 
 Uma interrupção abrupta pode deixar `.d655-stage-*`; diretórios privados de staging reconhecidos e limitados são preservados e não confundidos com pontos completos, permitindo nova tentativa sem deleção automática. Diretórios inseguros ou capacidade excedida continuam recusados. A publicação coordenada deve usar produtos isolados do predecessor: motor candidato `518eb791ecd3e2d7a9042f6e81a4f435f077bcc2`/tree `81f3cdcd5254deff57a16b36c2bc98be3c692b87` (quatro blobs de runtime) e painel candidato `596a60528775829d0c9ce25a53b974d56a5bc976`/tree `bab5b26056f92b788a27a48fee413b7208c323c7` (somente JS). Comparações GitHub confirmam deltas isolados, não representam instalação, CI dos produtos isolados ou aceite. Preparar repin do backup e seleção coordenada sob gate, sem introduzir código de pesquisa no runtime.
+
+### Contrato de repin e seleção D655
+
+O preflight owner-only D655 ancora o recibo D650 real, preserva o digest da autorização, cadeia, prefixo, controles, perfil e rotas. O backup aceita somente os pares exatos D650/D651 ou os sucessores isolados D655; exige runtime real e interlock, e rejeita combinação parcial. Manifest registra pins efetivamente observados, não os predecessores por conveniência. Não é autorização de restauro ou ampliação de quota.

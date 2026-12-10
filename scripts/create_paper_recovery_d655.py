@@ -19,6 +19,7 @@ import re
 import shutil
 import sqlite3
 import stat
+import subprocess
 import tempfile
 import time
 
@@ -45,6 +46,12 @@ from scripts.run_j2_j4_public_paper_resident_d453 import read_owner_paper_policy
 
 MOTOR_PIN = "b8af0c3a6b5adbd0f413bfce98223f956256c7ce"
 PANEL_PIN = "63dd640e3227c8e1266fad50ab487cbac5713c09"
+SUCCESSOR_MOTOR = "518eb791ecd3e2d7a9042f6e81a4f435f077bcc2"
+SUCCESSOR_PANEL = "596a60528775829d0c9ce25a53b974d56a5bc976"
+RUNTIME_PAIRS = {
+    MOTOR_PIN: (PANEL_PIN, "d650-motor-repo", "d649-panel-repo"),
+    SUCCESSOR_MOTOR: (SUCCESSOR_PANEL, "d655-motor-repo", "d655-panel-repo"),
+}
 PROFILE_HOME = Path("/home/cia-probe/agent/d487-profile-20261123")
 EVIDENCE_HOME = Path("/home/cia-probe/agent/d621-recent-paper-funding")
 DESTINATION = Path("/var/lib/cia-paper-recovery-d655")
@@ -239,6 +246,28 @@ def report(paper,evidence,chain):
         recent_funding_supplemental_plan_sha256s=chain[1:],include_trade_dashboard=True)
 
 
+def runtime_pair(activation):
+    """Accept only the two reviewed pairs, and only a live matching runtime."""
+    from scripts import run_j3_local_supervisor_d558 as supervisor
+    motor=activation["motor_commit"]
+    require(motor in RUNTIME_PAIRS)
+    panel,motor_name,panel_name=RUNTIME_PAIRS[motor]
+    base=Path("/opt/cia-paper-product")
+    require(sup.verify_installed_interlock(activation,supervisor.command,
+        supervisor.EXPECTED_ROTATION_GUARD,current_repo=Path("/opt/cia-collection-supervisor/d643-repo")) is True)
+    unit="cia-paper-config-d498.service"
+    def show(prop):
+        return supervisor.command("show","-P",prop,unit)
+    work=base/panel_name
+    require(show("WorkingDirectory")==str(work)
+            and supervisor.command("show","-P","WorkingDirectory",sup.PAPER_SERVICE)==str(base/motor_name))
+    git=subprocess.run(("/usr/bin/git","-c","safe.directory="+str(work),
+        "-C",str(work),"rev-parse","--verify","HEAD"),check=True,capture_output=True,text=True,timeout=10)
+    require(git.stdout.strip()==panel and sup.observed_motor_runtime(
+        lambda *args: supervisor.command(*args[:-1],unit),work,show("ExecStart")))
+    return motor,panel
+
+
 def create_snapshot(*,profile_home=PROFILE_HOME,evidence_home=EVIDENCE_HOME,
                     state_home=roll.STATE_HOME,destination=DESTINATION,activation_path=sup.ACTIVATION):
     require(os.name=="posix" and os.getuid()==os.geteuid()!=0)
@@ -268,7 +297,8 @@ def create_snapshot(*,profile_home=PROFILE_HOME,evidence_home=EVIDENCE_HOME,
         require(time.monotonic()-start<DURATION)
     activation_raw=sup._root_bytes(activation_path,4096)
     activation=sup.decode_activation(activation_raw)
-    require(activation["motor_commit"]==MOTOR_PIN and activation["schema"]==sup.ROLLING_ACTIVATION_SCHEMA)
+    require(activation["schema"]==sup.ROLLING_ACTIVATION_SCHEMA)
+    motor_pin,panel_pin=runtime_pair(activation)
     bases=roll.base_states(state_home,activation)
     states=roll.read_states(state_home,activation)
     require(all(x.mode!="inflight" for x in (*bases,*states)))
@@ -324,7 +354,8 @@ def create_snapshot(*,profile_home=PROFILE_HOME,evidence_home=EVIDENCE_HOME,
                 require(database_copy(home,name,limit,check_time)==db_digests[rel])
             else:
                 require(file_digest(_read_owner_bytes(home,name,limit))==copied[rel]["sha256"])
-        require(sup._root_bytes(activation_path,4096)==activation_raw
+        require(runtime_pair(activation)==(motor_pin,panel_pin)
+                and sup._root_bytes(activation_path,4096)==activation_raw
                 and _read_owner_bytes(profile_home,"strategy.json",1024*1024)==raw_policy
                 and roll.base_states(state_home,activation)==bases
                 and roll.read_states(state_home,activation)==states
@@ -353,7 +384,7 @@ def create_snapshot(*,profile_home=PROFILE_HOME,evidence_home=EVIDENCE_HOME,
         trade=restored_report["trade_dashboard"]
         require(trade["open"]==restored["held"])
         manifest={"schema":SCHEMA,"created_at_utc":datetime.now(timezone.utc).isoformat(),
-            "motor_pin":MOTOR_PIN,"panel_pin":PANEL_PIN,"files":copied,
+            "motor_pin":motor_pin,"panel_pin":panel_pin,"files":copied,
             "position_count":trade["positions"],"closed":trade["closed"],"held":restored["held"],
             "funding_resolved":trade["funding_resolved_closed"],"funding_plan_count":len(chain),
             "intent_count":before_intents[0],"unresolved_open_recovery":restored["unresolved"],
