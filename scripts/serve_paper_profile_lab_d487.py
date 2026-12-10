@@ -700,6 +700,16 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
                     funding_directory=type(self).funding_evidence_directory,include_trade_dashboard=True))
             except (MarketDataError,OSError,ValueError,TypeError,ArithmeticError,KeyError):
                 return self._respond(503,{"status":"paper_trades_unavailable","orders_sent":False})
+        if self.path=="/api/paper-cross-reference":
+            path=type(self).paper_session_directory
+            policy=type(self).paper_file
+            if path is None or policy is None:
+                return self._respond(503,{"status":"cross_reference_disabled","orders_sent":False})
+            from crypto_intelligence_agent.j4_cross_paper_reference_d663 import read_cross_reference
+            try:
+                return self._respond(200,read_cross_reference(paper_directory=path,policy_file=policy))
+            except (MarketDataError,OSError,ValueError,TypeError,ArithmeticError,KeyError):
+                return self._respond(503,{"status":"cross_reference_unavailable","orders_sent":False})
         if self.path.startswith("/api/paper-finance"):
             matched=re.fullmatch(r"/api/paper-finance[?]bankroll=((?:0|[1-9][0-9]{0,24})(?:[.][0-9]{1,18})?)",self.path)
             path=type(self).paper_session_directory
