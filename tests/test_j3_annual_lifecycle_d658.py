@@ -67,3 +67,5 @@ class LifecycleTests(TestCase):
         # occurs before the last valid observed end, so it is occupied, not lost.
         self.assertEqual(res["admitted"],1);self.assertEqual(res["records"][0]["status"],"open_at_data_end")
         self.assertEqual(res["opportunities"],2)
+        self.assertEqual(res["occupied"],1)
+        self.assertEqual(res["unavailable"],0)

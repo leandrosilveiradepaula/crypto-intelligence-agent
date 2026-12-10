@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from decimal import Decimal as D, Context, localcontext
 from datetime import datetime, timezone
+from hashlib import sha256
+import json
 
 from .market_data import DataValidationError
 from .bybit_usdt_financial_reference_d585 import reference_isolated_liquidation
@@ -181,8 +183,8 @@ def replay_signals(signals,*,trade,marks,good_hours,terms,stop_bps,order,end):
     """One admitted position per asset/strategy/stop/order; no time cutoff exit."""
     records=[];occupied=0;unavailable=0;blocked=False;available_at=0
     for at,side,regime in signals:
-        if blocked:unavailable+=1;continue
         if at<available_at:occupied+=1;continue
+        if blocked:unavailable+=1;continue
         b=trade.get(at);m=marks.get(at)
         if b is None or m is None or at//HOUR_MS*HOUR_MS not in good_hours:
             # Entry itself cannot be established. No fabricated fill or later
@@ -200,8 +202,8 @@ def replay_signals(signals,*,trade,marks,good_hours,terms,stop_bps,order,end):
             reason="open_at_data_end" if p.next_at==end else "unresolved_gap"
             rec=p.report(reason);rec["regime"]=regime
         records.append(rec)
-        if p.terminal:available_at=p.closed_bar_end
-        else:blocked=True
+        available_at=p.closed_bar_end if p.terminal else p.next_at
+        if not p.terminal:blocked=True
     admitted=sum(x["status"]!="entry_unresolved" for x in records)
     if admitted+occupied+unavailable!=len(signals):raise DataValidationError("D658 admission reconciliation")
     return {"opportunities":len(signals),"admitted":admitted,"occupied":occupied,
@@ -230,6 +232,8 @@ def run_symbol(home,plan,symbol,launch,*,start,end,market,settings,warmup,terms,
                 cells.append({"strategy":name,"stop_bps":stop,"order":order,**cell})
     return {"symbol":symbol,"eligible_symbol_hours":eligible,"hourly_sha256":bars_digest(hourly),
         "trade_sha256":bars_digest(finer),"fine_bars":len(finer),"mark_bars":len(marks),
+        "mark_sha256":sha256(json.dumps(raw["rows"],separators=(",",":")).encode()).hexdigest(),
+        "expected_fine_bars":max(0,(end-mark_start)//FIVE_MS),
         "mark_query_complete":raw["query_coverage_complete"],"corroborated_hours":len(good_hours),"cells":cells}
 
 def aggregate(reports):
