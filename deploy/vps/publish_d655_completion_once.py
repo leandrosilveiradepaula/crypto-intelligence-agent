@@ -8,15 +8,17 @@ the production diary, touch the profile, pair Telegram or send orders.
 from __future__ import annotations
 
 import argparse
-from hashlib import sha1
+from hashlib import sha1, sha256
 import json
 import os
 from pathlib import Path
 import re
 import socket
+import stat
 import subprocess
 import sys
 import time
+import traceback
 from types import SimpleNamespace
 
 PACKAGE="898d67f04fe8ac99b53421ec51673be490240fb7"
@@ -111,6 +113,208 @@ def phase(flags):
     require(flags in ((False,False,False),(True,False,False),(True,True,False),
                       (True,True,True)),"unknown_selection_phase")
     return sum(flags)
+
+
+
+RECOVERY_STATE=Path("/var/lib/cia-paper-recovery-d655")
+POINT=re.compile(r"recovery-[0-9]{8}T[0-9]{6}Z-[a-z0-9_]{8}\Z")
+HEX32=re.compile(r"[a-f0-9]{32}\Z")
+MAX_RECOVERY_BYTES=128*1024*1024
+MAX_RECOVERY_FILES=24576
+MAX_MANIFEST=8*1024*1024
+FLAGS_TRUE=("reports_equal","held_routes_reloaded","control_equal",
+            "source_consistency_rechecked","activation_evidence_only")
+FLAGS_FALSE=("production_restore_tested","offsite_backup","orders_sent")
+COUNTS=("position_count","closed","held","funding_resolved","funding_plan_count",
+        "intent_count","unresolved_open_recovery")
+PROOF_KEYS=("boot_id","invocation_id","exit_monotonic","snapshot","manifest_sha256","files","bytes")
+
+
+def number(value,lower=0,upper=2**63-1):
+    return type(value) is int and lower<=value<=upper
+
+
+def validate_summary(report):
+    require(type(report) is dict and report.get("status")=="d655_recovery_point_saved"
+            and type(report.get("snapshot")) is str and POINT.fullmatch(report["snapshot"])
+            and type(report.get("manifest_sha256")) is str and HEX64.fullmatch(report["manifest_sha256"])
+            and number(report.get("files"),1,MAX_RECOVERY_FILES)
+            and number(report.get("bytes"),1,MAX_RECOVERY_BYTES)
+            and all(report.get(k) is True for k in FLAGS_TRUE)
+            and all(report.get(k) is False for k in FLAGS_FALSE)
+            and type(report.get("market_gets")) is int and report["market_gets"]==0
+            and all(number(report.get(k)) for k in COUNTS)
+            and report["position_count"]==report["closed"]+report["held"]
+            and report["funding_resolved"]<=report["closed"]
+            and report["unresolved_open_recovery"]==0,"backup_summary_invalid")
+
+
+def completed_recovery(raw,*,since_us,uid):
+    """Match the owner report to PID1 start and successful completion of
+    the SAME invocation, after this intent, not volatile unit properties.
+    """
+    require(len(raw)<=2*1024*1024,"recovery_journal_too_large")
+    groups={}
+    for line in raw.splitlines():
+        row=json.loads(line)
+        if not isinstance(row,dict):continue
+        boot=row.get("_BOOT_ID","")
+        realtime=row.get("__REALTIME_TIMESTAMP","")
+        mono=row.get("__MONOTONIC_TIMESTAMP","")
+        if not all(type(v) is str for v in (boot,realtime,mono)) or not HEX32.fullmatch(boot):
+            continue
+        if not realtime.isdecimal() or not mono.isdecimal() or int(realtime)<since_us:
+            continue
+        manager=(row.get("_PID")=="1" and row.get("_UID")=="0"
+                 and row.get("_SYSTEMD_UNIT")=="init.scope" and row.get("UNIT")==SERVICE)
+        owner=(row.get("_UID")==str(uid) and row.get("_SYSTEMD_UNIT")==SERVICE)
+        if not (manager or owner):continue
+        invocation=row.get("INVOCATION_ID" if manager else "_SYSTEMD_INVOCATION_ID","")
+        if type(invocation) is not str or not HEX32.fullmatch(invocation):continue
+        group=groups.setdefault((boot,invocation),{"start":[],"report":[],"finish":[]})
+        timestamp=int(mono)
+        if manager and row.get("JOB_TYPE")=="start":
+            if row.get("MESSAGE_ID")=="7d4958e842da4a758f6c1cdc7b36dcc5":
+                group["start"].append(timestamp)
+            elif row.get("MESSAGE_ID")=="39f53479d3a045ac8e11786248231fbf" and row.get("JOB_RESULT")=="done":
+                group["finish"].append(timestamp)
+        if owner and type(row.get("MESSAGE")) is str:
+            try:report=json.loads(row["MESSAGE"])
+            except ValueError:continue
+            if type(report) is dict and report.get("status")=="d655_recovery_point_saved":
+                group["report"].append((timestamp,report))
+    candidates=[]
+    for (boot,invocation),group in groups.items():
+        if not all(len(group[k])==1 for k in ("start","report","finish")):continue
+        start=group["start"][0];finished=group["finish"][0]
+        observed,report=group["report"][0]
+        if not 0<start<=observed<=finished<=start+180_000_000:continue
+        validate_summary(report)
+        proof={"boot_id":boot,"invocation_id":invocation,"exit_monotonic":finished,
+                **{k:report[k] for k in ("snapshot","manifest_sha256","files","bytes")}}
+        candidates.append((finished,proof,report))
+    if not candidates:return None
+    _,proof,report=max(candidates,key=lambda x:x[0])
+    return proof,report
+
+
+def validate_proof(proof):
+    require(type(proof) is dict and set(proof)==set(PROOF_KEYS)
+            and all(type(proof.get(k)) is str and HEX32.fullmatch(proof[k])
+                    for k in ("boot_id","invocation_id"))
+            and number(proof.get("exit_monotonic"),1)
+            and type(proof.get("snapshot")) is str and POINT.fullmatch(proof["snapshot"])
+            and type(proof.get("manifest_sha256")) is str and HEX64.fullmatch(proof["manifest_sha256"])
+            and number(proof.get("files"),1,MAX_RECOVERY_FILES)
+            and number(proof.get("bytes"),1,MAX_RECOVERY_BYTES),"backup_proof_invalid")
+
+
+def verify_recovery_point(proof,profile,*,uid,destination=RECOVERY_STATE,report=None):
+    """Independently hash the existing private snapshot, without restoring
+    anything or following owner-controlled symlinks as root.
+    """
+    validate_proof(proof)
+    def directory(parent,name):
+        fd=os.open(name,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC,dir_fd=parent)
+        try:
+            s=os.fstat(fd)
+            require(stat.S_ISDIR(s.st_mode) and s.st_uid==uid
+                    and stat.S_IMODE(s.st_mode)==0o700,"backup_directory_unsafe")
+            return fd
+        except BaseException:
+            os.close(fd);raise
+    def read_file(parent,name,cap,*,size=None):
+        fd=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,dir_fd=parent)
+        with os.fdopen(fd,"rb") as stream:
+            s=os.fstat(stream.fileno())
+            require(stat.S_ISREG(s.st_mode) and s.st_uid==uid
+                    and stat.S_IMODE(s.st_mode)==0o600 and s.st_nlink==1
+                    and 0<=s.st_size<=cap and (size is None or s.st_size==size),
+                    "backup_file_unsafe")
+            raw=stream.read(s.st_size+1);after=os.fstat(stream.fileno())
+            require(len(raw)==s.st_size and
+                    (s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns)==
+                    (after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns,after.st_ctime_ns),
+                    "backup_file_changed")
+            return raw
+    root=directory(None,destination)
+    try:
+        point=directory(root,proof["snapshot"])
+        try:
+            raw=read_file(point,"manifest.json",MAX_MANIFEST)
+            require(sha256(raw).hexdigest()==proof["manifest_sha256"],"backup_manifest_digest")
+            m=json.loads(raw)
+            canonical=lambda v:json.dumps(v,sort_keys=True,separators=(",",":"),
+                ensure_ascii=True,allow_nan=False).encode("ascii")
+            require(type(m) is dict and canonical(m)==raw and m.get("schema")=="d655-paper-recovery-v1"
+                    and m.get("motor_pin")==OLD_MOTOR_PIN and m.get("panel_pin")==OLD_PANEL_PIN
+                    and all(m.get(k) is True for k in FLAGS_TRUE)
+                    and all(m.get(k) is False for k in FLAGS_FALSE)
+                    and all(number(m.get(k)) for k in COUNTS)
+                    and m["position_count"]==m["closed"]+m["held"]
+                    and m["funding_resolved"]<=m["closed"] and m["unresolved_open_recovery"]==0,
+                    "backup_manifest_contract")
+            files=m.get("files")
+            require(type(files) is dict and len(files)==proof["files"]
+                    and {"paper/paper-orders.sqlite","paper/paper-positions.sqlite",
+                         "activation-evidence.json","strategy.json"}<=set(files),"backup_inventory_contract")
+            if report is not None:
+                validate_summary(report)
+                require(all(report.get(k)==m[k] for k in (*COUNTS,*FLAGS_TRUE,*FLAGS_FALSE)),
+                        "backup_report_manifest_mismatch")
+            expected_dirs=set()
+            total=len(raw)
+            for name,meta in files.items():
+                parts=name.split("/")
+                require(all(p not in ("",".","..") for p in parts)
+                        and len(parts)<=3 and (name in ("strategy.json","activation-evidence.json")
+                        or len(parts)>=2 and parts[0] in ("paper","funding","funding-state"))
+                        and type(meta) is dict and set(meta)=={"bytes","sha256"}
+                        and number(meta["bytes"],0,MAX_RECOVERY_BYTES)
+                        and type(meta["sha256"]) is str and HEX64.fullmatch(meta["sha256"]),
+                        "backup_file_manifest_invalid")
+                expected_dirs.update("/".join(parts[:i]) for i in range(1,len(parts)))
+                total+=meta["bytes"]
+                require(total<=MAX_RECOVERY_BYTES,"backup_size_limit")
+            require(total==proof["bytes"] and files["strategy.json"]["sha256"]==profile,
+                    "backup_size_or_profile_mismatch")
+            actual=set();directories=set()
+            def walk(fd,prefix=""):
+                with os.scandir(fd) as entries:
+                    for entry in entries:
+                        rel=prefix+entry.name
+                        if rel=="manifest.json":continue
+                        if rel in expected_dirs:
+                            child=directory(fd,entry.name)
+                            try:
+                                directories.add(rel);walk(child,rel+"/")
+                            finally:os.close(child)
+                        else:
+                            require(rel in files,"backup_unexpected_file")
+                            meta=files[rel]
+                            data=read_file(fd,entry.name,meta["bytes"],size=meta["bytes"])
+                            require(sha256(data).hexdigest()==meta["sha256"],"backup_file_digest")
+                            actual.add(rel)
+            walk(point)
+            require(actual==set(files) and directories==expected_dirs
+                    and read_file(point,"manifest.json",MAX_MANIFEST)==raw,"backup_inventory_changed")
+            return {k:m[k] for k in COUNTS}
+        finally:os.close(point)
+    finally:os.close(root)
+
+
+def contention(exc):
+    reason=str(exc)
+    if type(exc).__name__ in ("Stop","ReleaseStop") and reason in (
+            "competing_service_active","competing_research_or_admin_active","hour_boundary_too_close"):
+        return True
+    return isinstance(exc,BlockingIOError) and any(
+        frame.name=="existing_owner_lock" for frame in traceback.extract_tb(exc.__traceback__))
+
+
+def error_reason(exc):
+    reason=str(exc)
+    return reason if type(exc).__name__ in ("Stop","ReleaseStop") and re.fullmatch(r"[a-z0-9_]{1,120}",reason) else type(exc).__name__
 
 
 class Release:
@@ -292,25 +496,41 @@ class Release:
                 and h.show(SERVICE,"ProtectSystem")=="strict"
                 and h.show(SERVICE,"WorkingDirectory")==str(RECOVERY/"repo"),"backup_sandbox_contract")
 
-    def first_backup(self):
+    def backup_evidence(self):
+        import pwd
         h=self.h
+        record=self.read_intent()
+        since=INTENT.lstat().st_mtime_ns//1000
+        raw=h.cmd("/usr/bin/journalctl","-b","-u",SERVICE,"--since","@"+str(since//1000000),
+                  "--no-pager","-n","512","-o","json",timeout=25)
+        found=completed_recovery(raw,since_us=since,uid=pwd.getpwnam(h.OWNER).pw_uid)
+        if found is None:return None
+        proof,report=found
+        verify_recovery_point(proof,record["profile_sha256"],uid=pwd.getpwnam(h.OWNER).pw_uid,report=report)
+        return proof
+
+    def first_backup(self):
+        import pwd
+        h=self.h;record=self.read_intent()
+        intent_digest=h.sha(h.canonical(record))
         if exists(BACKUP_RECEIPT):
             raw=h.root_bytes(BACKUP_RECEIPT);d=json.loads(raw)
-            require(raw==h.canonical(d) and d=={"schema":"d655-first-recovery-v1",
-                    "package":PACKAGE,"result":"success","exit_monotonic":d["exit_monotonic"]}
-                    and type(d["exit_monotonic"]) is int and d["exit_monotonic"]>0,
-                    "backup_receipt_conflict")
+            require(raw==h.canonical(d) and d=={"schema":"d655-first-recovery-v2",
+                    "package":PACKAGE,"result":"success","intent_sha256":intent_digest,
+                    "proof":d["proof"]},"backup_receipt_conflict")
+            verify_recovery_point(d["proof"],record["profile_sha256"],uid=pwd.getpwnam(h.OWNER).pw_uid)
             return
         require(self.phase()==0,"backup_missing_before_selection")
-        h.j1_ready()
-        before=h.show(SERVICE,"ExecMainExitTimestampMonotonic")
-        h.cmd(h.CTL,"start",SERVICE,timeout=135)
-        after=h.show(SERVICE,"ExecMainExitTimestampMonotonic")
-        require(h.show(SERVICE,"Result")=="success" and h.show(SERVICE,"ExecMainStatus")=="0"
-                and after.isdecimal() and int(after)>0 and after!=before,
-                "first_recovery_not_verified")
-        h.atomic_file(BACKUP_RECEIPT,h.canonical({"schema":"d655-first-recovery-v1",
-                    "package":PACKAGE,"result":"success","exit_monotonic":int(after)}))
+        proof=self.backup_evidence()
+        if proof is None:
+            h.j1_ready()
+            h.cmd(h.CTL,"start",SERVICE,timeout=135)
+            proof=self.backup_evidence()
+            require(proof is not None,"first_recovery_not_verified")
+        h.atomic_file(BACKUP_RECEIPT,h.canonical({"schema":"d655-first-recovery-v2",
+                    "package":PACKAGE,"result":"success","intent_sha256":intent_digest,
+                    "proof":proof}))
+        print("D655_FIRST_RECOVERY=VERIFIED",flush=True)
 
     def select_panel(self,record):
         h=self.h;prefix=record["prefix"]
@@ -427,11 +647,19 @@ def main(argv=None):
         d650=load_helper();d651,panel=d650.load_previous()
         release=Release(d650,d651,panel);h=release.h
         lock=release.prior.d641.LOCK
-        os.mkdir(lock,0o700)
-        try:release.stage();release.publish()
-        finally:os.rmdir(lock)
+        deadline=time.monotonic()+900
+        while True:
+            try:
+                os.mkdir(lock,0o700)
+                try:release.stage();release.publish()
+                finally:os.rmdir(lock)
+                break
+            except (OSError,ValueError,KeyError,TypeError,RuntimeError,ArithmeticError,subprocess.SubprocessError) as exc:
+                if not contention(exc) or time.monotonic()>=deadline:raise
+                print("D655_RESOURCE_BUSY="+error_reason(exc)+"; retrying",flush=True)
+                time.sleep(10)
     except (OSError,ValueError,KeyError,TypeError,RuntimeError,ArithmeticError,subprocess.SubprocessError) as e:
-        print("D655_STOP="+(str(e) if type(e) is Stop else type(e).__name__),file=sys.stderr)
+        print("D655_STOP="+error_reason(e),file=sys.stderr)
         return 65
     return 0
 
