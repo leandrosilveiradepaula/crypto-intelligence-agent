@@ -1734,9 +1734,11 @@ function renderCrossReport(d){
     throw Error("Resposta do benchmark inválida.");
   const status=$("cross-status"),root=$("cross-results");root.replaceChildren();
   crossCurrent=d;
+  const dispatch=d.dispatch?.state;
+  const dispatchMessage=({failed:"Executor interrompido por erro. Requer inspeção.",no_progress:"Executor sem avanço confirmado. Requer inspeção.",unconfirmed:"Última etapa em execução ou interrompida sem confirmação.",progress:"Processamento parcial salvo; próxima etapa automática na janela disponível.",finished:"Processamento confirmado."})[dispatch];
   $("cross-run").disabled=!d.execution_enabled||Boolean(d.run_request_sha256)||d.status!=="saved_not_executed";
   const labels={"saved_not_executed":"Configuração salva. Nenhuma simulação iniciada.",
-      "execution_requested":"Execução solicitada. Aguardando o executor externo.",
+      "execution_requested":"Execução solicitada. Aguardando a primeira janela do executor.",
       "preparation_incomplete":"Preparação dos dados ainda incompleta.","prepared":"Dados preparados. Aguardando execução.",
       "scenario_work_incomplete":"Resultados parciais: há cenários pendentes.","finished_scenarios":"Cenários processados; confira a cobertura de cada um."};
   status.textContent=(labels[d.status]||"Estado indisponível.")+" "+d.prepared+"/"+d.source_symbols+" ativos preparados; "+d.completed+"/"+d.expected+" cenários com resultado.";

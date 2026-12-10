@@ -16,6 +16,8 @@ RUN_SCHEMA="d661-cross-run-request-v1"
 NAME=re.compile(r"d660-[a-f0-9]{32}\Z")
 SHA=re.compile(r"[a-f0-9]{64}\Z")
 MAX_DRAFTS=32
+DISPATCH_SCHEMA="d661-cross-dispatch-attempt-v1"
+ATTEMPT=re.compile(r"attempt-([0-9]{6})[.]start[.]json\Z")
 RESEARCH=("ema_period","atr_period","extrema_period","quote_volume_period",
           "compression_bars","baseline_bars","max_atr_ratio","min_quote_volume_ratio",
           "cooldown_bars","experimental_paper_relaxation")
@@ -30,6 +32,31 @@ def write_new(path,data):
     fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
     with os.fdopen(fd,"wb") as f:
         f.write(data);f.flush();os.fsync(f.fileno())
+
+def dispatch_state(path,request_sha):
+    """Latest durable attempt; an unconfirmed or failed slice is never auto-retried."""
+    directory=path/"dispatch"
+    if not directory.exists() and not directory.is_symlink():
+        return {"state":"not_started","sequence":0}
+    _private_directory(directory)
+    starts=sorted(p for p in directory.iterdir() if ATTEMPT.fullmatch(p.name))
+    require(len(starts)<=10000,"bounded dispatch journal")
+    if not starts:return {"state":"not_started","sequence":0}
+    seq=len(starts)
+    require(all(p.name==f"attempt-{i:06d}.start.json" for i,p in enumerate(starts,1)),"dispatch attempt sequence")
+    start,h=read(starts[-1])
+    require(start=={"schema":DISPATCH_SCHEMA,"id":path.name,"request_sha256":request_sha,
+                    "sequence":seq,"orders_sent":False},"dispatch start identity")
+    end=directory/f"attempt-{seq:06d}.result.json"
+    if not end.exists() and not end.is_symlink():
+        return {"state":"unconfirmed","sequence":seq}
+    result,_=read(end)
+    exact(result,("schema","start_sha256","state","orders_sent"))
+    require(result["schema"]==DISPATCH_SCHEMA and result["start_sha256"]==h
+            and result["state"] in ("progress","finished","failed","no_progress")
+            and result["orders_sent"] is False,"dispatch result identity")
+    return {"state":result["state"],"sequence":seq}
+
 
 class CrossBenchmarkQueue:
     """One private job directory per configuration/frozen research policy.
@@ -178,6 +205,7 @@ class CrossBenchmarkQueue:
             "indicator_matrix":cfg.document["indicator_matrix"],"entry_experiments":cfg.document["entry_experiments"],
             "status":"saved_not_executed","prepared":0,"source_symbols":49,"completed":0,
             "expected":cfg.describe()["scenario_count"],"rows":[],"orders_sent":False,"profile_modified":False}
+        result["dispatch"]=dispatch_state(path,result["run_request_sha256"])
         cp=path/"contract.json"
         if not cp.exists():
             if result["run_request_sha256"] is not None:result["status"]="execution_requested"
