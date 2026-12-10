@@ -18,7 +18,7 @@ from scripts import run_j3_local_supervisor_d558 as supervisor
 OLD="518eb791ecd3e2d7a9042f6e81a4f435f077bcc2"
 NEW="2012424537a586dc45cf95ee3615574c7a7e4319"
 BASE=Path("/opt/cia-collection-supervisor")
-INTENT_SHA="0b1bd1c891119bbe765839e6d85e752d47e27d89b03b0aaa51f6c6b1f9104"
+INTENT_SHA="0b1bd1c891119bbe765839e6d85d86e752d47e27d89b03b0aaa51f6c6b1f9104"
 RECEIPT_SHA="5980d734362d9e461206ac45460ada54bf8e82dfe2952125b7ebe95fcce7a4ff"
 
 def anchored():

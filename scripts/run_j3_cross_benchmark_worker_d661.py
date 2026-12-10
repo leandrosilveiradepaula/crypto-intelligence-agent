@@ -30,18 +30,30 @@ PROTECTED=("cia-j1-rest-hourly","cia-post-collection","cia-collection-supervisor
 MIN_BUDGET=180
 MAX_BUDGET=900
 
-def collection_budget(requested,*,read=None,clock=time.time):
+def collection_budget(requested,*,read=None,clock=time.time,stale_proof=None):
     """Fit the slice inside actual idle timer windows, without changing them."""
     require(type(requested) is int and MIN_BUDGET<=requested<=MAX_BUDGET,"bounded worker slice")
     def systemctl(*args):
         env={**os.environ,"LC_ALL":"C","TZ":"UTC","SYSTEMD_COLORS":"0"}
         return subprocess.check_output(["/usr/bin/systemctl",*args],text=True,timeout=5,env=env).strip()
     read=systemctl if read is None else read
+    if stale_proof is None:
+        from scripts.run_j3_local_supervisor_d558 import stale_n2_local_no_get_proven
+        stale_proof=stale_n2_local_no_get_proven
     try:
         future=[]
         for name in PROTECTED:
             service=read("show","--property=ActiveState","--value",name+".service")
-            if service!="inactive":return 0
+            if service!="inactive":
+                # The installed N2 two-symbol canary can be terminal with a
+                # proven local stale-cursor refusal. This does NOT approve
+                # data acquisition; it only establishes no competing I/O.
+                if not (name=="cia-j1-rest-hourly" and service=="failed"
+                        and read("show","--property=Result","--value",name+".service")=="exit-code"
+                        and read("show","--property=ExecMainStatus","--value",name+".service")=="65"
+                        and read("show","--property=MainPID","--value",name+".service")=="0"
+                        and stale_proof(int(clock())//3600*3600000)):
+                    return 0
             timer=read("show","--property=ActiveState","--value",name+".timer")
             if timer!="active":return 0
             next_at=read("show","--property=NextElapseUSecRealtime","--value",name+".timer")
