@@ -271,7 +271,6 @@ class WSRunReport:
             "discarded_trade_after_end_unbounded": self.discarded_trade_after_end_unbounded,
             "discarded_server_clock_ahead": self.discarded_server_clock_ahead,
             "discarded_server_clock_stale": self.discarded_server_clock_stale,
-            "close_repair_attempts": self.close_repair_attempts,
             "closed_events_appended": self.closed_events_appended,
             "identical_replays": self.identical_replays,
             "early_frames_buffered": self.early_frames_buffered,
