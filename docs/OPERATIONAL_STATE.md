@@ -1,5 +1,9 @@
 # Estado operacional — J1 D360 aceita para pesquisa; J2/J3 prospectiva em preparação (15/11/2026 UTC)
 
+## D655 — aceite móvel confirmado e Telegram adiado por decisão do PO (10/12/2026 UTC)
+
+Às 02:32 BRT, o PO confirmou que avaliou o painel no celular e funcionou. Aceite do dispositivo móvel concluído por declaração do PO; não exigir repetição nem inferir testes detalhados de cada funcionalidade. Telegram D654 permanece pendente por escolha do PO, sem bloquear a entrega funcional PAPER; não iniciar pareamento, solicitar token, enviar comandos de ativação ou reabrir a frente até nova autorização expressa. A verificação única já agendada às 03:30 BRT foi atualizada para somente confirmar o rollover natural D655 e a primeira execução agendada do backup, sem Telegram, novas instalações, pesquisas, ordens reais ou custo. Não há mudança de estratégia ou autorização de negociação real.
+
 ## D655 — publicação confirmada; transição natural em andamento (10/12/2026 UTC)
 
 PO executou o instalador corrigido do merge459620cf2667dc5b1457289d1987968f509598a7 (#869 head32c2ed94596b6ad448eab4bca1b009c5ef813691, CI48471275039/48471274946 SUCCESS, blob9f2372f837ff42f17bd1c14dd8be80154286f380): FIRST_RECOVERY=VERIFIED, SELECTION=PASS, MOTOR_RUNTIME=PENDING_NATURAL_ROLLOVER, BACKUP_TIMER=ACTIVE, ORDERS_SENT=NO. Readback 05:20 UTC command bddbfe4e25b4e0029334b68e18950ed56f6dcdb5d49fff9a0525662ab068eb0d: intent digest0b1bd1c891119bbe765839e6d85d86e752d47e27d89b03b0aaa51f6c6b1f9104, recovery receipt891cfc10db4d5f638f1be732c955836919f4afbfbab3a41f6ba5dfbe03ef7550, completion receipt5980d734362d9e461206ac45460ada54bf8e82dfe2952125b7ebe95fcce7a4ff; 2855 arquivos/17133034 bytes do ponto persistente, digest manifest40d94cbfb665795bd646ce1cdc1f4117aa74f5832b8fc8905a9833af2dd536dc. Sem reset funding, alteração de perfil, restart forçado ou ordens. Timer backup ativo/enabled, primeira execução agendada 06:25 UTC (03:25 BRT).
