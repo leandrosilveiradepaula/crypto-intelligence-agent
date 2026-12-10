@@ -122,7 +122,7 @@ class CrossBenchmarkQueue:
             rows.append({"id":d["id"],"bankroll_quote":str(cfg.terms.bankroll),
                          "strategies":list(d["labels"].values()),"stops":cfg.document["stops_price_pct"],
                          "costs_enabled":cfg.terms.costs.enabled})
-        return {"schema":SCHEMA,"drafts":rows,"market_work_started":False,"orders_sent":False}
+        return {"schema":SCHEMA,"drafts":rows,"this_request_starts_market_work":False,"orders_sent":False}
 
     def status(self,job):
         require(type(job) is str and NAME.fullmatch(job) is not None,"draft id")
