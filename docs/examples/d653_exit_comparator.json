@@ -1,0 +1,34 @@
+{
+  "schema": "d531-exit-experiments-v1",
+  "profiles": [
+    {
+      "name": "runner_25_wide_protected",
+      "label": "Parciais 1,5/3/5% + residual protegido apos TP1",
+      "targets_bps": [
+        "150",
+        "300",
+        "500"
+      ],
+      "tranches": [
+        {
+          "basis": "INITIAL_POSITION",
+          "percent": "25"
+        },
+        {
+          "basis": "INITIAL_POSITION",
+          "percent": "25"
+        },
+        {
+          "basis": "INITIAL_POSITION",
+          "percent": "25"
+        }
+      ],
+      "runner_floor_percent": "25",
+      "management": {
+        "protect_after_targets": 1,
+        "trail_after_targets": null,
+        "trail_distance_bps": null
+      }
+    }
+  ]
+}

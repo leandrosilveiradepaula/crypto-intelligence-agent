@@ -27,6 +27,7 @@ from .j3_maintenance_stress_d538 import parse_maintenance_grid
 from .j3_frozen_validation_d549 import bind_replay
 from .j3_entry_research_d530 import EntryExperiment, parse_experiments, entry_events
 from .j3_exit_research_d531 import parse_exit_experiments, describe_exit_experiments
+from .j3_entry_quality_d653 import parse_quality, quality_features, passes_quality
 from .synthetic_intrabar_barriers import ResearchDirection
 from .synthetic_margin_envelope import SyntheticMarginBasis
 
@@ -126,11 +127,32 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
                     target_diagnostics=False,separate_open_mark=False,
                     preserve_recent_90d=False,observed_funding=False,maintenance_stress_bps=(),
                     exposure_diagnostics=False,frozen_financial_validation=None,
-                    expected_frozen_sha256=None,review_preperiod_mark=False):
+                    expected_frozen_sha256=None,review_preperiod_mark=False,
+                    entry_quality_raw=None,entry_quality_symbols=None):
+    quality = None
+    if entry_quality_raw is not None:
+        if (partition != "development" or frozen_financial_validation is not None
+                or expected_frozen_sha256 is not None or review_preperiod_mark
+                or strategy_names is None):
+            raise DataValidationError("D653 explicit focused development only; no frozen waiver")
+        quality = parse_quality(entry_quality_raw)
+    if entry_quality_symbols is not None and quality is None:
+        raise DataValidationError("D653 symbol pilot requires explicit quality matrix")
     maintenance_grid=parse_maintenance_grid(maintenance_stress_bps)
     if maintenance_grid and not observed_funding:
         raise DataValidationError("D538 maintenance stress requires observed funding")
     plan=decode_plan(plan.encode())
+    members=plan.members
+    if entry_quality_symbols is not None:
+        allowed={symbol for symbol,_ in members if symbol!="BTCUSDT"}
+        if (type(entry_quality_symbols) not in (tuple,list) or not entry_quality_symbols
+                or any(type(s) is not str or s not in allowed for s in entry_quality_symbols)
+                or len(set(entry_quality_symbols))!=len(entry_quality_symbols)):
+            raise DataValidationError("D653 pilot requires unique existing non-BTC members")
+        # Original frozen plan is retained for every read and digest. A pilot
+        # is explicitly a subset of the cohort, never a replacement plan.
+        members=tuple((symbol,launch) for symbol,launch in members
+                      if symbol=="BTCUSDT" or symbol in entry_quality_symbols)
     if (partition not in _PARTS or type(confirm_frozen_hypotheses) is not bool
             or (partition=="holdout" and not confirm_frozen_hypotheses)
             or resolution not in ("1h","5m") or type(horizons) not in (tuple,list)
@@ -186,6 +208,26 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
             raise DataValidationError("D532 unique known strategy names required")
         settings={name:settings[name] for name in strategy_names}
         labels={name:labels[name] for name in strategy_names}
+    quality_variants={}
+    quality_parents={}
+    roundtrip_cost_bps=None
+    if quality is not None:
+        warmup=max(warmup,quality.lookback_hours+1)
+        p=owner_policy.exits
+        with localcontext(_CTX):
+            roundtrip_cost_bps=(p.entry_fee_bps+p.exit_fee_bps+
+                p.entry_adverse_slippage_bps+p.exit_adverse_slippage_bps)
+        if roundtrip_cost_bps<=0:
+            raise DataValidationError("D653 positive reference roundtrip cost required")
+        for name in settings:
+            quality_variants[name]=[]
+            for gate in quality.gates:
+                child=name+"__"+gate.name
+                if child in labels:
+                    raise DataValidationError("D653 gate identity collision")
+                labels[child]=labels[name]+" / "+gate.name
+                quality_variants[name].append((child,gate))
+                quality_parents[child]=(name,gate)
     notional=owner_policy.margin_quote*Decimal(50)
     margin=SyntheticMarginBasis(owner_policy.margin_quote,50,notional,"SYNTHETIC_USDT")
     use_exit_experiments=exit_experiments_raw is not None
@@ -222,7 +264,7 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
         if key not in totals:
             totals[key]=fresh()
         _add(totals[key],one)
-    for symbol,launch in plan.members:
+    for symbol,launch in members:
         if symbol=="BTCUSDT":
             continue
         launch_open=((launch+HOUR_MS-1)//HOUR_MS)*HOUR_MS
@@ -295,6 +337,7 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
                 with localcontext(_CTX):
                     relative=run[i].close/run[i-23].open-1-market[at]
                 accepted={}
+                quality_cache={}
                 for name,(cfg,threshold,veto) in settings.items():
                     side=by_config[cfg].get(at)
                     t=threshold/Decimal(10000)
@@ -311,12 +354,22 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
                             v["covered_rejected"]+=int(availability[h] and not ok)
                         if not ok:
                             continue
-                    accepted.setdefault(side,[]).append(name)
-                    for h in horizons:
-                        counts=directions.setdefault((h,name),{"LONG":0,"SHORT":0,
-                            "covered_LONG":0,"covered_SHORT":0})
-                        counts[side]+=1
-                        counts["covered_"+side]+=int(availability[h])
+                    names=[name]
+                    if quality is not None:
+                        if side not in quality_cache:
+                            quality_cache[side]=quality_features(
+                                run[i-quality.lookback_hours:i+1],decision_at_ms=at,
+                                side=side,lookback_hours=quality.lookback_hours,
+                                roundtrip_cost_bps=roundtrip_cost_bps)
+                        names.extend(child for child,gate in quality_variants[name]
+                                     if passes_quality(gate,quality_cache[side]))
+                    accepted.setdefault(side,[]).extend(names)
+                    for accepted_name in names:
+                        for h in horizons:
+                            counts=directions.setdefault((h,accepted_name),{"LONG":0,"SHORT":0,
+                                "covered_LONG":0,"covered_SHORT":0})
+                            counts[side]+=1
+                            counts["covered_"+side]+=int(availability[h])
                 for h in horizons if accepted else ():
                     path=None
                     if availability[h]:
@@ -345,10 +398,10 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
                                             changes=outcome.exposure_changes,
                                             residual=outcome.horizon_residual_fraction,
                                             net=outcome.conditional_before_funding_quote)
-                                for group in groups:
+                                for group in groups+(("side:"+side,) if quality is not None else ()):
                                     record((h,variant,stop,name,group),one)
         if progress is not None:
-            progress(len(manifest),len(plan.members))
+            progress(len(manifest),len(members))
     def summary(key,group):
         return summarize_replay(totals.get((*key,group),fresh()),margin=margin)
     result=[]
@@ -375,7 +428,22 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
                         row["exposure_diagnostics"][order]=diag.summary(
                             expected_count=row["complete_path_count"],
                             expected_net=row[order]["conditional_before_funding_quote"])
-                rows.append({"name":name,"label":label,**row,"directions":counts,"rsi_veto":v,
+                quality_info={}
+                if quality is not None:
+                    quality_info["by_side"]={s:summary(key,"side:"+s) for s in ("LONG","SHORT")}
+                    if name in quality_parents:
+                        parent,gate=quality_parents[name]
+                        parent_counts=directions.get((h,parent),{"LONG":0,"SHORT":0,
+                            "covered_LONG":0,"covered_SHORT":0})
+                        if any(counts[k]>parent_counts[k] for k in counts):
+                            raise DataValidationError("D653 filtered set exceeds parent")
+                        checked=parent_counts["LONG"]+parent_counts["SHORT"]
+                        covered_checked=parent_counts["covered_LONG"]+parent_counts["covered_SHORT"]
+                        quality_info["entry_quality"]={"parent":parent,"gate":asdict(gate),
+                            "checked":checked,"rejected":checked-row["candidate_count"],
+                            "covered_checked":covered_checked,
+                            "covered_rejected":covered_checked-row["complete_path_count"]}
+                rows.append({"name":name,"label":label,**row,"directions":counts,"rsi_veto":v,**quality_info,
                     "by_month":{m:summary(key,"month:"+m) for m in sorted(monthly_coverage)},
                     "by_btc_regime":{g:summary(key,"regime:"+g)
                                      for g in ("BTC_up","BTC_down","BTC_sideways")}})
@@ -393,11 +461,22 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
             "covered_symbol_hours_by_horizon":covered,"monthly_coverage":monthly_coverage,
             "manifest":{"plan_sha256":plan.digest,"matrix_sha256":sha256(matrix_raw).hexdigest(),
                         "data":manifest,
-                        **({"selected_strategy_names":list(labels)} if strategy_names is not None else {}),
+                        **({"selected_strategy_names":list(settings)} if strategy_names is not None else {}),
+                        **({"entry_quality_sha256":sha256(entry_quality_raw).hexdigest()}
+                           if quality is not None else {}),
+                        **({"entry_quality_pilot_symbols":[s for s,_ in members if s!="BTCUSDT"]}
+                           if entry_quality_symbols is not None else {}),
                         **({"entry_experiments_sha256":sha256(entry_experiments_raw).hexdigest()}
                            if entry_experiments_raw is not None else {}),
                         **({"exit_experiments_sha256":sha256(exit_experiments_raw).hexdigest()}
                            if use_exit_experiments else {})},
+            **({"entry_quality":{"matrix":asdict(quality),"roundtrip_reference_cost_bps":roundtrip_cost_bps,
+                "method":"prior_directional_open_to_extreme_median_divided_by_reference_cost",
+                "signal_bar_excluded_from_room":True,"veto_after_original_trigger_and_cooldown":True,
+                "forecast_verified":False,"development_only":True,
+                "cohort_pilot_only":entry_quality_symbols is not None,
+                "original_plan_member_count":len(plan.members),
+                "evaluated_non_btc_member_count":sum(s!="BTCUSDT" for s,_ in members)}} if quality is not None else {}),
             "common_research_filters":asdict(owner_policy.research),
             "common_exit_policy":asdict(owner_policy.exits),
             **({"exit_variants":describe_exit_experiments(variants),

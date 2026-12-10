@@ -1,0 +1,21 @@
+{
+  "schema": "d653-entry-quality-v1",
+  "lookback_hours": 24,
+  "gates": [
+    {
+      "name": "q_room3",
+      "min_room_cost_multiple": "3",
+      "min_directional_close_location": "0"
+    },
+    {
+      "name": "q_room6",
+      "min_room_cost_multiple": "6",
+      "min_directional_close_location": "0"
+    },
+    {
+      "name": "q_room3_close75",
+      "min_room_cost_multiple": "3",
+      "min_directional_close_location": "0.75"
+    }
+  ]
+}
