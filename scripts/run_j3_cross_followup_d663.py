@@ -219,7 +219,11 @@ def main(argv=None):
                 require(base.digest==contract["plan"] and base.cutoff_ms==contract["end_ms"],"original annual plan")
                 extensions=mkdir_private(scenario/"followups")
                 target_name=f"until-{plan.cutoff_ms:013d}"
-                for path in sorted(extensions.iterdir()):
+                children=sorted(extensions.iterdir())
+                require(len(children)<32 or any(p.name==target_name for p in children),
+                        "followup archive capacity; no deletion")
+                require(len(children)<=32,"bounded followup archive")
+                for path in children:
                     match=NAME.fullmatch(path.name)
                     require(match is not None,"unexpected followup directory")
                     if path.name==target_name:break

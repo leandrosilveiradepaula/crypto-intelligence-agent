@@ -236,9 +236,11 @@ class CrossBenchmarkQueue:
                     require(row["identity"]==ident and row["summary"]["orders_sent"] is False and
                             row["summary"]["margin_mode"]=="cross" and row["summary"]["costs_enabled"]==cfg.terms.costs.enabled,
                             "scenario summary differs")
+                    from .j3_cross_followup_projection_d663 import project_followup
+                    followup=project_followup(scenario,row,h)
                     result["rows"].append({"strategy":n,"label":d["labels"][n],"stop_bps":stop,"order":order,
                         "summary_sha256":h,"full_entry_window_processed":row["full_entry_window_processed"],
-                        **row["summary"]})
+                        **row["summary"],"followup":followup})
         result["completed"]=len(result["rows"])
         if result["completed"]==result["expected"]:result["status"]="finished_scenarios"
         elif (path/"scenarios").exists():result["status"]="scenario_work_incomplete"

@@ -1801,6 +1801,23 @@ function renderCrossReport(d){
       tradeEl("p",null,"Quatro alvos: "+v.target_hits.join(" / ")+" · fechamentos por stress da conta: "+(v.closed_by.account_stress_close||0)+" · drawdown modelado "+crossMoney(v.modeled_mark_drawdown_quote)),
       tradeEl("p","muted","Encerramento por stress é hipotético, não liquidação real da corretora."));
     if(v.recovery_enabled)row.append(tradeEl("p",null,"Reforços "+v.recovery_reinforced+" · recuperações "+v.recovery_zero+" · stops pós-reforço "+v.recovery_stopped+" · reforços recusados por capital "+(v.counts.recovery_rejected_capital||0)));
+    const follow=v.followup;
+    if(follow?.eligible){
+      const labels={not_started:"Abertas no corte; aguardam fonte posterior autorizada.",
+        preparing:"Preparação da fonte posterior.",in_progress:"Continuação ainda em processamento.",
+        open_after_followup:"Posições ainda abertas após a extensão.",resolved:"Ciclos encerrados na extensão.",
+        unresolved:"Continuação interrompida; dados ou risco insuficientes."};
+      const section=tradeEl("section","history-section");
+      section.append(tradeEl("strong",null,"Continuação pós-janela anual"),
+        tradeEl("p","muted",(labels[follow.status]||"Estado indisponível.")+" Sem novas entradas após o corte; resultado original preservado."));
+      if(follow.latest){
+        const f=follow.latest;
+        section.append(tradeEl("p",null,f.closed+" encerradas · "+f.open+" abertas · "+follow.segments_completed+" extensão(ões)"),
+          tradeEl("p",null,"Resultado acumulado das encerradas "+crossMoney(f.closed_net_quote)+" · patrimônio "+crossMoney(f.equity_quote)),
+          tradeEl("p","muted","Observado até "+new Date(f.processed_until_ms).toLocaleString("pt-BR")+" · novos ciclos: 0"));
+      }
+      row.append(section);
+    }
     root.append(row);
   }
 }

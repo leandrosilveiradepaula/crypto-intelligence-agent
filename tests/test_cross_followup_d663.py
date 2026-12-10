@@ -78,3 +78,33 @@ class Followup(TestCase):
         self.assertEqual(report["summary"]["recovery_zero"],1)
         self.assertEqual(report["summary"]["counts"]["admitted"],1)
         self.assertEqual(report["new_entries"],0)
+
+    def test_original_report_stays_immutable_and_projection_reads_extension(self):
+        from types import SimpleNamespace
+        from scripts.run_j3_cross_benchmark_d660 import run_scenario,scenario_name
+        from crypto_intelligence_agent.j3_cross_followup_projection_d663 import project_followup
+        job=self.root/"job";job.mkdir(mode=0o700)
+        sc=job/"scenarios";sc.mkdir(mode=0o700)
+        scenario=sc/scenario_name("sample",300,"adverse_first");scenario.mkdir(mode=0o700)
+        src=Source({T:{A:bar(T)}},{T:[signal(A)]})
+        result=run_scenario(scenario,src,self.terms,contract_sha="c"*64,stage_sha="d"*64,
+            strategy="sample",stop=300,order="adverse_first",start=T,end=T+FIVE_MS,deadline=10,clock=lambda:0)
+        base,base_sha=f.read(scenario/"summary.json")
+        original=(scenario/"summary.json").read_bytes()
+        _,parent=f.base_parent(job,SimpleNamespace(terms=self.terms),{"start_ms":T,"end_ms":T+FIVE_MS},
+            "c"*64,"d"*64,"sample",300,"adverse_first")
+        extensions=scenario/"followups";extensions.mkdir(mode=0o700)
+        end=T+4*FIVE_MS
+        target=extensions/f"until-{end:013d}";target.mkdir(mode=0o700)
+        c=f.source_identity(parent,end=end,source_plan_sha="e"*64,code_sha="f"*40)
+        ch=f.publish(target/"contract.json",c)
+        mh=f.publish(target/"observations.json",{"schema":f.OBSERVATIONS,"contract_sha256":ch,
+                     "source_plan_sha256":"e"*64,"symbols":{}})
+        at=T+FIVE_MS
+        f.run_segment(target,Source({at:{A:bar(at,hi="111",cl="110")}}),self.terms,parent,c,ch,mh,
+                      deadline=10,clock=lambda:0)
+        projected=project_followup(scenario,base,base_sha)
+        self.assertEqual(projected["status"],"resolved")
+        self.assertEqual(projected["latest"]["open"],0)
+        self.assertEqual(projected["latest"]["new_entries"],0)
+        self.assertEqual((scenario/"summary.json").read_bytes(),original)
