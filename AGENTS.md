@@ -1,5 +1,9 @@
 # Crypto Intelligence Agent — regras para agentes
 
+## Prioridade do PO — finalizar sistema antes de novos benchmarks (10/12/2026, 15:03 BRT)
+
+PO rejeitou mistura entre entrega funcional e pesquisa, pediu clareza de nomes/indicadores. Suspender novos benchmarks de mercado, otimizações e pesquisas estratégicas até aceite funcional; preservar D658 já concluída, não promover nenhuma estratégia. Prioridade #undefined: publicar D659 com backup compatível, concluir fluxo configurável de benchmark anual/ciclo completo com quatro parciais, stop/no-stop offline, custo opcional, capital investido, alavancagem e indicadores escolhidos pelo PO; relatório em português com parâmetros explícitos e resultados fechados/abertos separados. Validar somente funcionamento técnico necessário, não confundir com desempenho financeiro. Perfil PAPER existente permanece intacto (duas parciais experimentais no readback, não é preset definitivo); configuração de quatro parciais é capacidade existente, não alteração aplicada. Telegram adiado. Nenhum gasto ou ordem real. Esta prioridade prevalece sobre autorizações anteriores de novas pesquisas.
+
 ## Modo bruto autorizado (PO, 10/12/2026, 09:13 BRT)
 
 Prosseguir #872. Nesta bateria, taxas de negociação, funding e slippage zero para medir apenas PnL bruto de preço. Liquidação hipotética continua, não confundir com taxa. UI deve permitir ativar/desativar inclusão de custos, padrão bruto nesta fase, sem alterar ledger, política financeira real ou posições existentes. Preservar custos registrados e distinguir resultados condicionais. Ver docs/J3_GROSS_LIFECYCLE_D658.md. Sem live, gasto ou publicação sem gate.
