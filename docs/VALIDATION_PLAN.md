@@ -1,5 +1,9 @@
 # Plano de validação e gates
 
+## D662 — validação de montagem e publicação
+
+D661 CI final Linux/Windows/navegador SUCCESS, 4407 testes Linux. Candidatas testadas: motor 34, painel 25 e import, worker 17. Preflight real do backup confirma par atual e preservação 24/35/36 sem GET (job ef9e32f0de9847ccb36b21ee3a67801f). Instalador 30 testes técnicos PASS (job 29e6ffecad244468970ae6d810a445fd, head 78083efcf8d4677546b3820d6ebb0f0e5b8d5a14). CI final e revisão D662, visual/TTY, seleção e rollover ainda necessários. Não confundir teste de fase com publicação real. Ver docs/D662_CROSS_RELEASE.md.
+
 ## D661 — testes técnicos, sem pesquisa de mercado
 
 Job 1289c0072537439795e595a36ebddf5e exit0 (26 testes, SHA 888a1f6573d1bdcb0adf30b4d55d2c158f605423) e job 79c5dd73bf674c8a992546a809550369 exit0 (62 testes, SHA d13727ef4bae15b7a55dd11eb536fc4cc578f5cd): Cross/3X, fila, checkpoint, admissão/risco PAPER, despacho, guard de janelas, regressões. CI e navegador no SHA final ainda requeridos; aceite visual humano e publicação compatível com backup obrigatórios, sem modificar estado vivo. Não confundir sucesso de fixtures com rentabilidade ou fidelidade da liquidação de corretora.

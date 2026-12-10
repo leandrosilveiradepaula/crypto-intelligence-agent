@@ -21,3 +21,7 @@ Fixtures de LONG/SHORT, 100→80 a50x com 1+3 USDT, recuperação bruto/líquida
 ### Evidência de desenvolvimento
 
 Job 1289c0072537439795e595a36ebddf5e exit0, SHA 888a1f6573d1bdcb0adf30b4d55d2c158f605423, 26 testes PASS. Job 79c5dd73bf674c8a992546a809550369 exit0, SHA d13727ef4bae15b7a55dd11eb536fc4cc578f5cd, tree 031f58ed6243622917fec87cad6e52fbabbbdc87, 62 testes PASS (inclui D629/D452/risk gate). Nenhum benchmark de mercado. CI completa/navegador e publicação ainda pendentes. As configurações e checkpoints de pesquisa são mantidos em diretório privado; backup diário PAPER atual preservado, não cobre o novo arquivo anual. O gate de pesquisa permanece desativado.
+
+### Integração e seleção D662
+
+D661 integrada em c3726397; CI final 48626734998/48626735059 SUCCESS. A adaptação de admissão Cross está em código oficial mas ainda não selecionada na VPS. D662 pacote coordenado em docs/D662_CROSS_RELEASE.md; não publicar sem gate, nem iniciar pesquisa antes do aceite.

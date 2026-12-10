@@ -119,3 +119,23 @@ class WorkerWindowTests(TestCase):
         self.assertEqual(collection_budget(900,read=lambda *a:"running" if a[0]=="list-units" else read(*a),clock=lambda:now),0)
         self.assertEqual(collection_budget(900,read=lambda *a:"n/a" if a[1]=="--property=NextElapseUSecRealtime" else read(*a),clock=lambda:now),0)
         self.assertEqual(collection_budget(900,read=lambda *a:"active" if a[-1]=="cia-post-collection.service" else read(*a),clock=lambda:now),0)
+
+    def test_known_stale_canary_does_not_block_offline_worker(self):
+        from datetime import datetime,timezone
+        from scripts.run_j3_cross_benchmark_worker_d661 import collection_budget
+        now=datetime(2026,12,10,19,42,tzinfo=timezone.utc).timestamp()
+        seen=[]
+        def read(*a):
+            if a[0]=="list-units":return ""
+            if a[1]=="--property=ActiveState":
+                return "active" if a[-1].endswith(".timer") else "failed" if a[-1]=="cia-j1-rest-hourly.service" else "inactive"
+            if a[1]=="--property=Result":return "exit-code"
+            if a[1]=="--property=ExecMainStatus":return "65"
+            if a[1]=="--property=MainPID":return "0"
+            return "Thu 2026-12-10 20:02:00 UTC"
+        def proven(hour):
+            seen.append(hour);return True
+        self.assertEqual(collection_budget(900,read=read,clock=lambda:now,stale_proof=proven),900)
+        self.assertEqual(seen,[int(now)//3600*3600000])
+        self.assertEqual(collection_budget(900,read=read,clock=lambda:now,stale_proof=lambda _:False),0)
+        self.assertEqual(collection_budget(900,read=lambda *a:"42" if a[1]=="--property=MainPID" else read(*a),clock=lambda:now,stale_proof=proven),0)
