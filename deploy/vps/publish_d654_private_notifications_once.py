@@ -20,8 +20,8 @@ import subprocess
 import sys
 import tempfile
 
-COMMIT="c6f00ed0c34fcae0cb2cdeef036e46e2e950b42c"
-TREE="7f78d04c1064dcf5a312a01dbca05db98a08cd99"
+COMMIT="8c9112a297ea75dc6a5ea2232fdbff3c3df47967"
+TREE="dfc55b039ef18d2228eeb11eca2d58588388e1da"
 REMOTE="https://github.com/leandrosilveiradepaula/crypto-intelligence-agent.git"
 BASE=Path("/opt/cia-paper-alerts-d654")
 REPO=BASE/"repo"
