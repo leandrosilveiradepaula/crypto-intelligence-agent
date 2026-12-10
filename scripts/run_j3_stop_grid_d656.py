@@ -30,7 +30,8 @@ def main(argv=None):
     p.add_argument("--policy-file",type=Path,required=True)
     p.add_argument("--expected-profile-revision",required=True)
     p.add_argument("--report",type=Path,required=True)
-    p.add_argument("--symbols",nargs="+",help="Explicit partial cohort for capacity pilot; omitted means all 49")
+    p.add_argument("--symbols",nargs="+",help="Explicit partial cohort; omitted means all 49")
+    p.add_argument("--annual-retrospective",action="store_true",help="365 days descriptive only; no fresh OOS claim; prior D549 reports preserved")
     a=p.parse_args(argv)
     if os.name!="posix" or os.geteuid()==0 or os.getuid()!=os.geteuid():
         raise DataValidationError("D656 private owner non-root only")
@@ -38,7 +39,8 @@ def main(argv=None):
     from crypto_intelligence_agent.j4_private_paper_ws_operator_d425 import _private_directory
     _private_directory(a.report.parent)
     if a.report.exists() or a.report.is_symlink():raise DataValidationError("D656 preserve prior report")
-    if not a.report.name.startswith("d656-") or a.report.suffix!=".json":
+    prefix="d657-" if a.annual_retrospective else "d656-"
+    if not a.report.name.startswith(prefix) or a.report.suffix!=".json":
         raise DataValidationError("D656 separate report only")
     rev=snapshot(a.policy_file)["revision"]
     if rev!=a.expected_profile_revision:raise DataValidationError("D656 profile revision changed")
@@ -51,7 +53,8 @@ def main(argv=None):
         if plan.digest!=PLAN or plan.source_mode!="public_rest_observed_unverified":
             raise DataValidationError("D656 expected original 50-member plan")
         report=run_long_replay(home=a.directory,plan=plan,owner_policy=policy,
-            matrix_raw=matrix,entry_experiments_raw=entries,days=90,partition="development",
+            matrix_raw=matrix,entry_experiments_raw=entries,days=365 if a.annual_retrospective else 90,partition="development",
+            annual_stop_retrospective=a.annual_retrospective,
             horizons=HORIZONS,stops=STOPS,resolution="5m",strategy_names=STRATEGIES,
             separate_open_mark=True,target_diagnostics=True,observed_funding=True,
             maintenance_stress_bps=MAINTENANCE,include_no_stop=True,stop_study_symbols=a.symbols,
@@ -98,7 +101,8 @@ def main(argv=None):
         finally:os.close(directory_fd)
     finally:os.unlink(tmp)
     if a.report.read_bytes()!=raw:raise DataValidationError("D656 report readback differs")
-    print(json.dumps({"status":"d656_completed","report_sha256":sha256(raw).hexdigest(),
+    print(json.dumps({"status":"d657_annual_completed" if a.annual_retrospective else "d656_completed",
+        "partition":report["partition"],"period":report["partition_ranges_ms"],"report_sha256":sha256(raw).hexdigest(),
         "profile_revision":rev,"plan":plan.digest,"selected_symbols":len(report["stop_study"]["selected_non_btc_members"]),
         "pilot_only":report["stop_study"]["cohort_pilot_only"],"margin_quote":str(policy.margin_quote),
         "leverage":policy.leverage.for_new_positions,"elapsed":report["stop_study"]["duration_seconds"],

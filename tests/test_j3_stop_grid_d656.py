@@ -50,7 +50,24 @@ class StopStudyTests(TestCase):
                   separate_open_mark=True,target_diagnostics=True,observed_funding=True,maintenance_stress_bps=(50,))
         for changes in ({"partition":"holdout"},{"partition":"validation"},{"observed_funding":False},
                         {"maintenance_stress_bps":()},{"resolution":"1h"},{"separate_open_mark":False},
-                        {"days":365},{"exit_experiments_raw":b"{}"},{"stop_study_symbols":["BTCUSDT"]},
+                        {"days":365},{"annual_stop_retrospective":True},
+                        {"annual_stop_retrospective":True,"days":365,"partition":"holdout"},
+                        {"annual_stop_retrospective":True,"days":365,"preserve_recent_90d":True},
+                        {"annual_stop_retrospective":True,"days":365,"confirm_frozen_hypotheses":True},
+                        {"exit_experiments_raw":b"{}"},{"stop_study_symbols":["BTCUSDT"]},
                         {"stop_study_symbols":["UNKNOWNUSDT"]},{"confirm_frozen_hypotheses":True}):
             with self.assertRaises(DataValidationError):run_long_replay(**{**base,**changes})
         read.assert_not_called()
+
+    @patch("crypto_intelligence_agent.j3_long_replay_d529.read_window")
+    def test_explicit_annual_start_and_end(self,read):
+        # Stop at first read: verify the original plan and full-year bounds
+        # before touching historical data, without reopening frozen protocol.
+        from crypto_intelligence_agent.j3_long_history_d528 import DAY
+        read.side_effect=RuntimeError("first read")
+        with self.assertRaisesRegex(RuntimeError,"first read"):
+            run_long_replay(home=Path("."),plan=PLAN,owner_policy=OWNER,matrix_raw=matrix([row("sma_fast")]),
+                include_no_stop=True,annual_stop_retrospective=True,stops=(400,500,600),days=365,
+                resolution="5m",strategy_names=("breakout",),separate_open_mark=True,
+                target_diagnostics=True,observed_funding=True,maintenance_stress_bps=(50,))
+        self.assertEqual(read.call_args.args[2:6],("BTCUSDT","1h",PLAN.cutoff_ms-365*DAY,PLAN.cutoff_ms))

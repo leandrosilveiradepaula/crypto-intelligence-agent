@@ -127,19 +127,23 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
                     preserve_recent_90d=False,observed_funding=False,maintenance_stress_bps=(),
                     exposure_diagnostics=False,frozen_financial_validation=None,
                     expected_frozen_sha256=None,review_preperiod_mark=False,
-                    include_no_stop=False,stop_study_symbols=None):
+                    include_no_stop=False,stop_study_symbols=None,annual_stop_retrospective=False):
     maintenance_grid=parse_maintenance_grid(maintenance_stress_bps)
     if maintenance_grid and not observed_funding:
         raise DataValidationError("D538 maintenance stress requires observed funding")
     plan=decode_plan(plan.encode())
+    if (type(annual_stop_retrospective) is not bool or
+            (annual_stop_retrospective and (not include_no_stop or days!=365))):
+        raise DataValidationError("D657 full-year retrospective only in explicit no-stop study")
     if (type(include_no_stop) is not bool or
             (include_no_stop and (partition!="development" or resolution!="5m"
                 or not observed_funding or not maintenance_grid or not separate_open_mark
                 or not target_diagnostics or exit_experiments_raw is not None
                 or strategy_names is None or frozen_financial_validation is not None
                 or expected_frozen_sha256 is not None or review_preperiod_mark
-                or preserve_recent_90d or days!=90 or confirm_frozen_hypotheses))):
-        raise DataValidationError("D656 no-stop study requires focused 90d development, 5m, funding and stress, common unmanaged exits")
+                or preserve_recent_90d or days!=(365 if annual_stop_retrospective else 90)
+                or confirm_frozen_hypotheses))):
+        raise DataValidationError("D656/D657 no-stop study requires explicit development or annual retrospective, 5m, funding and stress, common unmanaged exits")
     members=plan.members
     if stop_study_symbols is not None:
         allowed={symbol for symbol,_ in members if symbol!="BTCUSDT"}
@@ -186,6 +190,11 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
             target_diagnostics=target_diagnostics,observed_funding=observed_funding,
             maintenance_grid=maintenance_grid,exposure_diagnostics=exposure_diagnostics)
     splits=partitions(plan,days,preserve_recent_90d=preserve_recent_90d)
+    if annual_stop_retrospective:
+        # This is a new descriptive study, NOT a reopening of D549 or OOS evidence.
+        # Earlier D549 reports/contracts remain untouched. The whole year is
+        # explicitly treated as previously available retrospective data.
+        splits={"development":(plan.cutoff_ms-365*DAY,plan.cutoff_ms)}
     base_start=splits["development"][0]
     start,end=splits[partition]
     last_decision=end-max(horizons)*HOUR_MS
@@ -401,9 +410,14 @@ def run_long_replay(*,home,plan,owner_policy,matrix_raw,days=90,
             result.append({"horizon_hours":h,"stop_bps":stop,"rows":rows,
                            "common_covered_symbol_hours":covered[h],
                            **({"exit_variant":variant} if use_exit_experiments else {})})
-    return {"schema_version":"d656-development-stop-comparison-v1" if include_no_stop else SCHEMA,
+    return {"schema_version":("d657-annual-retrospective-stop-comparison-v1" if annual_stop_retrospective
+                else "d656-development-stop-comparison-v1" if include_no_stop else SCHEMA),
             "status":"exploratory_replay_completed" if any(covered.values()) else "no_complete_common_paths",
-            "requested_days":days,"partition":partition,"partition_ranges_ms":splits,
+            "requested_days":days,"partition":"annual_retrospective" if annual_stop_retrospective else partition,
+            "partition_ranges_ms":({"annual_retrospective":(start,end)} if annual_stop_retrospective else splits),
+            **({"annual_descriptive_only":True,"includes_previously_reserved_periods":True,
+                "d549_contract_reused":False,"independent_validation_claimed":False}
+               if annual_stop_retrospective else {}),
             "decision_range_ms":[start,last_decision],"horizons_hours":list(horizons),
             "stop_grid_bps":list(exit_grid),"scenario_count":len(labels)*len(horizons)*len(exits),
             "resolution":resolution,"leverage_at_intent":50,"warmup_hours":warmup,
