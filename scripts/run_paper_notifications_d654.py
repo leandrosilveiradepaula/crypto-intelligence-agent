@@ -52,8 +52,19 @@ def private_file(path, limit):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         s = os.fstat(fd)
-        require(stat.S_ISREG(s.st_mode) and s.st_uid == os.geteuid()
-                and not s.st_mode & 0o077 and s.st_nlink == 1 and s.st_size <= limit)
+        owner_private=s.st_uid==os.geteuid() and not s.st_mode&0o077
+        managed=False
+        # systemd on this host uses a root-owned read-only credential with
+        # an ACL for the service user (0440; directory 0550).
+        cred_dir=os.environ.get("CREDENTIALS_DIRECTORY")
+        if (cred_dir and path==Path(cred_dir)/"telegram.json"
+                and path.parent.parent==Path("/run/credentials")):
+            d=path.parent.lstat()
+            managed=(stat.S_ISDIR(d.st_mode) and d.st_uid==0
+                     and stat.S_IMODE(d.st_mode) in (0o500,0o550)
+                     and s.st_uid==0 and stat.S_IMODE(s.st_mode) in (0o400,0o440))
+        require(stat.S_ISREG(s.st_mode) and (owner_private or managed)
+                and s.st_nlink == 1 and s.st_size <= limit)
         with os.fdopen(os.dup(fd), "rb") as f:
             data = f.read(limit+1)
         require(len(data) <= limit)
