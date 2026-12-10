@@ -1,0 +1,81 @@
+"""D655: durable file selection and actual SQLite recovery without live writes."""
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase,skipUnless
+from unittest.mock import patch
+import os
+import sqlite3
+
+from scripts import create_paper_recovery_d655 as recovery
+from crypto_intelligence_agent.market_data import DataValidationError
+
+
+@skipUnless(os.name=="posix" and hasattr(os,"geteuid") and os.geteuid()!=0,
+            "owner-only Linux recovery")
+class RecoveryTests(TestCase):
+    def setUp(self):
+        tmp=TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home=Path(tmp.name)
+        self.home.chmod(0o700)
+        self.old_umask=os.umask(0o077)
+        self.addCleanup(os.umask,self.old_umask)
+
+    def directory(self,name):
+        p=self.home/name;p.mkdir(mode=0o700);return p
+
+    def test_database_copy_matches_committed_wal_and_never_changes_original(self):
+        source=self.directory("source")
+        path=source/"paper-orders.sqlite"
+        target=self.home/"copy.sqlite"
+        with closing(sqlite3.connect(path)) as live:
+            live.execute("PRAGMA journal_mode=WAL")
+            live.execute("CREATE TABLE facts(n INTEGER PRIMARY KEY,v TEXT)")
+            live.execute("INSERT INTO facts VALUES(1,'retained')")
+            live.commit()
+            d=recovery.database_copy(source,path.name,1000000,lambda:None,target)
+            self.assertEqual(d,recovery.database_copy(source,path.name,1000000,lambda:None))
+            with closing(sqlite3.connect(target.as_uri()+"?mode=ro",uri=True)) as restored:
+                self.assertEqual(restored.execute("SELECT * FROM facts").fetchall(),[(1,"retained")])
+            live.execute("INSERT INTO facts VALUES(2,'new')");live.commit()
+            self.assertNotEqual(d,recovery.database_copy(source,path.name,1000000,lambda:None))
+            self.assertEqual(live.execute("SELECT count(*) FROM facts").fetchone()[0],2)
+        with self.assertRaises(DataValidationError):
+            recovery.database_copy(source,path.name,1000000,lambda:None,target)
+
+    def test_inventory_retains_routes_runner_and_closed_archive_not_status_or_wal(self):
+        paper=self.directory("paper");evidence=self.directory("funding");state=self.directory("state")
+        names=("paper-orders.sqlite","paper-positions.sqlite","paper-routes.json",
+               "runner-d566-test.sqlite","runner-d566-test.sqlite-wal",
+               "paper-closed-route-"+"b"*64+".json","paper-entry-plan-"+"a"*32+".json",
+               "d586-funding-lease-"+"c"*64+".json","paper-operator-state-d453.json")
+        for n in names:(paper/n).write_bytes(b"{}")
+        (evidence/("d621-plan-"+"d"*64+".json")).write_bytes(b"{}")
+        with patch.object(recovery.roll,"base_plans",return_value=("d"*64,)),patch.object(recovery.roll,"state_name",return_value="d640-rolling-"+ "e"*64+".json"):
+            items=recovery.inventory(paper,evidence,state,{})
+            self.assertIn("paper/paper-routes.json",items)
+            self.assertTrue(items["paper/runner-d566-test.sqlite"][3])
+            self.assertIn("paper/paper-closed-route-"+"b"*64+".json",items)
+            self.assertNotIn("paper/runner-d566-test.sqlite-wal",items)
+            self.assertNotIn("paper/paper-operator-state-d453.json",items)
+            (paper/"unknown-ledger.sqlite").write_bytes(b"{}")
+            with self.assertRaises(DataValidationError):
+                recovery.inventory(paper,evidence,state,{})
+
+    def test_refuses_links_and_insufficient_capacity(self):
+        p=self.directory("data")
+        (p/"db.sqlite").symlink_to(self.home/"missing.sqlite")
+        with self.assertRaises((OSError,DataValidationError)):
+            recovery.database_copy(p,"db.sqlite",100000,lambda:None)
+        dst=self.directory("backups")
+        profile=self.directory("profile")
+        (profile/"paper_live").mkdir(mode=0o700)
+        evidence=self.directory("evidence")
+        state=self.directory("state")
+        for i in range(recovery.MAX_POINTS):
+            (dst/("recovery-20261210T000000Z-"+f"{i:08d}")).mkdir()
+        with self.assertRaises(DataValidationError):
+            recovery.create_snapshot(profile_home=profile,evidence_home=evidence,state_home=state,
+                                     destination=dst)
+        self.assertEqual(len(list(dst.iterdir())),recovery.MAX_POINTS)
