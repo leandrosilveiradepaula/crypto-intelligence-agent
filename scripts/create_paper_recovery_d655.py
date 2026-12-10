@@ -50,9 +50,13 @@ SUCCESSOR_MOTOR = "518eb791ecd3e2d7a9042f6e81a4f435f077bcc2"
 SUCCESSOR_PANEL = "596a60528775829d0c9ce25a53b974d56a5bc976"
 GROSS_PANEL = "77c016ef0611bfc08decbf3eaf00abfe2510728f"
 GROSS_PANEL_NAME = "d659-panel-repo"
+CROSS_MOTOR = "2012424537a586dc45cf95ee3615574c7a7e4319"
+CROSS_PANEL = "557d5b06c3c5d57dc9e085ed35a0e31c07d0df2c"
+CROSS_PANEL_NAME = "d661-panel-repo"
 RUNTIME_PAIRS = {
     MOTOR_PIN: (PANEL_PIN, "d650-motor-repo", "d649-panel-repo"),
     SUCCESSOR_MOTOR: (SUCCESSOR_PANEL, "d655-motor-repo", "d655-panel-repo"),
+    CROSS_MOTOR: (CROSS_PANEL, "d661-motor-repo", CROSS_PANEL_NAME),
 }
 PROFILE_HOME = Path("/home/cia-probe/agent/d487-profile-20261123")
 EVIDENCE_HOME = Path("/home/cia-probe/agent/d621-recent-paper-funding")
@@ -262,6 +266,8 @@ def runtime_pair(activation):
         return supervisor.command("show","-P",prop,unit)
     if motor==SUCCESSOR_MOTOR and show("WorkingDirectory")==str(base/GROSS_PANEL_NAME):
         panel,panel_name=GROSS_PANEL,GROSS_PANEL_NAME
+    if motor==SUCCESSOR_MOTOR and show("WorkingDirectory")==str(base/CROSS_PANEL_NAME):
+        panel,panel_name=CROSS_PANEL,CROSS_PANEL_NAME
     work=base/panel_name
     require(show("WorkingDirectory")==str(work)
             and supervisor.command("show","-P","WorkingDirectory",sup.PAPER_SERVICE)==str(base/motor_name))

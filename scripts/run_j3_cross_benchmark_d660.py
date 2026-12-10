@@ -278,7 +278,7 @@ def main(argv=None):
             require(len(members)==49,"expected non-BTC source cohort")
             contract={"schema":SCHEMA,"config":config.document,"labels":labels,
                 "research_profile":profile["research"],"profile_revision":profile["revision"],
-                "plan":plan.digest,"code_sha":subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
+                "plan":plan.digest,"code_sha":subprocess.check_output(["/usr/bin/git","-c","safe.directory="+str(ROOT),"rev-parse","HEAD"],cwd=ROOT,text=True,timeout=10).strip(),
                 "start_ms":start,"end_ms":end,"members":[s for s,_ in members],
                 "source_mode":plan.source_mode,"orders_sent":False}
             cid=digest(contract);cp=root/"contract.json"
