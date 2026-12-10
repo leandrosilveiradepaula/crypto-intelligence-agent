@@ -31,3 +31,41 @@ class DraftTests(TestCase):
             self.assertFalse((q.root/first["id"]/"contract.json").exists())
             with self.assertRaises(DataValidationError):q.status("../strategy.json")
             with self.assertRaises(DataValidationError):q.save({**request,"profile_revision":"f"*64})
+
+    def test_run_request_is_opt_in_frozen_and_worker_is_bounded(self):
+        from unittest.mock import Mock
+        from subprocess import CompletedProcess
+        from scripts.run_j3_cross_benchmark_worker_d661 import run_slice
+        with TemporaryDirectory() as tmp:
+            home=Path(tmp);home.chmod(0o700)
+            p=home/"strategy.json";shutil.copyfile(ROOT/"docs/examples/d453_public_paper_policy.example.json",p);p.chmod(0o600)
+            original=p.read_bytes()
+            config=json.loads((ROOT/"docs/examples/d660_cross_benchmark.json").read_bytes())
+            config["strategies"]=["breakout"];config["indicator_matrix"]["profiles"]=[]
+            config["stops_price_pct"]=[None]
+            config["recovery"]={"multiplier":"3","post_stop_price_pct":"5"}
+            research={**json.loads(original)["research"],"experimental_paper_relaxation":False}
+            q=CrossBenchmarkQueue(p)
+            draft=q.save({"profile_revision":sha256(original).hexdigest(),"config":config,"research":research})
+            job=draft["id"]
+            request={"config_sha256":draft["config_sha256"],"profile_revision":draft["profile_revision"],"confirmed":True}
+            runner=Mock(return_value=CompletedProcess([],0))
+            with self.assertRaises(DataValidationError):q.request_run(job,request)
+            with self.assertRaises(DataValidationError):run_slice(q,job,home/"unused",180,runner=runner)
+            runner.assert_not_called()
+            enabled=CrossBenchmarkQueue(p,execution_enabled=True)
+            with self.assertRaises(DataValidationError):enabled.request_run(job,{**request,"confirmed":False})
+            with self.assertRaises(DataValidationError):enabled.request_run(job,{**request,"config_sha256":"f"*64})
+            accepted=enabled.request_run(job,request)
+            self.assertEqual(accepted["status"],"execution_requested")
+            self.assertEqual(enabled.request_run(job,request),accepted)
+            self.assertTrue(accepted["run_request_sha256"])
+            self.assertFalse((q.root/job/"contract.json").exists())
+            result=run_slice(q,job,home/"unused",180,runner=runner)
+            self.assertEqual(result["status"],"execution_requested")
+            argv=runner.call_args.args[0]
+            self.assertIn("prepare",argv)
+            self.assertIn("--confirm-market-benchmark",argv)
+            self.assertIn(str(q.root/job/"policy.json"),argv)
+            self.assertEqual(runner.call_args.kwargs["timeout"],195)
+            self.assertEqual(p.read_bytes(),original)
