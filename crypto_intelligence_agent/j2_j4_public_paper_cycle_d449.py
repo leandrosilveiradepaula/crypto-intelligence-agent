@@ -248,6 +248,7 @@ class PublicPaperCycle:
         self._risk = risk_for_quote
         self._lock = _FairCycleLock()
         self._closes: dict[str, tuple[int, int]] = {}
+        self._close_repair_requested = False
         self._ranked: tuple[_Candidate, ...] = ()
         self._prepared_close_ms: int | None = None
         self._rest_join_retry_at_ms = 0
@@ -393,6 +394,33 @@ class PublicPaperCycle:
             self._mark_retry_at_ms.clear()
             self._count("confirmed_close_observed")
             return "confirmed_close_buffered"
+
+    def claim_missing_close_repair(self, now_ms: int) -> bool:
+        """One bounded transport retry, not a replacement candle or signal.
+
+        Only the already pinned, full N50 warmup's next hour is eligible.
+        Existing post-ACK close receipts stay intact across the reconnect.
+        No retries for mixed hours, zero receipts, a complete cohort, or
+        expired entry age. D450 owns socket/session/frame/time limits.
+        """
+        history = self._rest_warmup
+        if history is None or len(self._symbols) != 50 or type(now_ms) is not int:
+            return False
+        end = history.window_end_ms + HOUR_MS
+        # Allow the provider's close burst and validation queue to settle.
+        # Keep enough original signal age for the existing reconnect delay.
+        age = now_ms - end
+        if not 8_000 <= age <= min(112_000, self._config.entry.max_signal_age_ms-8_000):
+            return False
+        with self._lock:
+            if (self._close_repair_requested or self._prepared_close_ms is not None
+                    or not 0 < len(self._closes) < len(self._symbols)
+                    or any(op != history.window_end_ms or receipt > now_ms
+                           for op,receipt in self._closes.values())
+                    or now_ms-max(receipt for _,receipt in self._closes.values()) < 2_000):
+                return False
+            self._close_repair_requested = True
+            return True
 
     def _preparation_abstention(self, status: str, reason: str) -> str:
         # Presence flags, not a counter per ticker. A busy market must not
