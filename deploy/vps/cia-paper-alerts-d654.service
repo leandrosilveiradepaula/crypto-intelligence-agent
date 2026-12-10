@@ -1,0 +1,29 @@
+[Unit]
+Description=Crypto Intelligence Agent - avisos privados PAPER
+After=network-online.target cia-paper-config-d498.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=cia-probe
+WorkingDirectory=/opt/cia-paper-alerts-d654/repo
+ExecStart=/usr/bin/python3 -B -m scripts.run_paper_notifications_d654 --state-dir /var/lib/cia-paper-alerts-d654 --credentials %d/telegram.json
+Environment=PYTHONNOUSERSITE=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+LoadCredential=telegram.json:/etc/cia-paper-alerts-d654/telegram.json
+StateDirectory=cia-paper-alerts-d654
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=55
+Nice=10
+CPUQuota=25%
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
