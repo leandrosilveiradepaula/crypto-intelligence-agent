@@ -2,7 +2,7 @@
 
 ## Escopo e estado aceito
 
-D650 motor e D651 painel publicados e ativos; D652 gerador de alertas integrado, sem serviço adicional. Este guia não autoriza nova publicação, ativação de negociação real, alteração de parâmetros ou abertura de portas. A interface atual e a documentação histórica permanecem a fonte dos contratos; este guia consolida o procedimento de operação e recuperação. Consultar primeiro a seção mais recente de OPERATIONAL_STATE.md e #796, pois contagens e pins podem mudar.
+D655 selecionada e publicada pelo PO em 10/12/2026: painel D655 efetivamente ativo, motor D655 selecionado e aguardando transição natural do processo D650, backup inicial verificado e timer diário habilitado. D652 gera alertas; D654 ainda depende de pareamento privado após confirmar o par D655 realmente em execução. Este guia não autoriza nova publicação, ativação de negociação real, alteração de parâmetros ou abertura de portas. A interface atual e a documentação histórica permanecem a fonte dos contratos; este guia consolida o procedimento de operação e recuperação. Consultar primeiro a seção mais recente de OPERATIONAL_STATE.md e #796, pois contagens e pins podem mudar.
 
 ## Uso diário
 
@@ -29,7 +29,7 @@ O painel fica no loopback da VPS, porta 8766. O túnel SSH existente no desktop 
 
 ## Backup e recuperação
 
-O ponto de recuperação privado criado em 09/12 contém os dois bancos SQLite PAPER, planos de entrada, evidências de funding, estados base/rolling, cópia de evidência da autorização e strategy.json. O manifest fixa os hashes dos arquivos, pins e contagens. O diretório é 0700, arquivos 0600, sem links, sem sobrescrever snapshots anteriores. Não publicar localização privada, dados de posição, manifest completo ou arquivos no GitHub. O backup local não protege contra perda do servidor e não há retenção/backup automático ou cópia externa comprovados.
+O ponto de recuperação privado criado em 09/12 contém os dois bancos SQLite PAPER, planos de entrada, evidências de funding, estados base/rolling, cópia de evidência da autorização e strategy.json. O manifest fixa os hashes dos arquivos, pins e contagens. O diretório é 0700, arquivos 0600, sem links, sem sobrescrever snapshots anteriores. Não publicar localização privada, dados de posição, manifest completo ou arquivos no GitHub. O backup local não protege contra perda do servidor. D655 habilitou o timer diário às 06:25 UTC (03:25 BRT), sem sobrescrever pontos anteriores. O primeiro backup persistente já foi confirmado; a primeira execução agendada ainda depende de evidência. O limite do criador D655 é 32 pontos completos e 32 estágios interrompidos; ao atingir capacidade ele recusa novos pontos, sem apagar históricos. Planejar arquivamento/retenção com autorização antes do limite; nenhuma exclusão automática, cópia externa ou restauração em produção está comprovada.
 
 Procedimento de recuperação **isolada**, reproduzindo o job de homologação:
 - Selecionar snapshot pelo digest auditado, verificar manifest e inventário de arquivos exato; rejeitar paths fora da lista permitida, links, ownership/modos inadequados, hashes e tamanhos divergentes. Não confiar apenas no nome do diretório.
