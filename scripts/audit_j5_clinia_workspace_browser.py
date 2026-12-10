@@ -219,6 +219,18 @@ def run(out_dir):
                     expect(page.locator("#trade-kpis .decision-metric")).to_have_count(4)
                     expect(page.locator("#trade-recent .trade-row")).to_have_count(2)
                     expect(page.locator("#trade-dashboard-status")).to_contain_text("1 encerradas")
+                    expect(page.locator("#trade-include-costs")).not_to_be_checked()
+                    expect(page.locator("#trade-dashboard-status")).to_contain_text("Modo bruto")
+                    expect(page.locator("#trade-recent")).to_contain_text("Resultado bruto" if width>850 else "Bruto realizado")
+                    gross_text=page.locator("#trade-kpis").inner_text()
+                    requests_before=len(trade_reads)
+                    page.locator("#trade-include-costs").check()
+                    expect(page.locator("#trade-dashboard-status")).to_contain_text("Funding:")
+                    assert page.locator("#trade-kpis").inner_text()!=gross_text
+                    assert len(trade_reads)==requests_before
+                    page.locator("#trade-include-costs").uncheck()
+                    expect(page.locator("#trade-dashboard-status")).to_contain_text("Modo bruto")
+                    assert page.locator("#trade-kpis").inner_text()==gross_text
                     expect(page.locator("#trade-dashboard-status")).not_to_contain_text("diário mudou")
                     if width>=1280:
                         assert page.locator("#trade-recent .trade-row summary").first.evaluate("e=>e.getBoundingClientRect().top<innerHeight"), "operations must appear in the initial desktop viewport"
@@ -261,6 +273,8 @@ def run(out_dir):
                             page.evaluate("route=>location.hash=route",route)
                             overflow=workspace(page,route,title,width)
                             if route=="financeiro":
+                                expect(page.locator("#finance-accounting")).to_be_hidden()
+                                page.locator("#trade-include-costs").check()
                                 page.locator("#finance-bankroll").fill("200")
                                 page.locator("#finance-refresh").click()
                                 expect(page.locator("#finance-metrics .metric-group")).to_have_count(3)
@@ -277,6 +291,8 @@ def run(out_dir):
                                   return Math.max(...Array.from(rows.values(),x=>right-x));
                                 })""")
                                 assert all(g<=2 for g in gaps),(width,theme,gaps)
+                                page.locator("#trade-include-costs").uncheck()
+                                expect(page.locator("#finance-accounting")).to_be_hidden()
                             if route=="entrada":
                                 expect(page.locator("#save")).to_be_enabled()
                             if route=="historico":

@@ -25,6 +25,14 @@ class TradeDashboardTests(TestCase):
         self.assertEqual((d["positions"],d["closed"],d["open"],d["winner"],d["loser"]),(3,2,1,1,1))
         self.assertEqual(d["rows"][0]["status"],"PARTIAL")
         self.assertEqual(D(d["active_cashflow_before_funding_quote"]),D("2.38525"))
+        gross=d["gross_view"]
+        self.assertEqual((gross["winner"],gross["loser"],gross["flat"]),(1,1,0))
+        self.assertEqual(D(gross["closed_profit_quote"]),D(15))
+        self.assertEqual(D(gross["closed_loss_quote"]),D(-5))
+        self.assertEqual(D(gross["closed_result_quote"]),D(10))
+        self.assertEqual(D(gross["active_realized_quote"]),D("2.5"))
+        self.assertEqual(D(gross["curve"][-1]["closed_gross_quote"]),D(10))
+        self.assertEqual(D(gross["assets"][0]["gross_quote"]),D(10))
         self.assertEqual(D(d["cashflow_before_funding_quote"]),D(r["cashflow_before_funding_quote"]))
         self.assertEqual(D(d["closed_profit_before_funding_quote"]),D("14.8065"))
         self.assertEqual(D(d["closed_loss_before_funding_quote"]),D("-5.1845"))
@@ -73,3 +81,14 @@ class TradeDashboardTests(TestCase):
             build_trade_dashboard((a,),{**r,"cashflow_before_funding_quote":"100"}, {}, {})
         with self.assertRaises(DataValidationError):
             build_trade_dashboard((a,),r,{"other":(D(0),D(0))}, {})
+
+    def test_gross_win_can_be_net_loss_and_zero_cost_view_is_not_mutation(self):
+        a=trade("small-gross-win",exits=(ExitFill(T+1000,D(1),D("100.01")),))
+        r=report((a,))
+        d=build_trade_dashboard((a,),r,{}, {})
+        self.assertEqual((d["winner"],d["loser"]),(0,1))
+        self.assertEqual((d["gross_view"]["winner"],d["gross_view"]["loser"]),(1,0))
+        self.assertEqual(D(d["gross_view"]["closed_result_quote"]),D(".01"))
+        self.assertEqual(d["rows"][0]["gross_outcome"],"winner")
+        self.assertEqual(d["rows"][0]["outcome_before_funding"],"loser")
+        self.assertGreater(D(d["rows"][0]["fees_quote"]),D(0))

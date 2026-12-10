@@ -155,6 +155,7 @@ def run(out_dir):
                 expect(paper).to_contain_text("41,05%")
                 expect(paper).to_contain_text("0,205225 USDT")
                 expect(paper).to_contain_text("0,182725 USDT")
+                page.locator("#trade-include-costs").check()
                 paper.locator(".cost-compare").click()
                 scenario = page.locator("#cost-scenario")
                 expect(scenario).to_be_visible()

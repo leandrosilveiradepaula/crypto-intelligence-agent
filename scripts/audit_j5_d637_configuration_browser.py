@@ -262,6 +262,7 @@ def run(out_dir):
                     expect(page.locator("#p-target8_roi")).to_have_value("400")
                     page.locator('a[data-primary-route="financeiro"]').click()
                     page.locator("#finance-bankroll").fill("200")
+                    page.locator("#trade-include-costs").check()
                     page.locator("#finance-refresh").click()
                     expect(page.locator("#finance-metrics")).to_contain_text("219 / 244")
                     expect(page.locator("#finance-metrics .metric-group")).to_have_count(3)
