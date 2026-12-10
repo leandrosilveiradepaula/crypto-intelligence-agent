@@ -100,7 +100,9 @@ def inventory(roots,*,source=True):
                 walk(scope,p,relative+(name,))
             else:
                 st=file_stat(p)
-                require(p.suffix in (".json",".sqlite",".db",".csv",".txt",".jsonl",".gz",".zip"),
+                claim=(scope=="annual-results" and not relative and
+                       name in ("d601-annual-entry-quality-1h.json.claim","d601-annual-entry-quality-5m.json.claim"))
+                require(claim or p.suffix in (".json",".sqlite",".db",".csv",".txt",".jsonl",".gz",".zip"),
                         "unrecognized research file type")
                 key="/".join((scope,*relative,name))
                 require(key not in out and len(out)<MAX_FILES,"research inventory capacity")
