@@ -131,6 +131,7 @@ def owner_server(home, profile, history):
     handler = type("IsolatedOwnerHandler",(server.OwnerPaperProfileHandler,),{
         "paper_session_directory":home, "paper_file":profile,
         "history_directory":history, "paper_entry_control_enabled":True,
+        "cross_benchmark_queue":server.CrossBenchmarkQueue(profile),
     })
     with HTTPServer(("127.0.0.1",0),handler) as http:
         port = http.server_address[1]
@@ -316,6 +317,13 @@ def run(out_dir):
                                 expect(page.locator("#trade-history .trade-row")).to_have_count(2)
                             if route=="posicoes":
                                 expect(page.locator("#paper-position-rows")).to_contain_text("50x")
+                            if route=="laboratorio":
+                                expect(page.locator("#cross-title")).to_be_visible()
+                                expect(page.locator("#cross-costs")).not_to_be_checked()
+                                page.locator("#cross-bankroll").fill("200")
+                                expect(page.locator("#cross-capital-preview")).to_contain_text("1,5")
+                                expect(page.locator("#cross-status")).to_contain_text("Nenhum benchmark iniciado")
+                                assert page.locator("#cross-stops").input_value()=="4 5 6 sem"
                             # Capture viewport with navigation and current route.
                             page.evaluate("window.scrollTo(0,0)")
                             page.screenshot(path=str(out_dir/f"{route}-{theme}-{width}.png"))
