@@ -81,3 +81,20 @@ class RecoveryTests(TestCase):
             recovery.create_snapshot(profile_home=profile,evidence_home=evidence,state_home=state,
                                      destination=dst)
         self.assertEqual(len(list(dst.iterdir())),recovery.MAX_POINTS)
+
+    def test_closed_manifest_rows_do_not_count_as_held(self):
+        from types import SimpleNamespace
+        from decimal import Decimal
+        stage=self.directory("stage")
+        paper=stage/"paper";paper.mkdir(mode=0o700)
+        (paper/"paper-routes.json").write_bytes(b"{}")
+        traces=(SimpleNamespace(position_id="closed",symbol="BTCUSDT",remaining=Decimal(0)),
+                SimpleNamespace(position_id="held",symbol="ETHUSDT",remaining=Decimal(1)))
+        router=SimpleNamespace(monitored_position_ids=("closed","held"),
+                               monitored_symbols=frozenset({"ETHUSDT"}))
+        with patch.object(recovery,"read_traces",return_value=(traces,"revision")),patch.object(recovery,"inspect_observed_open_recovery",return_value=((None,"paper_position_routed_for_continuous_held_monitor"),)),patch.object(recovery,"load_private_paper_routes",return_value=router),patch.object(recovery.roll,"plan_chain",return_value=("plan",)),patch.object(recovery,"intent_inventory",return_value=(2,0,"digest")),patch.object(recovery,"read_entry_control",return_value={}),patch.object(recovery,"read_owner_paper_policy",return_value={}):
+            result=recovery.validate_copy(stage,{},("plan",),lambda:None)
+            self.assertEqual(result["held"],1)
+            router.monitored_symbols=frozenset({"BTCUSDT","ETHUSDT"})
+            with self.assertRaises(DataValidationError):
+                recovery.validate_copy(stage,{},("plan",),lambda:None)
