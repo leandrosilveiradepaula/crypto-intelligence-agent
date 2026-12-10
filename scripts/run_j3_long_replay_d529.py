@@ -33,6 +33,7 @@ def main(argv=None):
     p.add_argument("--exit-experiments-file",type=Path)
     p.add_argument("--strategy-names",nargs="+")
     p.add_argument("--entry-quality-file",type=Path,help="D653 focused development-only quality comparison")
+    p.add_argument("--entry-quality-symbols",nargs="+",help="D653 pilot only; preserve original cohort plan")
     p.add_argument("--research-max-horizon-hours",type=int,default=72,help="Explicit research cap, up to 4320 hours (180 days)")
     p.add_argument("--separate-open-mark",action="store_true")
     p.add_argument("--preserve-recent-90d",action="store_true")
@@ -102,7 +103,7 @@ def main(argv=None):
                 confirm_frozen_hypotheses=a.confirm_frozen_hypotheses,
                 entry_experiments_raw=extra,exit_experiments_raw=exit_extra,
                 strategy_names=a.strategy_names,
-                entry_quality_raw=quality_raw,
+                entry_quality_raw=quality_raw,entry_quality_symbols=a.entry_quality_symbols,
                 research_max_horizon_hours=a.research_max_horizon_hours,
                 target_diagnostics=a.target_diagnostics,
                 separate_open_mark=a.separate_open_mark,
