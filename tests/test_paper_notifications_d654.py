@@ -10,7 +10,8 @@ from unittest.mock import patch
 
 from scripts import run_paper_notifications_d654 as n
 from scripts import read_paper_operational_alerts_d652 as a
-from test_paper_operational_alerts_d652 import OperationalAlerts, T
+from test_paper_operational_alerts_d652 import T
+import test_paper_operational_alerts_d652 as prior
 
 CONFIG={"token":"123456:"+"x"*35,"chat_id":"12345678"}
 
@@ -39,7 +40,7 @@ def check(t,s,d,o):
 
 
 def fixture():
-    return OperationalAlerts().fixture()
+    return prior.OperationalAlerts().fixture()
 
 
 def messages(db):
@@ -120,3 +121,23 @@ class Notifications(TestCase):
             with self.assertRaises(n.DeliveryError):n.send(CONFIG,"TESTE")
         with patch.object(n,"request_bot",return_value={"id":12345678,"type":"group"}):
             with self.assertRaises(a.Unavailable):n.verify_private_chat(CONFIG)
+
+    def test_pairing_rejects_group_ambiguous_or_missing_nonce(self):
+        nonce="CIA-"+"a"*24
+        def update(cid,kind="private"):
+            return {"message":{"text":nonce,"chat":{"id":cid,"type":kind},
+                               "from":{"id":cid,"is_bot":False}}}
+        self.assertEqual(n.paired_chat(CONFIG["token"],nonce,[update(12345678)]),CONFIG)
+        for batch in ([],[update(1,"group")],[update(1),update(2)]):
+            with self.assertRaises(a.Unavailable):
+                n.paired_chat(CONFIG["token"],nonce,batch)
+
+    def test_initialization_does_not_flood_prior_operations(self):
+        t,s,d,o=fixture()
+        with database() as db:
+            n.observe(db,t,check(t,s,d,o),n.channel(CONFIG))
+            self.assertEqual(len(messages(db)),1)
+            self.assertEqual(db.execute("SELECT count(*) FROM positions").fetchone()[0],2)
+            self.assertIn("Canal de alertas ativado",messages(db)[0])
+            n.observe(db,t,check(t,s,d,o),n.channel(CONFIG))
+            self.assertEqual(len(messages(db)),1)
