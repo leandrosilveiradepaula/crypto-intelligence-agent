@@ -95,3 +95,20 @@ class EntryQualityTests(TestCase):
             run_long_replay(**args,entry_quality_raw=raw(),partition="validation")
         with self.assertRaises(DataValidationError):
             run_long_replay(**args,entry_quality_raw=raw(),expected_frozen_sha256="a"*64)
+
+        pilot_plan=replace(PLAN,members=PLAN.members+(("SOLUSDT",PLAN.members[-1][1]),))
+        read.reset_mock()
+        pilot=run_long_replay(**{**args,"plan":pilot_plan},entry_quality_raw=raw(),
+                              entry_quality_symbols=("ETHUSDT",))
+        self.assertEqual({call.args[2] for call in read.call_args_list},{"BTCUSDT","ETHUSDT"})
+        self.assertEqual(pilot["manifest"]["plan_sha256"],pilot_plan.digest)
+        self.assertEqual(pilot["manifest"]["entry_quality_pilot_symbols"],["ETHUSDT"])
+        self.assertEqual(pilot["entry_quality"]["original_plan_member_count"],3)
+        self.assertTrue(pilot["entry_quality"]["cohort_pilot_only"])
+        self.assertEqual(pilot["entry_quality"]["evaluated_non_btc_member_count"],1)
+        self.assertEqual(pilot["scenarios"],report["scenarios"])
+        for symbols in (("BTCUSDT",),("ETHUSDT","ETHUSDT"),("UNKNOWNUSDT",),()):
+            with self.assertRaises(DataValidationError):
+                run_long_replay(**args,entry_quality_raw=raw(),entry_quality_symbols=symbols)
+        with self.assertRaises(DataValidationError):
+            run_long_replay(**args,entry_quality_symbols=("ETHUSDT",))
