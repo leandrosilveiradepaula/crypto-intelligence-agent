@@ -1,0 +1,21 @@
+# D658 — backtest anual de ciclo completo, quatro parciais
+
+PO 10/12/2026 08:56 BRT rejeitou D656/D657 como base de decisão: duração de observação limitada, duas parciais incorretas e nomenclatura de capital investido. Contrato anterior D533 documenta 25% da posição inicial em cada alvo de 1,5%, 3%, 5%, 10% de variação favorável do preço; D534 registra que posições podem durar meses. Recuperar esses requisitos. #872 é a jornada de implementação, #809 registra achados. Nenhum parâmetro é hardcoded no motor: preset explícito, editável, congelado por execução.
+
+## Semântica de tempo
+- Janela de entrada: 365 dias [25/11/2025 00:00 UTC,25/11/2026 00:00 UTC). Coorte D528, 49 não BTC e BTC contexto, não Top50 histórico.
+- Toda entrada elegível é processada com informação disponível naquele instante, warmup causal. Uma posição líquida por ativo conforme política PAPER; mesma sequência de oportunidades nos quatro cenários, admissões dependem da ocupação. Não esconder veto ou dupla contagem.
+- Cada posição acompanha as barras seguintes até quantidade zero por TP4/stop/liquidação hipotética. Não há saída por tempo. TP1–TP3 reduzem exposição, não resetam duração.
+- Ao fim da fonte disponível ou em lacuna, não inventar desfecho. Posição aberta/não resolvida com estado, idade, realizados, saldo e último mark válido; extensão causal com dados posteriores quando disponíveis, sem abrir novas entradas fora da janela anual. Distinguir corte de geração de sinais e corte de acompanhamento. Sem afirmar resultado de ciclo completo quando há pendências.
+- D549 contrato/relatórios preservados, nova pesquisa retrospectiva não é holdout independente.
+
+## Capital, níveis e risco
+Valor investido por operação: parâmetro de capital inicial alocado pelo PO, não fixar 1 USDT no código. Exemplo de 1 USDT a 50x implica 50 USDT de exposição nominal inicial (antes de reserva/fees/arredondamento). Margem inicial e manutenção são conceitos técnicos do cálculo de futuros, não confundir com valor nominal ou saldo de conta. Separar custo efetivo e capital comprometido; não inventar banca.
+Preset referência D533 runner_25_tp4_10: TP1 1,5%, TP2 3%, TP3 5%, TP4 10%; cada um 25% da quantidade inicial, preço favorável para LONG/SHORT. Sem runner após TP4 e sem proteção móvel adicional para isolar os stops. Parametrização explícita.
+Stop4/5/6% do preço e sem stop; 50x de referência, mesmo capital/custos/sinais. A liquidação hipotética deve encerrar exposição e impedir lucros posteriores na trajetória. Reusar primitivas financeiras D585/D631, Mark Price e funding observados D536/D537; D538/D545 continuam diagnósticos, não substituem o novo término causal. Tiers históricos não comprovados: hipóteses de manutenção declaradas, conservar ordenação intrabar conservadora e tratar gaps/indisponibilidade, não alegar liquidação venue exata ou risco zero. Se dados impedirem liquidação modelada, marcar não resolvida/indisponível, sem contabilizar recuperação fictícia.
+
+## Critérios de aceite
+Ciclo semanas/meses sem prazo arbitrário, quatro parcelas com conservação, LONG/SHORT, stop e no-stop, liquidação anterior a alvos e conflito na mesma barra, funding/custos pela quantidade exposta, lacunas e retomada, entrada no último dia, ocupado por ativo, entrada causal sem olhar futuro. Relatório por posição e agregados: entradas/vetos, timestamps, duração, TP1–4, saída final/stop/liquidação/aberta, PnL realizado e marca residual separados, valor investido, retorno, taxa de acerto só fechadas, funding/custos, drawdown e exposição com definição explícita; cobertura/digest/pins, por mês/regime. Comparar os quatro cenários sem confundir horizontes ou somar estratégias. Nenhuma validação de lucro, recomendação automática, alteração de perfil, ordem real, download integral ou custo.
+
+## Estado
+D656 concluída com metodologia rejeitada (54d, dois alvos, avaliações 6/24h). D657 PR #871 fechado sem merge. Piloto ETHUSDT anual job2c754fbee50841dc8cd3a50f0a7efbd9 exit0, 14 testes técnicos, digest fff88f99cbb5ec936f201dbcb7cc3ae18f4e348fa9b2d5b54d3f6c87a15157a1: não resultado da metodologia corrigida, não ampliar coorte. Próximo: implementação do ciclo causal com parâmetros de quatro parciais e barreira de liquidação hipotética, revisão e replay anual real. D655 continua em PAPER sem mutação, Telegram adiado.
