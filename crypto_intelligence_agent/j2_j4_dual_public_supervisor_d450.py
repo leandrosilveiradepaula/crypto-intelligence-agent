@@ -285,9 +285,6 @@ def run_finite_n50_paper_streams(
         thread_name_prefix="cia-paper-dual",
     ) as pool:
         projection_future=None
-        if project_marks:
-            from .j4_cross_paper_reference_d663 import project_until_stopped
-            projection_future=pool.submit(project_until_stopped,risk_source,projection_stop)
         refresh_future = (
             pool.submit(public_contract_source.run, stop_refresh)
             if public_contract_source is not None else None
@@ -331,6 +328,9 @@ def run_finite_n50_paper_streams(
         # Always await BOTH. Neither lease can be claimed to continue once
         # this method returns; a crash cannot leave an "active" status behind.
         try:
+            if project_marks:
+                from .j4_cross_paper_reference_d663 import project_until_stopped
+                projection_future=pool.submit(project_until_stopped,risk_source,projection_stop)
             kline_result = kline_future.result()
             ticker_result = ticker_future.result()
         finally:

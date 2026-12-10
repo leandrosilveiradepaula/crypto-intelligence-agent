@@ -59,3 +59,22 @@ class Followup(TestCase):
     def test_wrong_parent_refused(self):
         with self.assertRaises(DataValidationError):
             f.load_segment(self.root,self.terms,self.parent,{**self.contract,"parent_summary_sha256":"0"*64},self.ch,self.mh)
+
+    def test_recovery_can_reinforce_existing_cycle_but_never_new_one(self):
+        from test_j3_cross_recovery_d661 import account,tick
+        a=account()
+        tick(a,side="LONG");tick(a,"80")
+        end=a.next_at;a.finish(end)
+        parent=f.Parent(a.state(),tuple(a.closed),"a"*64,"b"*64,
+            {"contract_sha256":"c"*64,"stage_sha256":"d"*64,"strategy":"sample","stop_bps":None,"order":"adverse_first"},end)
+        c=f.source_identity(parent,end=end+3*FIVE_MS,source_plan_sha="e"*64,code_sha="f"*40)
+        src=Source({end:{A:bar(end,op="80",hi="80",lo="80",cl="80")},
+                    end+FIVE_MS:{A:bar(end+FIVE_MS,op="80",hi="85",lo="80",cl="85")}},
+                    {end:[signal(A),signal(B)]})
+        result=f.run_segment(self.root,src,a.terms,parent,c,f.digest(c),self.mh,deadline=10,clock=lambda:0)
+        self.assertEqual(result["open"],0)
+        report,_=f.read(self.root/"summary.json")
+        self.assertEqual(report["summary"]["recovery_reinforced"],1)
+        self.assertEqual(report["summary"]["recovery_zero"],1)
+        self.assertEqual(report["summary"]["counts"]["admitted"],1)
+        self.assertEqual(report["new_entries"],0)

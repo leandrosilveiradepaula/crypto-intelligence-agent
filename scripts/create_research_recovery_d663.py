@@ -80,7 +80,7 @@ def scope_roots(base,*,include_history):
         else:add(p.name,p)
     return roots
 
-def inventory(roots):
+def inventory(roots,*,source=True):
     """No symlinks, hard links, WAL sidecars or executable repo contents."""
     out={};total=0
     def walk(scope,root,relative=()):
@@ -88,9 +88,9 @@ def inventory(roots):
         _private_directory(root)
         for p in sorted(root.iterdir()):
             name=p.name
-            if name in IGNORED:
+            if source and name in IGNORED:
                 file_stat(p);continue
-            if name=="repo" and LEGACY.fullmatch(scope) and not relative:
+            if source and name=="repo" and LEGACY.fullmatch(scope) and not relative:
                 _private_directory(p);continue
             require(PART.fullmatch(name) is not None,"unexpected research archive name")
             require(not name.endswith(("-wal","-shm","-journal")),"database sidecar requires quiet source")
@@ -199,7 +199,7 @@ def verify(point,*,check=lambda:None):
     data=_private_directory(point/"data")
     require(set(p.name for p in data.iterdir())==set(d["scope"]),"recovery scope inventory")
     roots={name:_private_directory(data/name) for name in d["scope"]}
-    found,total=inventory(roots)
+    found,total=inventory(roots,source=False)
     require(set(found)==set(d["files"]) and total==d["total_bytes"],"recovery inventory mismatch")
     for name,(p,sig) in found.items():
         check()
@@ -212,7 +212,7 @@ def verify(point,*,check=lambda:None):
             require(signature(os.fstat(f.fileno()))==sig and signature(file_stat(p))==sig,
                     "recovery file changed")
         require({"size":sig[2],"sha256":hash_.hexdigest()}==d["files"][name],"recovery digest mismatch")
-    require(inventory(roots)[0]==found,"recovery inventory changed")
+    require(inventory(roots,source=False)[0]==found,"recovery inventory changed")
     if "annual-source" in roots:
         require(load_plan(roots["annual-source"]).digest==d["source_plan_sha256"],"recovery annual plan mismatch")
     return {"status":"verified","manifest_sha256":h,"files":len(found),"bytes":total,
