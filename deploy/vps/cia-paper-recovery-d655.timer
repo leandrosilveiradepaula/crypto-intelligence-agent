@@ -1,0 +1,11 @@
+[Unit]
+Description=CIA PAPER daily verified local recovery point D655
+
+[Timer]
+OnCalendar=*-*-* 06:25:00 UTC
+AccuracySec=1s
+Persistent=false
+Unit=cia-paper-recovery-d655.service
+
+[Install]
+WantedBy=timers.target
