@@ -17,7 +17,7 @@ ORIGIN="http://127.0.0.1:8766"
 WIDTHS=(320,360,390,768,1024,1280,1440,1920)
 BUDGET={"reference_bankroll_quote":"200","max_committed_margin_quote":"20",
         "max_reference_drawdown_quote":"30","max_abs_directional_exposure_quote":"500",
-        "funding_reserve_quote":"1"}
+        "funding_reserve_quote":"1","cross_maintenance_bps":"50"}
 FINANCE={"schema_version":"d637-owner-paper-finance-v1","orders_sent":False,
          "funding_settlement_verified":False,"account_balance_verified":False,
          "position_inventory_stable_on_readback":True,"positions":244,"fill_events":828,
@@ -219,7 +219,8 @@ def run(out_dir):
                     page.locator('a[data-context-route="saidas"]').click()
                     page.locator("#p-stop_roi").fill("125")
                     expect(page.locator("#p-stop-risk-note")).to_contain_text("2,5% do preço")
-                    expect(page.locator("#p-stop-risk-note")).to_contain_text("liquidação pode ocorrer antes")
+                    expect(page.locator("#p-stop-risk-note")).to_contain_text("perda bruta pode superar o investimento inicial")
+                    expect(page.locator("#p-stop-risk-note")).to_contain_text("risco depende da conta inteira")
                     page.locator("#p-target-count").select_option("8")
                     for i in range(1,9):
                         page.locator(f"#p-target{i}_roi").fill(str(i*50))
@@ -250,6 +251,7 @@ def run(out_dir):
                     assert cfg.exits.protect_partial_profit is True
                     assert cfg.exits.stop_distance_bps==Decimal(250)
                     assert actual["risk"]["portfolio_budget"]==BUDGET
+                    assert cfg.limits.portfolio_budget.cross_maintenance_bps==Decimal(50)
                     page.locator('a[data-context-route="saidas"]').click()
                     expect(page.locator("#p-exit-step8")).to_be_visible()
                     page.locator("#saidas").screenshot(path=str(out_dir/f"eight-exits-{width}.png"))
@@ -258,6 +260,7 @@ def run(out_dir):
                     page.reload(wait_until="load")
                     expect(page.locator("#p-target-count")).to_have_value("8")
                     expect(page.locator("#p-budget-enabled")).to_be_checked()
+                    expect(page.locator("#p-budget-cross_maintenance_bps")).to_have_value("50")
                     expect(page.locator("#p-protect-partial-profit")).to_be_checked()
                     expect(page.locator("#p-target8_roi")).to_have_value("400")
                     page.locator('a[data-primary-route="financeiro"]').click()
