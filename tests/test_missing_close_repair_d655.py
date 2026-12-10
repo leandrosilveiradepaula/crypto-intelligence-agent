@@ -58,9 +58,9 @@ class MissingCloseRepairTests(TestCase):
             # The missing frame before the ACK remains untrusted. Only the
             # independently fresh, post-ACK copy can be appended/callbacked.
             raw=json.loads(frame(symbols[-1],24)[0])
-            raw["ts"]=DECISION+12900
-            later=(json.dumps(raw),DECISION+13000)
-            second=Session(clock,[later,(ack(),DECISION+13000)]+([later] if postack else []))
+            raw["ts"]=DECISION+17900
+            later=(json.dumps(raw),DECISION+18000)
+            second=Session(clock,[later,(ack(),DECISION+18000)]+([later] if postack else []))
             sessions=iter((first,second))
             result=supervise_ws_research(session_factory=lambda:next(sessions),
                 scope=scope,journal=journal,
@@ -78,7 +78,7 @@ class MissingCloseRepairTests(TestCase):
                 self.assertEqual(result.preack_frames_discarded,1)
                 self.assertEqual(result.sessions_attempted,2)
                 self.assertEqual(len(callbacks),50 if postack else 49)
-                if postack:self.assertEqual(callbacks[-1],(symbols[-1],DECISION+13000))
+                if postack:self.assertEqual(callbacks[-1],(symbols[-1],DECISION+18000))
             else:
                 self.assertEqual(len(callbacks),49)
                 self.assertFalse(second.closed)
