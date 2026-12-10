@@ -20,6 +20,10 @@ def build_trade_dashboard(traces, report, position_funding, funding):
         counts=Counter()
         assets=defaultdict(lambda: [0, ZERO])
         close_groups=defaultdict(lambda: ZERO)
+        gross_counts=Counter()
+        gross_assets=defaultdict(lambda: [0,ZERO])
+        gross_groups=defaultdict(lambda: ZERO)
+        gross_closed=gross_profit=gross_loss=gross_active=ZERO
         gross=fees=slip=closed_net=profit=loss=active_net=ZERO
         covered_low=covered_high=covered_net=ZERO
         ids=set()
@@ -37,7 +41,15 @@ def build_trade_dashboard(traces, report, position_funding, funding):
             status="CLOSED" if closed else "PARTIAL" if t.exits else "OPEN"
             outcome=("winner" if n>0 else "loser" if n<0 else "flat") if closed else "active"
             counts[outcome]+=1
+            gross_outcome=("winner" if g>0 else "loser" if g<0 else "flat") if closed else "active"
+            gross_counts[gross_outcome]+=1
             if closed:
+                gross_closed+=g
+                gross_profit+=max(g,ZERO)
+                gross_loss+=min(g,ZERO)
+                gross_assets[t.symbol][0]+=1
+                gross_assets[t.symbol][1]+=g
+                gross_groups[t.exits[-1].at_ms]+=g
                 closed_net+=n
                 profit+=max(n,ZERO)
                 loss+=min(n,ZERO)
@@ -46,6 +58,7 @@ def build_trade_dashboard(traces, report, position_funding, funding):
                 close_groups[t.exits[-1].at_ms]+=n
             else:
                 active_net+=n
+                gross_active+=g
             bounds=position_funding.get(t.position_id)
             if bounds is not None:
                 lo,hi=bounds
@@ -67,7 +80,9 @@ def build_trade_dashboard(traces, report, position_funding, funding):
                 "checkpoint_ms":t.checkpoint_ms,"entry_price":_v(t.entry_price),
                 "average_exit_price":exit_avg,"initial_units":_v(t.units),"remaining_units":_v(t.remaining),
                 "margin_quote":_v(t.margin),"leverage":t.leverage,"stop_price":_v(t.stop),
-                "gross_quote":_v(g),"fees_quote":_v(f),"slippage_quote":_v(s),
+                "gross_quote":_v(g),"gross_outcome":gross_outcome,
+                "gross_roi_initial_invested_pct":_display(g/t.margin*100),
+                "fees_quote":_v(f),"slippage_quote":_v(s),
                 "net_before_funding_quote":_v(n),"roi_initial_margin_before_funding_pct":_display(n/t.margin*100),
                 "funding_status":funding_status,"funding_cost_low_quote":_v(lo),"funding_cost_high_quote":_v(hi),
                 "net_after_funding_low_quote":_v(netlo),"net_after_funding_high_quote":_v(nethi),
@@ -104,9 +119,24 @@ def build_trade_dashboard(traces, report, position_funding, funding):
             curve.append({"closed_at_ms":at,"closed_net_before_funding_quote":_v(cumulative)})
         if cumulative!=closed_net or profit+loss!=closed_net:
             raise DataValidationError("D649 closed trade reconciliation mismatch")
+        gross_cumulative=ZERO;gross_curve=[]
+        for at,value in sorted(gross_groups.items()):
+            gross_cumulative+=value
+            gross_curve.append({"closed_at_ms":at,"closed_gross_quote":_v(gross_cumulative)})
+        if (gross_cumulative!=gross_closed or gross_profit+gross_loss!=gross_closed
+                or gross_closed+gross_active!=gross
+                or sum(gross_counts[k] for k in ("winner","loser","flat"))!=closed_count
+                or gross_counts["active"]!=counts["active"]):
+            raise DataValidationError("D658 gross projection reconciliation mismatch")
+        gross_view={"winner":gross_counts["winner"],"loser":gross_counts["loser"],"flat":gross_counts["flat"],
+            "closed_result_quote":_v(gross_closed),"closed_profit_quote":_v(gross_profit),
+            "closed_loss_quote":_v(gross_loss),"active_realized_quote":_v(gross_active),
+            "assets":[{"symbol":symbol,"closed":n,"gross_quote":_v(value)}
+                      for symbol,(n,value) in sorted(gross_assets.items(),key=lambda item:(-item[1][1],item[0]))],
+            "curve":gross_curve}
         rows.sort(key=lambda x:(x["status"]=="CLOSED",-(x["closed_at_ms"] or x["opened_at_ms"]),x["key"]))
         return {"schema_version":"d649-owner-paper-trade-dashboard-v1",
-            "rows":rows,"positions":len(rows),"closed":closed_count,"open":counts["active"],
+            "rows":rows,"gross_view":gross_view,"positions":len(rows),"closed":closed_count,"open":counts["active"],
             "winner":counts["winner"],"loser":counts["loser"],"flat":counts["flat"],
             "closed_profit_before_funding_quote":_v(profit),
             "closed_loss_before_funding_quote":_v(loss),

@@ -261,6 +261,7 @@ def run(out_dir):
                     expect(page.locator("#p-protect-partial-profit")).to_be_checked()
                     expect(page.locator("#p-target8_roi")).to_have_value("400")
                     page.locator('a[data-primary-route="financeiro"]').click()
+                    page.locator("#trade-include-costs").check()
                     page.locator("#finance-bankroll").fill("200")
                     page.locator("#finance-refresh").click()
                     expect(page.locator("#finance-metrics")).to_contain_text("219 / 244")

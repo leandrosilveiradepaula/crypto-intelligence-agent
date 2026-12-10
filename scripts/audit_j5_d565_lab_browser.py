@@ -149,6 +149,7 @@ def run(out_dir):
                 page.route("**/*",route)
                 page.goto(ORIGIN+"/",wait_until="load")
                 expect(page.locator("#save")).to_be_enabled()
+                page.locator("#trade-include-costs").check()
                 paper = page.locator("#paper-position-rows .cost-details")
                 expect(paper).to_have_count(1)
                 paper.locator("summary").click()
