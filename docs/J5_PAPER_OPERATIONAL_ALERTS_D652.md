@@ -10,3 +10,7 @@ A ferramenta é um gerador de avisos, não um serviço de envio; não instala da
 ## Validação
 Job faa3fd87a8914bb8999095a95ae6c5e3 no head da26b536f49ffd35bd3bfd973903dba3bd91b1a6: fixture de teste inválida (checkpoint anterior ao último fill), corrigida sem alterar código de runtime.
 Job 69e53d3f962042809ae950525aad9249 exit0 no head c6c82b6cfdf766fd2924203a77b64b307e83bd44: 23 testes PASS (cinco novos, regressões D649 e alertas offline existentes). Replay HTTP loopback real de janela de 3h confirmou uma entrada e um encerramento, todos os sete fills de saída no grupo, 262/262 encerradas, 261 funding reconciliadas, uma pendente, diagnóstico de disputa da lease e operador em observação. Dados financeiros/identidades privadas não versionados. Zero GETs de mercado, ordem, mutação ou custo. CI/revisão/integração pendentes. Não há entrega externa verificada.
+
+## Aceite do gerador e teste de entrega (10/12 UTC)
+
+#865 integrada47d989794fc5a0090198c26b9d513543cb667f69, CI48431107445/48431107454 SUCCESS. Reexecução RO da versão integrada via blob pinado: command eaa90e03c383739760b529c60c0a02b3d294c879276c80bc6725e4777694729e exit0, janela1h com1 entrada/1 encerramento/5 fills,263 encerradas,262 funding, coorte completa. Tarefa privada agendada terminou00:17:21UTC, execução completed mas resultado vazio/requires_user_action=true, entrega desconhecida. Não declarar entrega automática; não duplicar tarefa. Aviso apresentado manualmente na conversa, sem ampliar acesso. #796 comentário7570599945.
