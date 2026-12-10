@@ -272,7 +272,7 @@ function refreshStopNote(){
     const roi=bps*leverage/100;
     const move=(bps/100).toLocaleString("pt-BR",{maximumFractionDigits:8});
     root.textContent="Distância bruta do stop: "+move+"% do preço. "+
-      (roi>=100?"O movimento pode consumir ou superar a margem inicial antes dos custos. A liquidação pode ocorrer antes do stop. ":"Custos e liquidação não estão incluídos nessa distância. ")+
+      (roi>=100?"A perda bruta pode superar o investimento inicial e consumir a banca compartilhada. Em Cross, o risco depende da conta inteira, não de uma barreira isolada. ":"Custos e risco da conta não estão incluídos nessa distância. ")+
       "Simulação PAPER; não garante execução nem proteção.";
   }catch(e){root.textContent="Stop inválido: "+e.message;}
 }
@@ -303,15 +303,22 @@ function readBudget(){
   const data=Object.fromEntries(BUDGET_FIELDS.map(k=>[k,exactAmount("p-budget-"+k,k==="funding_reserve_quote")]));
   const bank=data.reference_bankroll_quote.units;
   if(data.max_committed_margin_quote.units>bank||data.max_reference_drawdown_quote.units>bank||data.funding_reserve_quote.units>=bank) throw new Error("Margem e drawdown máximos não podem superar a banca; a reserva deve ser menor.");
-  return Object.fromEntries(BUDGET_FIELDS.map(k=>[k,data[k].text]));
+  const result=Object.fromEntries(BUDGET_FIELDS.map(k=>[k,data[k].text]));
+  const raw=$("p-budget-cross_maintenance_bps").value.trim();
+  if(raw){
+    const mm=exactAmount("p-budget-cross_maintenance_bps");
+    if(mm.units>=10000n*10n**18n)throw new Error("Manutenção hipotética deve ser menor que 10.000 bps.");
+    result.cross_maintenance_bps=mm.text;
+  }
+  return result;
 }
 function refreshBudget(){
   const on=$("p-budget-enabled").checked;
   $("budget-fields").hidden=!on;
-  for(const k of BUDGET_FIELDS) $("p-budget-"+k).disabled=!on;
+  for(const k of [...BUDGET_FIELDS,"cross_maintenance_bps"]) $("p-budget-"+k).disabled=!on;
   try {
     const v=readBudget();
-    $("budget-preview").textContent=v?"Orçamento adicional proposto: "+v.reference_bankroll_quote+" USDT de referência. Só será aplicado se você salvar.":"Orçamento adicional desativado; os limites existentes continuam valendo.";
+    $("budget-preview").textContent=v?"Banca compartilhada proposta: "+v.reference_bankroll_quote+" USDT. "+(v.cross_maintenance_bps?"Manutenção Cross hipotética: "+v.cross_maintenance_bps+" bps do nominal marcado. ":"Sem hipótese numérica de manutenção. ")+"Só será aplicado se você salvar.":"Orçamento adicional desativado; os limites existentes continuam valendo.";
   }catch(e){$("budget-preview").textContent="Orçamento inválido: "+e.message;}
 }
 function originalOrConvertedRoi(id,original,leverage){
@@ -351,7 +358,7 @@ function fill(model) {
   $("p-protect-partial-profit").checked=model.paper.protect_partial_profit===true;
   const budget=model.risk?.portfolio_budget;
   $("p-budget-enabled").checked=Boolean(budget);
-  for(const k of BUDGET_FIELDS) $("p-budget-"+k).value=budget?.[k]??"";
+  for(const k of [...BUDGET_FIELDS,"cross_maintenance_bps"]) $("p-budget-"+k).value=budget?.[k]??"";
   if(budget&&!$("finance-bankroll").value) $("finance-bankroll").value=budget.reference_bankroll_quote;
   refreshBudget();
   refreshExitCount();refreshStopNote();
@@ -2042,7 +2049,7 @@ document.addEventListener("DOMContentLoaded",()=>{
   for(const id of ["p-stop_roi","p-leverage"]) $(id).addEventListener("input",refreshStopNote);
   $("p-trailing-enabled").addEventListener("change",refreshTrailingFields);
   $("p-budget-enabled").addEventListener("change",refreshBudget);
-  for(const k of BUDGET_FIELDS) $("p-budget-"+k).addEventListener("input",refreshBudget);
+  for(const k of [...BUDGET_FIELDS,"cross_maintenance_bps"]) $("p-budget-"+k).addEventListener("input",refreshBudget);
   $("finance-refresh").addEventListener("click",loadFinance);
   for(const id of ["trade-refresh","trade-history-refresh","trade-finance-refresh"])$(id).addEventListener("click",()=>loadTradeDashboard());
   for(const id of ["trade-symbol","trade-outcome","trade-side","trade-period"])$(id).addEventListener(id==="trade-symbol"?"input":"change",()=>{tradePage=0;renderTradeHistory();});

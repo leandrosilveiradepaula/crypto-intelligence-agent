@@ -460,8 +460,8 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 </fieldset>
 </section>
 <section id="carteira" class="card" data-workspace-panel="carteira" aria-label="Orçamento opcional da carteira PAPER">
-<h2>Orçamento de carteira</h2>
-<p>Limites opcionais de referência para admissão e preenchimento de novas posições. Não são saldo nem margem disponível na corretora. Os limites existentes continuam valendo.</p>
+<h2>Banca compartilhada · margem cruzada</h2>
+<p>Limites de referência para novas posições PAPER, sem limitar a perda à margem inicial de cada operação. Não são saldo nem margem disponível na corretora. Os limites existentes continuam valendo.</p>
 <label class="check"><input type="checkbox" id="p-budget-enabled"> Habilitar orçamento de carteira para próximas sessões PAPER</label>
 <div class="grid" id="budget-fields" hidden>
 <label>Banca de referência (USDT)<input id="p-budget-reference_bankroll_quote" inputmode="decimal" placeholder="Defina a banca" disabled></label>
@@ -469,9 +469,10 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 <label>Máximo de drawdown de referência (USDT)<input id="p-budget-max_reference_drawdown_quote" inputmode="decimal" disabled></label>
 <label>Exposição direcional líquida absoluta (USDT nocionais)<input id="p-budget-max_abs_directional_exposure_quote" inputmode="decimal" disabled></label>
 <label>Reserva para funding (USDT)<input id="p-budget-funding_reserve_quote" inputmode="decimal" disabled></label>
+<label>Manutenção Cross hipotética (bps, opcional)<input id="p-budget-cross_maintenance_bps" inputmode="decimal" placeholder="Ex.: 50 = 0,5%" disabled></label>
 </div>
 <p id="budget-preview" class="notice" role="status" aria-live="polite">Orçamento adicional desativado.</p>
-<p class="muted">O cálculo usa fluxo realizado, marcas causais e custos; não usa ganhos não realizados para financiar novas entradas. Defina todos os valores explicitamente. Nenhum limite adicional é ativado automaticamente.</p>
+<p class="muted">O cálculo usa fluxo realizado, marcas causais e custos; não usa ganhos não realizados para financiar novas entradas. Com manutenção informada, soma a manutenção de todas as posições e usa a maior reserva entre margem inicial remanescente e nominal marcado/alavancagem. É uma hipótese de admissão PAPER, não liquidação da Bybit. Saídas protetoras permanecem independentes. Nenhum limite é ativado automaticamente.</p>
 </section>
 
 <section id="avaliacao-historica" class="card" data-workspace-panel="avaliacao-historica">
