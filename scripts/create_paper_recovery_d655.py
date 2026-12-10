@@ -131,6 +131,8 @@ def inventory(paper,evidence,state,activation):
             # silently incomplete backup or wholesale copying of unknown data.
             require(False)
     for name in sorted(names(evidence)):
+        if name==".paper-ws-operator.lock":
+            continue
         require(FUNDING.fullmatch(name))
         add("funding/"+name,evidence,name,PLAN_MAX_BYTES if name.startswith("d621-plan-") else MAX_PAGE_BYTES)
     for i,plan in enumerate(roll.base_plans(activation)):
