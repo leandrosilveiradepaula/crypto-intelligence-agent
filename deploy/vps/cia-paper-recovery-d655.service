@@ -1,0 +1,28 @@
+[Unit]
+Description=CIA PAPER owner-only verified recovery point D655
+After=local-fs.target
+ConditionPathIsDirectory=/home/cia-probe/agent/d487-profile-20261123/paper_live
+
+[Service]
+Type=oneshot
+User=cia-probe
+Group=cia-probe
+WorkingDirectory=/opt/cia-paper-recovery-d655/repo
+ExecStart=/home/cia-probe/agent/ws-venv/bin/python -B -m scripts.create_paper_recovery_d655
+StateDirectory=cia-paper-recovery-d655
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=125
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
