@@ -1,0 +1,11 @@
+[Unit]
+Description=Crypto Intelligence Agent - ciclo de avisos privados PAPER
+
+[Timer]
+OnBootSec=90s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+Unit=cia-paper-alerts-d654.service
+
+[Install]
+WantedBy=timers.target
