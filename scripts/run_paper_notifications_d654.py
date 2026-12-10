@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
-from decimal import Decimal
 from hashlib import sha256
 import json
 import os
@@ -143,7 +142,10 @@ def connect(path):
     require(stat.S_ISDIR(s.st_mode) and s.st_uid == os.geteuid()
             and stat.S_IMODE(s.st_mode) == 0o700)
     if path.exists() or path.is_symlink():
-        private_file(path, 256*1024*1024)
+        s=path.lstat()
+        require(stat.S_ISREG(s.st_mode) and s.st_uid==os.geteuid()
+                and stat.S_IMODE(s.st_mode)==0o600 and s.st_nlink==1
+                and s.st_size<=256*1024*1024)
     db = sqlite3.connect(path, timeout=1)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA synchronous=FULL")
@@ -193,7 +195,8 @@ def fetch_snapshot():
 
 
 def observe(db,t,checked,channel_id):
-    require(checked["read_only"] is True and checked["orders_sent"] is False
+    require(checked["schema_version"]=="d652-paper-operational-alerts-v1"
+            and checked["read_only"] is True and checked["orders_sent"] is False
             and checked["market_gets"] == 0)
     # Bind and persist baseline, all future events, and cursor in one SQLite
     # transaction; do not send historical notifications on first activation.
@@ -254,7 +257,7 @@ def observe(db,t,checked,channel_id):
         last=get_meta(db,"last_terminal")
         if terminal is not None:
             require(last is None or terminal>=int(last))
-            if not baseline and last!=str(terminal) and lease.get("failure_category") not in (None,"none"):
+            if not baseline and last!=str(terminal) and lease.get("failure_category") not in (None,"not_reported"):
                 queue(db,["terminal",terminal],"Ciclo com restrição",
                       [stamp(terminal),lease["failure_category"]])
             put_meta(db,"last_terminal",str(terminal))
@@ -322,7 +325,7 @@ def main(argv=None):
         print(json.dumps({"status":"d654_notification_tick","baseline":baseline,
                           "provider_acknowledged":sent,"pending":pending,
                           "orders_sent":False,"market_gets":0}))
-        return 0
+        return 75 if pending and sent==0 else 0
     except (source.Unavailable,DeliveryError,URLError,OSError,ValueError,KeyError,
             TypeError,sqlite3.Error,ArithmeticError,RecursionError):
         print(json.dumps({"status":"d654_notification_unavailable",
