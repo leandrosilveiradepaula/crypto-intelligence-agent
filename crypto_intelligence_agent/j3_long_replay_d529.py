@@ -76,8 +76,8 @@ def btc_returns(bars):
     return out
 
 
-def make_policies(owner,matrix_raw,entry_experiments_raw=None):
-    periods,profiles,labels=parse_matrix(matrix_raw)
+def make_policies(owner,matrix_raw,entry_experiments_raw=None,*,allow_empty_matrix=False):
+    periods,profiles,labels=parse_matrix(matrix_raw,allow_empty=allow_empty_matrix)
     base=replace(owner.research,entry_mode="breakout",indicators=None)
     cross=replace(base,entry_mode="ema_cross",ema_cross_periods=periods)
     settings={"breakout":(base,Decimal(0),None),"ema_cross":(cross,Decimal(0),None)}

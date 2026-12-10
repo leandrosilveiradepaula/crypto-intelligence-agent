@@ -24,6 +24,7 @@ from crypto_intelligence_agent.j5_annual_research_d552 import read_annual_result
 from crypto_intelligence_agent.synthetic_margin_envelope import SyntheticMarginBasis
 from crypto_intelligence_agent.j3_intrahour_replay_d518 import read_latest_intrahour
 from crypto_intelligence_agent.j3_local_research_job_d522 import ResearchJob, ResearchBusy
+from crypto_intelligence_agent.j3_cross_benchmark_queue_d660 import CrossBenchmarkQueue
 from crypto_intelligence_agent.j3_research_archive_d572 import ResearchArchive
 from crypto_intelligence_agent.j3_paper_scorecard_d511 import paper_closed_scorecard
 from crypto_intelligence_agent.j3_retrospective_warmup_d516 import read_latest_supplement
@@ -628,6 +629,7 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
     paper_session_directory: Path | None = None
     demo_position_directory: Path | None = None
     research_job: ResearchJob | None = None
+    cross_benchmark_queue: CrossBenchmarkQueue | None = None
     research_archive: ResearchArchive | None = None
     annual_report_directory: Path | None = None
     funding_evidence_directory: Path | None = None
@@ -679,6 +681,13 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
             except (MarketDataError,OSError,ValueError,TypeError,ArithmeticError,
                     RecursionError,MemoryError):
                 return self._respond(503, {"status":"annual_report_unavailable","orders_sent":False})
+        if self.path=="/api/cross-benchmarks" or re.fullmatch(r"/api/cross-benchmarks/d660-[a-f0-9]{32}",self.path):
+            queue=type(self).cross_benchmark_queue
+            if queue is None:return self._respond(503,{"status":"cross_benchmark_disabled","orders_sent":False})
+            try:
+                return self._respond(200,queue.list() if self.path=="/api/cross-benchmarks" else queue.status(self.path.rsplit("/",1)[1]))
+            except (MarketDataError,OSError,ValueError,KeyError,TypeError,ArithmeticError,RecursionError):
+                return self._respond(503,{"status":"cross_benchmark_unavailable","orders_sent":False})
         if self.path == "/api/paper-trades":
             path=type(self).paper_session_directory
             if path is None:
@@ -882,13 +891,24 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
             return self._respond(403, {"status":"loopback_only"})
         if self.path == "/api/paper-entry-control":
             return self._post_entry_control()
-        if self.path not in ("/api/profile","/api/combination-research"):
+        if self.path not in ("/api/profile","/api/combination-research","/api/cross-benchmarks"):
             return self._respond(405, {"status":"profile_or_research_only"})
         host = self.headers.get("Host")
         if (self.headers.get("Origin") != f"http://{host}"
                 or self.headers.get("X-CIA-Paper-Profile") != "1"
                 or self.headers.get("Content-Type") != "application/json"):
             return self._respond(403, {"status":"same_origin_json_required"})
+        if self.path=="/api/cross-benchmarks":
+            queue=type(self).cross_benchmark_queue
+            if queue is None:return self._respond(503,{"status":"cross_benchmark_disabled","orders_sent":False})
+            try:
+                length=int(self.headers.get("Content-Length","0"))
+                if not 2<=length<=150000:raise DataValidationError("bounded cross benchmark draft")
+                data=json.loads(self.rfile.read(length).decode("utf-8"),object_pairs_hook=_no_duplicates,
+                                parse_constant=_reject_number,parse_float=_reject_number)
+                return self._respond(201,queue.save(data))
+            except (MarketDataError,OSError,ValueError,KeyError,TypeError,ArithmeticError,RecursionError):
+                return self._respond(400,{"status":"cross_benchmark_config_rejected","orders_sent":False})
         if self.path == "/api/combination-research":
             job=type(self).research_job
             if job is None:
@@ -974,6 +994,7 @@ def main(argv=None) -> int:
     try:
         read_owner_paper_policy(args.policy_file)
         archive=ResearchArchive(policy_file=args.policy_file)
+        cross_queue=CrossBenchmarkQueue(args.policy_file)
         _private_directory(args.historical_directory)
         if args.paper_session_directory is not None:
             _private_directory(args.paper_session_directory)
@@ -999,6 +1020,7 @@ def main(argv=None) -> int:
     OwnerPaperProfileHandler.annual_report_directory = args.annual_report_directory
     OwnerPaperProfileHandler.funding_evidence_directory = args.funding_evidence_directory
     OwnerPaperProfileHandler.research_archive = archive
+    OwnerPaperProfileHandler.cross_benchmark_queue = cross_queue
     OwnerPaperProfileHandler.research_job = ResearchJob(policy_file=args.policy_file,
         history_directory=args.historical_directory,archive=archive)
     try:

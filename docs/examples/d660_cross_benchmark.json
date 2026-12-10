@@ -1,0 +1,62 @@
+{
+  "schema": "d660-cross-benchmark-config-v1",
+  "margin_mode": "cross",
+  "days": 365,
+  "bankroll_quote": "200",
+  "position": {
+    "invested_quote": "1",
+    "leverage": 50,
+    "maintenance_bps": "50",
+    "targets_price_pct": [
+      "1.5",
+      "3",
+      "5",
+      "10"
+    ],
+    "portions_initial_pct": [
+      "25",
+      "25",
+      "25",
+      "25"
+    ]
+  },
+  "stops_price_pct": [
+    "4",
+    "5",
+    "6",
+    null
+  ],
+  "costs": {
+    "enabled": false,
+    "entry_fee_bps": "0",
+    "exit_fee_bps": "0",
+    "entry_slippage_bps": "0",
+    "exit_slippage_bps": "0",
+    "funding_mode": "zero_assumption"
+  },
+  "strategies": [
+    "minha_combinacao"
+  ],
+  "indicator_matrix": {
+    "schema": "d520-indicator-research-matrix-v1",
+    "ema_reference_periods": [
+      10,
+      30,
+      60
+    ],
+    "profiles": [
+      {
+        "name": "minha_combinacao",
+        "label": "Exemplo editável: SMA 20/50 + força relativa ao BTC",
+        "ema": [],
+        "sma": [
+          20,
+          50
+        ],
+        "pivot": null,
+        "relative_strength_bps": "0"
+      }
+    ]
+  },
+  "entry_experiments": null
+}

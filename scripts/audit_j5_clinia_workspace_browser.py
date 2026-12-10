@@ -131,6 +131,7 @@ def owner_server(home, profile, history):
     handler = type("IsolatedOwnerHandler",(server.OwnerPaperProfileHandler,),{
         "paper_session_directory":home, "paper_file":profile,
         "history_directory":history, "paper_entry_control_enabled":True,
+        "cross_benchmark_queue":server.CrossBenchmarkQueue(profile),
     })
     with HTTPServer(("127.0.0.1",0),handler) as http:
         port = http.server_address[1]
@@ -316,6 +317,13 @@ def run(out_dir):
                                 expect(page.locator("#trade-history .trade-row")).to_have_count(2)
                             if route=="posicoes":
                                 expect(page.locator("#paper-position-rows")).to_contain_text("50x")
+                            if route=="laboratorio":
+                                expect(page.locator("#cross-title")).to_be_visible()
+                                expect(page.locator("#cross-costs")).not_to_be_checked()
+                                page.locator("#cross-bankroll").fill("200")
+                                expect(page.locator("#cross-capital-preview")).to_contain_text("1,5")
+                                expect(page.locator("#cross-status")).to_contain_text("Nenhum benchmark iniciado")
+                                assert page.locator("#cross-stops").input_value()=="4 5 6 sem"
                             # Capture viewport with navigation and current route.
                             page.evaluate("window.scrollTo(0,0)")
                             page.screenshot(path=str(out_dir/f"{route}-{theme}-{width}.png"))
@@ -365,6 +373,17 @@ def run(out_dir):
                         expect(page.locator("#trade-history-status")).not_to_contain_text("Atualização indisponível")
                         assert all(method=="GET" for method in trade_reads)
                     assert not posts,posts
+                    page.evaluate("location.hash='laboratorio'")
+                    expect(page.locator("#cross-title")).to_be_visible()
+                    page.locator("#cross-bankroll").fill("200")
+                    page.locator("#cross-breakout").check()
+                    with page.expect_response(lambda response: response.url==origin+"/api/cross-benchmarks" and response.request.method=="POST") as saved:
+                        page.locator("#cross-save").click()
+                    assert saved.value.status==201
+                    expect(page.locator("#cross-status")).to_contain_text("Configuração salva")
+                    expect(page.locator("#cross-results")).to_contain_text("Banca 200,00 USDT")
+                    expect(page.locator("#cross-results")).to_contain_text("custos desativados")
+                    assert posts==["/api/cross-benchmarks"]
                     assert sha256(profile.read_bytes()).hexdigest()==initial_profile
                     assert read_entry_control(home)==initial_control
                     # Real HTTP CAS: mutate the disposable switch only, then
@@ -381,7 +400,7 @@ def run(out_dir):
                     page.locator("#entry-control-change").click()
                     expect(page.locator("#entry-control-status")).to_contain_text("Pausa de novas entradas inativa")
                     assert read_entry_control(home)["sequence"]==initial_control["sequence"]+2
-                    assert posts==["/api/paper-entry-control"]*2
+                    assert posts==["/api/cross-benchmarks"]+["/api/paper-entry-control"]*2
                     assert server._paper_session_read(directory=home,recent_limit=10)==initial_session
                     assert sha256(profile.read_bytes()).hexdigest()==initial_profile
                     assert not errors,errors
