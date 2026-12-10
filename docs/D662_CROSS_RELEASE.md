@@ -1,5 +1,12 @@
 # D662 — publicação única Cross PAPER, laboratório 3X e executor offline
 
+## Publicação e rollover comprovados — 10/12/2026
+
+D662 #879 integrada código-only 9ec4256ace7424be0acd6dd90d8bd4781a4f154b (CI 48632101502/48632101758 SUCCESS, 4413 testes Linux, revisão 6287186943). PO selecionou a publicação local ~17:07 BRT. Rollover real 18:03:22 BRT, job 6f19a02558124c25b97e62081b0580de exit0: runtime_verified=true, prefixo 24/35/36 e perfil preservados, BACKUP_PAIR exato 2012424537a586dc45cf95ee3615574c7a7e4319 / 557d5b06c3c5d57dc9e085ed35a0e31c07d0df2c, backup timer ativo; worker desativado até aceite funcional local. Nenhum benchmark ou ordem real. Não repetir seleção. #875.
+
+O texto abaixo descreve a fase de preparação, preservada como histórico.
+
+
 ## Estado
 
 D661 integrada no main em c3726397192bdf6daf7e13fcc9e78db4f4a1bcb7, #878. CI 48626734998 (Linux 4407 testes, Windows) e 48626735059 (browser) verdes no head 17c304fd1278a2aa3fc41b954ff3aff7767d5375. Revisão 6286866086. D660/D659 integradas mas não publicadas separadamente. D662 NÃO instalada. Nenhum benchmark de mercado, alteração de perfil/ledger/funding, ordem real ou custo adicional autorizado.
