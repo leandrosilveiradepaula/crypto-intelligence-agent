@@ -35,3 +35,10 @@ class NotificationPackage(TestCase):
         with patch.object(mod,"gate"),patch.object(mod,"preflight") as pre:
             self.assertEqual(mod.main(["--confirm-private-telegram","srv1319424","a"*40,mod.TREE]),65)
             pre.assert_not_called()
+
+    @skipUnless(os.name=="posix","Linux-only deployment")
+    def test_mixed_successor_pair_is_refused(self):
+        spec=importlib.util.spec_from_file_location("installer",ROOT/"deploy/vps/publish_d654_private_notifications_once.py")
+        mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+        with patch.object(mod,"run",side_effect=[str(mod.MOTOR),str(mod.RUNTIME_PAIRS[1][1][0])]):
+            with self.assertRaises(mod.Stop):mod.check_runtime_pair()

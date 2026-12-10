@@ -67,7 +67,9 @@ const RECENT_LIMIT=10;
 let historyCount = null, historyOffset = RECENT_LIMIT, historyRevision = null, loadedHistory = [];
 let paperRefreshInFlight = false, historyGeneration = 0;
 let tradeDashboard=null,tradeAttempted=false,tradeLoading=false,tradePage=0;
-let tradeReadRevision=null, tradeSnapshotStale=false;
+let tradeReadRevision=null, tradeSnapshotStale=false, tradeRefreshFailed=false;
+let lastTradeAttempt=0;
+const TRADE_REFRESH_MS=60000;
 let previewFunnel = null, previewFilter = "historical_candidate";
 function syncProfileStatus(){
   const node=$("status");
@@ -651,27 +653,53 @@ function validateTradeDashboard(d){
 function markTradeSnapshotChanged(){
   if(tradeSnapshotStale)return;
   tradeSnapshotStale=true;
-  const text="O diário mudou desde a leitura. Atualize os resultados. Fotografia de "+tradeDate(tradeDashboard.observed_at_ms)+".";
+  const text="O diário mudou desde a leitura. Aguardando atualização dos resultados. Fotografia de "+tradeDate(tradeDashboard.observed_at_ms)+".";
   $("trade-dashboard-status").textContent=text;
   $("trade-finance-status").textContent=text;
-  $("trade-history-status").textContent+=" Diário atualizado; solicite nova leitura.";
+  $("trade-history-status").textContent+=" Diário atualizado; aguardando nova leitura.";
+}
+function tradeWorkspaceVisible(){
+  return ["posicoes","historico","financeiro"].includes(activeWorkspace)&&!document.hidden;
+}
+function tradeInteractionActive(){
+  const node=document.activeElement;
+  return !!node&&(node.id.startsWith("trade-")||
+    !!node.closest("#trade-recent,#trade-history,#trade-asset-results,#trade-curve"));
 }
 function maybeLoadTradeDashboard(){
-  if(!tradeAttempted&&!tradeLoading)loadTradeDashboard();
+  if(!tradeWorkspaceVisible()||tradeLoading)return;
+  if(!tradeAttempted){void loadTradeDashboard();return;}
+  if(Date.now()-lastTradeAttempt>=TRADE_REFRESH_MS&&!tradeInteractionActive()){
+    void loadTradeDashboard({automatic:true});
+  }
 }
-async function loadTradeDashboard(){
+async function loadTradeDashboard({automatic=false}={}){
   if(tradeLoading)return;
-  tradeLoading=true;tradeAttempted=true;
+  tradeLoading=true;tradeAttempted=true;lastTradeAttempt=Date.now();
   for(const id of ["trade-refresh","trade-history-refresh","trade-finance-refresh"])$(id).disabled=true;
-  $("trade-dashboard-status").textContent="Lendo operações e custos do diário completo…";
-  $("trade-history-status").textContent="Carregando operações do diário completo…";
-  $("trade-finance-status").textContent="Lendo operações e custos do diário completo…";
+  if(!automatic||!tradeDashboard){
+    $("trade-dashboard-status").textContent="Lendo operações e custos do diário completo…";
+    $("trade-history-status").textContent="Carregando operações do diário completo…";
+    $("trade-finance-status").textContent="Lendo operações e custos do diário completo…";
+  }
   try{
     const d=validateTradeDashboard(await getJson("/api/paper-trades"));
-    tradeDashboard=d;tradeReadRevision=d.history_revision;tradeSnapshotStale=false;tradePage=0;
+    // An in-flight refresh must not move a reader's focus or repaint a
+    // hidden workspace. A later bounded tick can retry.
+    if(automatic&&(!tradeWorkspaceVisible()||tradeInteractionActive()))return;
+    tradeDashboard=d;tradeReadRevision=d.history_revision;tradeSnapshotStale=false;tradeRefreshFailed=false;
+    if(!automatic)tradePage=0;
     renderTradeDashboard();
     if(historyRevision!==null&&historyRevision!==tradeReadRevision)markTradeSnapshotChanged();
   }catch(e){
+    if(automatic&&tradeDashboard){
+      tradeRefreshFailed=true;tradeSnapshotStale=true;
+      const message="Atualização indisponível. Última leitura validada: "+tradeDate(tradeDashboard.observed_at_ms)+". Dados podem estar desatualizados.";
+      $("trade-dashboard-status").textContent=message;
+      $("trade-finance-status").textContent=message;
+      renderTradeHistoryStatusOnly();
+      return;
+    }
     tradeDashboard=null;
     for(const id of ["trade-kpis","trade-cost-summary","trade-recent","trade-history","trade-asset-results","trade-curve"])$(id).replaceChildren();
     const message="Resultados indisponíveis nesta leitura. Atualize para tentar novamente; nenhum resultado foi presumido.";
@@ -734,6 +762,11 @@ function renderTradeRows(root,rows,empty){
   root.append(header);
   for(const t of rows){const row=tradeRecord(t);row.open=expanded.has(t.key);root.append(row);}
 }
+function renderTradeHistoryStatusOnly(){
+  const node=$("trade-history-status");
+  node.textContent=node.textContent.replace(/ (?:Diário atualizado; aguardando nova leitura\.|Atualização indisponível; dados podem estar desatualizados\.)$/,"")+
+    " Atualização indisponível; dados podem estar desatualizados.";
+}
 function renderTradeHistory(){
   if(!tradeDashboard)return;
   const query=$("trade-symbol").value.trim().toUpperCase(),outcome=$("trade-outcome").value,side=$("trade-side").value;
@@ -745,7 +778,7 @@ function renderTradeHistory(){
   const first=tradePage*TRADE_PAGE,last=Math.min(first+TRADE_PAGE,rows.length);
   renderTradeRows($("trade-history"),rows.slice(first,last),"Nenhuma operação corresponde aos filtros.");
   const stale=tradeSnapshotStale||(historyRevision!==null&&tradeReadRevision!==historyRevision);
-  $("trade-history-status").textContent=(rows.length? (first+1)+"–"+last+" de "+rows.length+" operações filtradas · "+tradeDashboard.positions+" no diário · período pela data de saída (abertas: entrada).":"0 operações nos filtros · "+tradeDashboard.positions+" no diário.")+" Leitura "+tradeDate(tradeDashboard.observed_at_ms)+(stale?". Diário atualizado; solicite nova leitura.":".");
+  $("trade-history-status").textContent=(rows.length? (first+1)+"–"+last+" de "+rows.length+" operações filtradas · "+tradeDashboard.positions+" no diário · período pela data de saída (abertas: entrada).":"0 operações nos filtros · "+tradeDashboard.positions+" no diário.")+" Leitura "+tradeDate(tradeDashboard.observed_at_ms)+(tradeRefreshFailed?". Atualização indisponível; dados podem estar desatualizados.":stale?". Diário atualizado; aguardando nova leitura.":".");
   $("trade-prev").disabled=tradePage===0;$("trade-next").disabled=last>=rows.length;
 }
 function renderTradeCurve(d){
@@ -1784,7 +1817,7 @@ document.addEventListener("DOMContentLoaded",()=>{
   $("p-budget-enabled").addEventListener("change",refreshBudget);
   for(const k of BUDGET_FIELDS) $("p-budget-"+k).addEventListener("input",refreshBudget);
   $("finance-refresh").addEventListener("click",loadFinance);
-  for(const id of ["trade-refresh","trade-history-refresh","trade-finance-refresh"])$(id).addEventListener("click",loadTradeDashboard);
+  for(const id of ["trade-refresh","trade-history-refresh","trade-finance-refresh"])$(id).addEventListener("click",()=>loadTradeDashboard());
   for(const id of ["trade-symbol","trade-outcome","trade-side","trade-period"])$(id).addEventListener(id==="trade-symbol"?"input":"change",()=>{tradePage=0;renderTradeHistory();});
   $("trade-prev").addEventListener("click",()=>{tradePage--;renderTradeHistory();});
   $("trade-next").addEventListener("click",()=>{tradePage++;renderTradeHistory();});
@@ -1831,6 +1864,8 @@ document.addEventListener("DOMContentLoaded",()=>{
   setInterval(loadPaperSession,15000);
   setInterval(loadEntryControl,30000);
   setInterval(loadDecisionFunnel,60000);
+  setInterval(maybeLoadTradeDashboard,15000);
+  document.addEventListener("visibilitychange",maybeLoadTradeDashboard);
   // Heavy historical research is explicitly requested, never auto-replayed.
 });
 })();

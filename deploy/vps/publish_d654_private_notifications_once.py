@@ -35,6 +35,12 @@ MOTOR=Path("/opt/cia-paper-product/d650-motor-repo")
 PANEL=Path("/opt/cia-paper-product/d649-panel-repo")
 MOTOR_SHA="b8af0c3a6b5adbd0f413bfce98223f956256c7ce"
 PANEL_SHA="63dd640e3227c8e1266fad50ab487cbac5713c09"
+RUNTIME_PAIRS=(
+    ((MOTOR,MOTOR_SHA,"e79c16120f39ecf2544bb4db2bd7605c5a97dd9c"),
+     (PANEL,PANEL_SHA,"ff237f94b960c527eae0a10e2b1876b581de4c71")),
+    ((MOTOR.parent/"d655-motor-repo","518eb791ecd3e2d7a9042f6e81a4f435f077bcc2","81f3cdcd5254deff57a16b36c2bc98be3c692b87"),
+     (PANEL.parent/"d655-panel-repo","596a60528775829d0c9ce25a53b974d56a5bc976","bab5b26056f92b788a27a48fee413b7208c323c7")),
+)
 
 
 class Stop(RuntimeError):
@@ -100,15 +106,29 @@ def put_once(path,raw,mode):
     require(root_file(path,len(raw),mode)==raw,"write_readback_failed")
 
 
+def check_runtime_pair():
+    units=("cia-paper-research-d498.service","cia-paper-config-d498.service")
+    def show(u,p):return run("/usr/bin/systemctl","show","-P",p,u)
+    work=tuple(show(u,"WorkingDirectory") for u in units)
+    matches=[pair for pair in RUNTIME_PAIRS if tuple(str(x[0]) for x in pair)==work]
+    require(len(matches)==1,"paper_runtime_pair_not_expected")
+    for u,(repo,sha,tree) in zip(units,matches[0]):
+        root_dir(repo)
+        pid=show(u,"MainPID")
+        require(show(u,"ActiveState")=="active" and show(u,"NeedDaemonReload")=="no"
+                and pid.isdecimal() and int(pid)>0
+                and (Path("/proc")/pid/"cwd").resolve(strict=True)==repo
+                and run("/usr/bin/git","-C",str(repo),"rev-parse","HEAD")==sha
+                and run("/usr/bin/git","-C",str(repo),"rev-parse","HEAD^{tree}")==tree
+                and not run("/usr/bin/git","-C",str(repo),"status","--porcelain")
+                and show(u,"MainPID")==pid,"existing_paper_runtime_not_expected")
+    return matches[0]
+
+
 def preflight():
     for path in (Path("/opt"),Path("/etc"),SYSTEM):root_dir(path)
     pwd.getpwnam("cia-probe")
-    for unit,repo,sha in (("cia-paper-research-d498.service",MOTOR,MOTOR_SHA),
-                          ("cia-paper-config-d498.service",PANEL,PANEL_SHA)):
-        require(run("/usr/bin/systemctl","show","-P","ActiveState",unit)=="active"
-                and run("/usr/bin/systemctl","show","-P","WorkingDirectory",unit)==str(repo)
-                and run("/usr/bin/git","-C",str(repo),"rev-parse","HEAD")==sha,
-                "existing_paper_runtime_not_expected")
+    check_runtime_pair()
     require(run("/usr/bin/systemctl","show","-P","ActiveState",
                 "cia-collection-supervisor.timer")=="active","supervisor_not_active")
     listen=run("/usr/bin/ss","-lntH","sport = :8766")

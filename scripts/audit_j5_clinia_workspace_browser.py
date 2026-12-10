@@ -10,6 +10,7 @@ import argparse
 from contextlib import contextmanager
 from dataclasses import replace
 from decimal import Decimal
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from http.server import HTTPServer
 import json
@@ -198,13 +199,17 @@ def run(out_dir):
                     initial_control=read_entry_control(home)
                     initial_session=server._paper_session_read(directory=home,recent_limit=10)
                     ctx=browser.new_context(viewport={"width":width,"height":height},reduced_motion="reduce")
-                    page=ctx.new_page();errors=[];external=[];posts=[]
+                    page=ctx.new_page();errors=[];external=[];posts=[];trade_reads=[];fail_trade=[False]
                     page.on("pageerror",lambda e:errors.append(str(e)))
                     def guard(route):
                         req=route.request
                         if not req.url.startswith(origin+"/"):
                             external.append(req.url);route.abort();return
                         if req.method=="POST":posts.append(req.url[len(origin):])
+                        if req.url==origin+"/api/paper-trades":
+                            trade_reads.append(req.method)
+                            if fail_trade[0]:
+                                route.abort();return
                         route.continue_()
                     # All owner-local requests go to the real HTTP server.
                     # Never fulfill a response from this guard.
@@ -300,6 +305,49 @@ def run(out_dir):
                             page.screenshot(path=str(out_dir/f"{route}-{theme}-{width}.png"))
                             records.append({"route":route,"theme":theme,"width":width,"overflow":overflow,
                                             "minimum_token_contrast":round(min(x["ratio"] for x in pairs if x["min"]==4.5),3)})
+                    # D655: actual HTTP reads, controlled client time only.
+                    # Exercise the refresh trigger without waiting a minute or
+                    # altering the durable fixture. One explicitly injected
+                    # transport failure must retain the previous valid report.
+                    if width in (390,1440):
+                        page.evaluate("location.hash='historico'")
+                        expect(page.locator("h1")).to_have_text("Histórico PAPER")
+                        page.locator("#trade-symbol").fill("BTC")
+                        first=page.locator("#trade-history .trade-row").first
+                        first.locator("summary").click()
+                        expect(first).to_have_attribute("open","")
+                        base_time=datetime.now(timezone.utc)
+                        page.clock.set_fixed_time(base_time+timedelta(seconds=120))
+                        n=len(trade_reads)
+                        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+                        assert len(trade_reads)==n, "focused trade reader must not trigger refresh"
+                        expect(first.locator("summary")).to_be_focused()
+                        page.locator("#workspace-heading").focus()
+                        with page.expect_response(lambda response: response.url==origin+"/api/paper-trades") as refreshed:
+                            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+                        assert refreshed.value.status==200
+                        expect(page.locator("#trade-history-refresh")).to_be_enabled()
+                        assert len(trade_reads)==n+1
+                        expect(page.locator("#trade-symbol")).to_have_value("BTC")
+                        expect(first).to_have_attribute("open","")
+                        page.locator("#workspace-heading").focus()
+                        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+                        assert len(trade_reads)==n+1
+                        page.evaluate("location.hash='entrada'")
+                        expect(page.locator("h1")).to_have_text("Indicadores")
+                        page.clock.set_fixed_time(base_time+timedelta(seconds=240))
+                        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+                        assert len(trade_reads)==n+1
+                        fail_trade[0]=True
+                        page.evaluate("location.hash='historico'")
+                        expect(page.locator("#trade-history-status")).to_contain_text("Atualização indisponível")
+                        expect(page.locator("#trade-history .trade-row")).to_have_count(2)
+                        assert len(trade_reads)==n+2
+                        fail_trade[0]=False
+                        page.locator("#trade-history-refresh").click()
+                        expect(page.locator("#trade-history-refresh")).to_be_enabled()
+                        expect(page.locator("#trade-history-status")).not_to_contain_text("Atualização indisponível")
+                        assert all(method=="GET" for method in trade_reads)
                     assert not posts,posts
                     assert sha256(profile.read_bytes()).hexdigest()==initial_profile
                     assert read_entry_control(home)==initial_control
