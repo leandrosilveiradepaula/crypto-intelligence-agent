@@ -11,6 +11,7 @@ import time
 from crypto_intelligence_agent.j3_combination_research_d520 import MAX_MATRIX_BYTES
 from crypto_intelligence_agent.j3_entry_research_d530 import MAX_BYTES as MAX_ENTRY_BYTES
 from crypto_intelligence_agent.j3_exit_research_d531 import MAX_BYTES as MAX_EXIT_BYTES
+from crypto_intelligence_agent.j3_entry_quality_d653 import MAX_BYTES as MAX_QUALITY_BYTES
 from crypto_intelligence_agent.j3_long_history_d528 import load_plan
 from crypto_intelligence_agent.j3_long_replay_d529 import run_long_replay, DEFAULT_STOPS, DEFAULT_HORIZONS
 from crypto_intelligence_agent.market_data import MarketDataError
@@ -31,6 +32,7 @@ def main(argv=None):
     p.add_argument("--entry-experiments-file",type=Path)
     p.add_argument("--exit-experiments-file",type=Path)
     p.add_argument("--strategy-names",nargs="+")
+    p.add_argument("--entry-quality-file",type=Path,help="D653 focused development-only quality comparison")
     p.add_argument("--research-max-horizon-hours",type=int,default=72,help="Explicit research cap, up to 4320 hours (180 days)")
     p.add_argument("--separate-open-mark",action="store_true")
     p.add_argument("--preserve-recent-90d",action="store_true")
@@ -70,6 +72,10 @@ def main(argv=None):
         if a.exit_experiments_file is not None:
             with a.exit_experiments_file.open("rb") as f:
                 exit_extra=f.read(MAX_EXIT_BYTES+1)
+        quality_raw=None
+        if a.entry_quality_file is not None:
+            with a.entry_quality_file.open("rb") as f:
+                quality_raw=f.read(MAX_QUALITY_BYTES+1)
         stage="history_lock"
         with owner_lock(a.directory):
             reviewed = None
@@ -83,7 +89,7 @@ def main(argv=None):
                     and a.observed_funding and a.separate_open_mark and a.target_diagnostics
                     and a.exposure_diagnostics and tuple(a.maintenance_stress_bps) == (50,100,150)
                     and a.strategy_names is not None and len(a.strategy_names) == 8
-                    and evidence_applies(plan)):
+                    and quality_raw is None and evidence_applies(plan)):
                 stage="reviewed_development_preflight"
                 readiness=reviewed_preflight_from_disk(a.directory,plan,lambda:time.time_ns()//1_000_000)
                 require_review(readiness["status"] in ("ready",READY))
@@ -96,6 +102,7 @@ def main(argv=None):
                 confirm_frozen_hypotheses=a.confirm_frozen_hypotheses,
                 entry_experiments_raw=extra,exit_experiments_raw=exit_extra,
                 strategy_names=a.strategy_names,
+                entry_quality_raw=quality_raw,
                 research_max_horizon_hours=a.research_max_horizon_hours,
                 target_diagnostics=a.target_diagnostics,
                 separate_open_mark=a.separate_open_mark,
