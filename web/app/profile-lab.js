@@ -659,7 +659,15 @@ function applyTradeCostMode(repaint){
   if(!includeTradeCosts&&filter.value==="pending")filter.value="all";
   if(!includeTradeCosts){costScenario=null;$("cost-scenario").hidden=true;}
   if(!repaint)return;
-  if(tradeDashboard)renderTradeDashboard();
+  if(tradeDashboard){
+    renderTradeDashboard();
+    if(tradeRefreshFailed){
+      const message="Atualização indisponível. Última leitura validada: "+tradeDate(tradeDashboard.observed_at_ms)+". Dados podem estar desatualizados.";
+      $("trade-dashboard-status").textContent=message;$("trade-finance-status").textContent=message;
+    }else if(tradeSnapshotStale){
+      tradeSnapshotStale=false;markTradeSnapshotChanged();
+    }
+  }
   if(cachedSessionPositions){
     showPositions("paper-position-rows",cachedSessionPositions.filter(p=>p.status!=="CLOSED"),"Nenhuma posição PAPER em aberto.");
     showPositions("paper-recent-closed-rows",cachedSessionPositions.filter(p=>p.status==="CLOSED"),"Nenhuma operação encerrada na janela recente.");
