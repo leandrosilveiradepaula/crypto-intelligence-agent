@@ -214,13 +214,19 @@ def load_btc(home,plan,start,end,warmup):
     bars=read_window(home,plan,"BTCUSDT","1h",warm_start,end,allow_gaps=True)
     return btc_returns(bars),bars_digest(bars)
 
+def mark_read_start(start,launch):
+    # D597 accepts marks from the first complete hourly launch boundary.
+    # Signals are hourly, so no admissible entry precedes this boundary.
+    return max(start,((launch+HOUR_MS-1)//HOUR_MS)*HOUR_MS)
+
 def run_symbol(home,plan,symbol,launch,*,start,end,market,settings,warmup,terms,stops):
     warm_start=max(plan.cutoff_ms-390*DAY,start-max(24,warmup)*HOUR_MS)
     hourly=read_window(home,plan,symbol,"1h",warm_start,end,allow_gaps=True)
     finer=read_window(home,plan,symbol,"5m",start,end,allow_gaps=True)
     trade={b.open_time_ms:b for b in finer}
     good_hours={b.open_time_ms for b in hourly if b.open_time_ms>=start and refine_hourly_path((b,),{symbol:trade}) is not None}
-    mark_start=max(start,((launch+FIVE_MS-1)//FIVE_MS)*FIVE_MS)
+    fine_start=max(start,((launch+FIVE_MS-1)//FIVE_MS)*FIVE_MS)
+    mark_start=mark_read_start(start,launch)
     raw=read_derivatives_window(home,plan,"mark-5m",symbol,mark_start,end,review_preperiod_mark=True) if mark_start<end else {"rows":(),"query_coverage_complete":False}
     marks={row[0]:(row[0],*(D(v) for v in row[1:])) for row in raw["rows"]}
     signals,eligible=signal_lists(hourly,market,plan,settings,warmup,start,end)
@@ -233,7 +239,7 @@ def run_symbol(home,plan,symbol,launch,*,start,end,market,settings,warmup,terms,
     return {"symbol":symbol,"eligible_symbol_hours":eligible,"hourly_sha256":bars_digest(hourly),
         "trade_sha256":bars_digest(finer),"fine_bars":len(finer),"mark_bars":len(marks),
         "mark_sha256":sha256(json.dumps(raw["rows"],separators=(",",":")).encode()).hexdigest(),
-        "expected_fine_bars":max(0,(end-mark_start)//FIVE_MS),
+        "expected_fine_bars":max(0,(end-fine_start)//FIVE_MS),
         "mark_query_complete":raw["query_coverage_complete"],"corroborated_hours":len(good_hours),"cells":cells}
 
 def aggregate(reports):

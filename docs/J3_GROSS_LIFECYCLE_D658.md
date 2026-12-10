@@ -9,3 +9,7 @@ Executar script scripts.run_j3_annual_lifecycle_d658 com contrato explicitamente
 ## Candidata do seletor de custos
 
 Projeção bruta exata D649 no servidor, reconciliada por posição/ativo/curva/acertos; seletor local persistido por navegador, padrão sem custos, sem POST nem alteração de perfil/ledger. Os KPIs, histórico/filtros, detalhes realizados e curva usam o mesmo modo; contabilidade detalhada de banca/funding e cenários de custos exigem ligar o seletor. Não fingir PnL de saldo aberto. Preservar taxas originais no diário e o relatório líquido. QA técnica e aceite visual da candidata ainda necessários; sem publicação. A mudança de visualização é independente do replay, que fixa taxas, slippage e funding em zero no contrato. O painel em execução não foi modificado.
+
+### Recuperação de execução (10/12)
+
+Job ba3969440e4d401a9ec948005c57d9ce exit1 após 21/49 shards válidos. D597 exige arredondar launch para a primeira hora completa, não para 5m. Corrigir somente leitura de marks; sinais já horários não podem entrar antes da primeira hora completa após launch. --reuse-verified-prefix aceita unicamente contrato anterior head63ebcfb73d03e36593c71504f37f62a0373963e1, mesmas entradas/termos/dados, grid conferido, apenas símbolos cuja fronteira de 5m anterior e 1h corrigida são idênticas. Relatórios antigos preservados, novos shards têm digest do original e do contrato anterior, sem falsificar SHA de execução. Símbolos incompatíveis não reaproveitados. Sem nova coleta ou alteração PAPER.

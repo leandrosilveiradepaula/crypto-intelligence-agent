@@ -4,7 +4,7 @@ import argparse,hashlib,json,os,sys,tempfile,time,subprocess
 from dataclasses import asdict
 from decimal import Decimal as D, localcontext
 from pathlib import Path
-from crypto_intelligence_agent.j3_annual_lifecycle_d658 import Terms,load_btc,run_symbol,aggregate,CTX
+from crypto_intelligence_agent.j3_annual_lifecycle_d658 import Terms,load_btc,run_symbol,aggregate,CTX,mark_read_start,FIVE_MS,ORDERS
 from crypto_intelligence_agent.j3_long_history_d528 import load_plan,DAY
 from crypto_intelligence_agent.j3_long_replay_d529 import make_policies
 from crypto_intelligence_agent.paper_profile_d487 import snapshot
@@ -15,6 +15,7 @@ from crypto_intelligence_agent.market_data import DataValidationError
 
 ROOT=Path(__file__).resolve().parents[1]
 PLAN="bb9a1bf5e8f69ad82f4d10f230245cdd9651d7c582ce9f6ea9a9b67256e84616"
+COMPATIBLE_PREFIX_HEAD="63ebcfb73d03e36593c71504f37f62a0373963e1"
 def raw(x):return json.dumps(x,default=str,sort_keys=True,separators=(",",":"),allow_nan=False).encode()
 def digest(x):return hashlib.sha256(raw(x)).hexdigest()
 def publish(path,d):
@@ -51,6 +52,7 @@ def main(argv=None):
     p.add_argument("--strategies",nargs="+",required=True)
     p.add_argument("--budget-seconds",type=int,default=600)
     p.add_argument("--summary-only",action="store_true")
+    p.add_argument("--reuse-verified-prefix",type=Path,help="Explicit original D658 prefix, compatible mark boundaries only")
     a=p.parse_args(argv)
     if os.name!="posix" or os.getuid()==0 or os.getuid()!=os.geteuid() or not 60<=a.budget_seconds<=3600:
         raise DataValidationError("D658 non-root private bounded job")
@@ -92,6 +94,28 @@ def main(argv=None):
             if sha!=cid or digest(prior)!=cid:raise DataValidationError("D658 contract changed")
         elif a.summary_only:raise DataValidationError("D658 missing contract")
         else:publish(cp,contract)
+        if a.reuse_verified_prefix is not None and not a.summary_only:
+            source=_private_directory(a.reuse_verified_prefix)
+            if source==home or source.resolve()==home.resolve() or not source.name.startswith("d658-"):
+                raise DataValidationError("D658 separate compatible prefix")
+            prior,prior_sha=read(source/"contract.json")
+            expected_prior={**contract,"code_sha":COMPATIBLE_PREFIX_HEAD}
+            if digest(expected_prior)!=prior_sha or digest(prior)!=prior_sha:
+                raise DataValidationError("D658 incompatible source contract")
+            for symbol,launch in members:
+                old=source/(symbol+".json");new=home/(symbol+".json")
+                if not old.exists() or new.exists() or new.is_symlink():continue
+                if max(start,((launch+FIVE_MS-1)//FIVE_MS)*FIVE_MS)!=mark_read_start(start,launch):
+                    continue
+                report,old_sha=read(old)
+                expected={(n,x,o) for n in a.strategies for x in stops for o in ORDERS}
+                found={(c["strategy"],c["stop_bps"],c["order"]) for c in report["cells"]}
+                if (report["contract_sha256"]!=prior_sha or report["symbol"]!=symbol
+                        or len(report["cells"])!=len(expected) or found!=expected):
+                    raise DataValidationError("D658 incompatible prefix shard")
+                report.update(contract_sha256=cid,reused_from_contract_sha256=prior_sha,reused_from_report_sha256=old_sha)
+                publish(new,report)
+                print(json.dumps({"reused":symbol,"source_sha256":old_sha}),flush=True)
         done=[]
         pending=[]
         for s,l in members:

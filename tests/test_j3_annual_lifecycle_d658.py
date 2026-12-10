@@ -2,7 +2,7 @@
 from decimal import Decimal as D
 from dataclasses import replace
 from unittest import TestCase
-from crypto_intelligence_agent.j3_annual_lifecycle_d658 import Terms,Position,replay_signals,aggregate
+from crypto_intelligence_agent.j3_annual_lifecycle_d658 import Terms,Position,replay_signals,aggregate,mark_read_start
 from crypto_intelligence_agent.j3_intrahour_replay_d518 import FIVE_MS
 from crypto_intelligence_agent.j3_long_history_d528 import HOUR_MS
 from crypto_intelligence_agent.market_data import DataValidationError
@@ -69,3 +69,8 @@ class LifecycleTests(TestCase):
         self.assertEqual(res["opportunities"],2)
         self.assertEqual(res["occupied"],1)
         self.assertEqual(res["unavailable"],0)
+
+    def test_launch_mark_read_boundary_matches_hourly_signals(self):
+        self.assertEqual(mark_read_start(T,T-FIVE_MS),T)
+        self.assertEqual(mark_read_start(T,T+FIVE_MS),T+HOUR_MS)
+        self.assertEqual(mark_read_start(T,T+HOUR_MS),T+HOUR_MS)
