@@ -124,6 +124,7 @@ section[aria-labelledby="annual-title"]{overflow-wrap:anywhere}#annual-rows deta
 .shell-brand{font-size:var(--font-body);font-weight:650;letter-spacing:-.015em;color:var(--text)}
 .shell-tools{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
 .pill{border:var(--stroke);background:var(--surface);color:var(--muted);font-size:var(--font-small);border-radius:var(--pill-radius);font-weight:600;padding:var(--s1) var(--s2)}
+ #trade-include-costs-label{display:inline-flex;align-items:center;gap:var(--s1);min-height:var(--touch);font-size:var(--font-small);color:var(--text);white-space:normal}#trade-include-costs-label input{width:18px;height:18px;flex:none;margin:0;accent-color:var(--accent)}
 #theme-toggle{font-size:var(--font-small);padding:var(--s2) var(--s3);background:var(--card);color:var(--text);border-color:var(--control)}
 .workspace-heading{display:flex;flex-direction:column;gap:var(--s1);padding:var(--s4) 0 var(--s2)}
 .workspace-heading h1{width:fit-content;max-width:100%;overflow-wrap:anywhere}
@@ -244,8 +245,8 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 <a class="rail-link" data-primary-route="laboratorio" href="#laboratorio" title="Pesquisa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d='M9 3h6M10 3v7L5 18a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V3M8 15h8'/></svg><span>Pesquisa</span></a>
 </nav>
 <main>
-<header class="shell-top"><span class="shell-brand">Crypto Intelligence Agent</span><div class="shell-tools"><span class="pill">PAPER · SEM ORDENS</span><button id="theme-toggle" type="button" aria-pressed="false">Tema escuro</button></div></header>
-<div class="workspace-heading"><h1 id="workspace-heading" tabindex="-1">Operação PAPER</h1><p id="workspace-description">Acompanhe posições, histórico e controle de novas entradas.</p></div>
+<header class="shell-top"><span class="shell-brand">Crypto Intelligence Agent</span><div class="shell-tools"><span class="pill">PAPER · SEM ORDENS</span><label id="trade-include-costs-label"><input type="checkbox" id="trade-include-costs" aria-describedby="trade-cost-mode-description"> Incluir custos</label><button id="theme-toggle" type="button" aria-pressed="false">Tema escuro</button></div></header>
+<p id="trade-cost-mode-description" class="muted" hidden>Modo bruto: não desconta taxas, slippage ou funding; os custos registrados são preservados.</p><div class="workspace-heading"><h1 id="workspace-heading" tabindex="-1">Operação PAPER</h1><p id="workspace-description">Acompanhe posições, histórico e controle de novas entradas.</p></div>
 <nav class="context-nav" data-context="operations" aria-label="Telas de operação"><a href="#posicoes" data-context-route="posicoes">Visão geral</a><a href="#historico" data-context-route="historico">Histórico</a></nav>
 <nav class="context-nav" data-context="decisions" aria-label="Telas de decisões"><a href="#diagnostico" data-context-route="diagnostico">Último ciclo</a><a href="#avaliacao-historica" data-context-route="avaliacao-historica">Avaliação histórica</a></nav>
 <nav class="context-nav" data-context="strategy" aria-label="Telas de estratégia"><a href="#entrada" data-context-route="entrada">Indicadores</a><a href="#saidas" data-context-route="saidas">Saídas</a><a href="#carteira" data-context-route="carteira">Risco</a></nav>
@@ -293,7 +294,7 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 </section>
 <section id="historico" class="card" data-workspace-panel="historico" aria-label="Histórico PAPER">
 <div class="workspace-toolbar"><div><h2>Todas as operações</h2><p>Entradas, saídas e resultados de posições reais do diário simulado, não intenções.</p></div><button type="button" id="trade-history-refresh" class="secondary">Atualizar resultados</button></div>
-<div class="trade-filters"><label>Ativo<input id="trade-symbol" type="search" placeholder="Ex.: BTCUSDT" autocomplete="off"></label><label>Resultado<select id="trade-outcome"><option value="all">Todos</option><option value="winner">Lucro pré-funding</option><option value="loser">Prejuízo pré-funding</option><option value="flat">Neutro pré-funding</option><option value="active">Em aberto / parcial</option><option value="pending">Encerrada, funding pendente</option></select></label><label>Direção<select id="trade-side"><option value="all">Todas</option><option value="LONG">LONG</option><option value="SHORT">SHORT</option></select></label><label>Período<select id="trade-period"><option value="all">Todo o histórico</option><option value="1">Últimas 24 horas</option><option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option></select></label></div>
+<div class="trade-filters"><label>Ativo<input id="trade-symbol" type="search" placeholder="Ex.: BTCUSDT" autocomplete="off"></label><label>Resultado<select id="trade-outcome"><option value="all">Todos</option><option value="winner">Lucro</option><option value="loser">Prejuízo</option><option value="flat">Neutro</option><option value="active">Em aberto / parcial</option><option value="pending">Encerrada, funding pendente</option></select></label><label>Direção<select id="trade-side"><option value="all">Todas</option><option value="LONG">LONG</option><option value="SHORT">SHORT</option></select></label><label>Período<select id="trade-period"><option value="all">Todo o histórico</option><option value="1">Últimas 24 horas</option><option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option></select></label></div>
 <p id="trade-history-status" role="status" aria-live="polite" class="muted">Carregando diário completo…</p>
 <div id="trade-history" class="trade-ledger" aria-label="Histórico completo de operações"></div>
 <div class="actions trade-pagination"><button id="trade-prev" class="secondary" disabled>Anterior</button><button id="trade-next" class="secondary" disabled>Próxima</button></div>
@@ -334,10 +335,11 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 </div>
 <section id="financeiro" class="card" data-workspace-panel="financeiro" aria-label="Financeiro do histórico completo PAPER">
 <div class="workspace-toolbar"><div><h2>Resultado do diário completo</h2><p>Valores condicionais PAPER; não são saldo ou execução na corretora.</p></div></div>
-<section aria-labelledby="trade-finance-title"><div class="workspace-toolbar"><h3 id="trade-finance-title">Resultado por ativo</h3><button type="button" id="trade-finance-refresh" class="secondary">Atualizar resultados</button></div><p id="trade-finance-status" class="muted" role="status" aria-live="polite">Carregando diário completo…</p><p class="muted">Posições encerradas · resultado após taxas e slippage, antes do funding.</p><div id="trade-asset-results" class="trade-asset-results"></div><h3 class="history-section">Evolução acumulada das operações encerradas</h3><p class="muted">Por data de fechamento, antes do funding. Não é saldo de conta nem curva de equity intrabar.</p><div id="trade-curve" class="trade-curve"></div></section><h3 class="history-section">Cenário de banca e risco</h3>
+<section aria-labelledby="trade-finance-title"><div class="workspace-toolbar"><h3 id="trade-finance-title">Resultado por ativo</h3><button type="button" id="trade-finance-refresh" class="secondary">Atualizar resultados</button></div><p id="trade-finance-status" class="muted" role="status" aria-live="polite">Carregando diário completo…</p><p id="trade-asset-mode" class="muted">Posições encerradas · resultado bruto, sem custos.</p><div id="trade-asset-results" class="trade-asset-results"></div><h3 class="history-section">Evolução acumulada das operações encerradas</h3><p id="trade-curve-mode" class="muted">Por data de fechamento, no modo bruto. Não é saldo de conta nem curva de equity intrabar.</p><div id="trade-curve" class="trade-curve"></div></section><p id="finance-gross-accounting-note" class="muted">Ative “Incluir custos” para consultar a contabilidade de banca, risco e funding registrados.</p><section id="finance-accounting" hidden aria-label="Contabilidade com custos"><h3 class="history-section">Cenário de banca e risco com custos registrados</h3>
 <div class="finance-query"><label>Banca de referência (USDT)<input id="finance-bankroll" inputmode="decimal" placeholder="Ex.: 200"></label><button type="button" id="finance-refresh">Consultar financeiro completo</button></div>
 <div id="finance-metrics" aria-label="Totais financeiros do diário"></div>
 <p id="finance-status" class="muted" role="status" aria-live="polite">Nenhuma leitura completa solicitada.</p>
+</section>
 </section>
 <section id="diagnostico" class="card" data-workspace-panel="diagnostico" aria-label="Diagnóstico de decisões PAPER">
 <h2>Visão do robô: por que não abriu uma posição?</h2>
@@ -405,7 +407,7 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 <h2>Margem, alvos e saídas parciais</h2>
 <p>Os alvos abaixo são expressos em <strong>retorno bruto percentual sobre a margem</strong> da simulação. Novos valores são convertidos para a distância do preço em bps, arredondada para até seis casas decimais. Exemplo: em 50x, 50% sobre a margem corresponde aproximadamente a 1% de movimento favorável do ativo, antes de custos.</p>
 <div class="grid">
-<label>Margem por posição (USDT)<input id="p-margin_quote" inputmode="decimal" value="5"></label>
+<label>Valor investido por operação (USDT)<input id="p-margin_quote" inputmode="decimal" value="5"></label>
 <label>Alavancagem novas posições<input id="p-leverage" type="number" min="1" max="100" value="50"></label>
 <label>Stop bruto (% sobre margem)<input id="p-stop_roi" inputmode="decimal" value="25"></label>
 <label>Quantidade de alvos<select id="p-target-count"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option></select></label>
@@ -458,8 +460,8 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 </fieldset>
 </section>
 <section id="carteira" class="card" data-workspace-panel="carteira" aria-label="Orçamento opcional da carteira PAPER">
-<h2>Orçamento de carteira</h2>
-<p>Limites opcionais de referência para admissão e preenchimento de novas posições. Não são saldo nem margem disponível na corretora. Os limites existentes continuam valendo.</p>
+<h2>Banca compartilhada · margem cruzada</h2>
+<p>Limites de referência para novas posições PAPER, sem limitar a perda à margem inicial de cada operação. Não são saldo nem margem disponível na corretora. Os limites existentes continuam valendo.</p>
 <label class="check"><input type="checkbox" id="p-budget-enabled"> Habilitar orçamento de carteira para próximas sessões PAPER</label>
 <div class="grid" id="budget-fields" hidden>
 <label>Banca de referência (USDT)<input id="p-budget-reference_bankroll_quote" inputmode="decimal" placeholder="Defina a banca" disabled></label>
@@ -467,9 +469,10 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 <label>Máximo de drawdown de referência (USDT)<input id="p-budget-max_reference_drawdown_quote" inputmode="decimal" disabled></label>
 <label>Exposição direcional líquida absoluta (USDT nocionais)<input id="p-budget-max_abs_directional_exposure_quote" inputmode="decimal" disabled></label>
 <label>Reserva para funding (USDT)<input id="p-budget-funding_reserve_quote" inputmode="decimal" disabled></label>
+<label>Manutenção Cross hipotética (bps, opcional)<input id="p-budget-cross_maintenance_bps" inputmode="decimal" placeholder="Ex.: 50 = 0,5%" disabled></label>
 </div>
 <p id="budget-preview" class="notice" role="status" aria-live="polite">Orçamento adicional desativado.</p>
-<p class="muted">O cálculo usa fluxo realizado, marcas causais e custos; não usa ganhos não realizados para financiar novas entradas. Defina todos os valores explicitamente. Nenhum limite adicional é ativado automaticamente.</p>
+<p class="muted">O cálculo usa fluxo realizado, marcas causais e custos; não usa ganhos não realizados para financiar novas entradas. Com manutenção informada, soma a manutenção de todas as posições e usa a maior reserva entre margem inicial remanescente e nominal marcado/alavancagem. É uma hipótese de admissão PAPER, não liquidação da Bybit. Saídas protetoras permanecem independentes. Nenhum limite é ativado automaticamente.</p>
 </section>
 
 <section id="avaliacao-historica" class="card" data-workspace-panel="avaliacao-historica">
@@ -500,7 +503,42 @@ footer{border-top:var(--stroke);margin-top:var(--s4);padding:var(--s3) 0;color:v
 <div id="compare-results" class="results" aria-live="polite"></div>
 </section>
 <section id="laboratorio" class="card" data-workspace-panel="laboratorio" aria-label="Pesquisa de combinações de indicadores">
-<h2>Pesquisa de combinações</h2>
+<section aria-labelledby="cross-title">
+<h2 id="cross-title">Benchmark anual · margem cruzada</h2>
+<p>Uma banca compartilhada por todas as operações de cada cenário. Configure e salve sem mudar o PAPER em execução. Salvar não inicia simulação. O pedido de execução fica separado e só é habilitado após o aceite funcional.</p>
+<p class="notice">Histórico de 365 dias · velas de entrada de 1h · acompanhamento de 5 minutos até o desfecho ou fim dos dados disponíveis, sem prazo artificial.</p>
+<div class="grid"><label>Banca inicial (USDT)<input id="cross-bankroll" inputmode="decimal" placeholder="Ex.: 200"></label>
+<label>Valor investido por operação (USDT)<input id="cross-invested" inputmode="decimal" value="1"></label>
+<label>Alavancagem (x)<input id="cross-leverage" type="number" min="1" max="100" value="50"></label>
+<label>Manutenção hipotética (% do nominal atual)<input id="cross-maintenance" inputmode="decimal" value="0.5"></label></div>
+<p id="cross-capital-preview" class="muted" aria-live="polite"></p>
+<fieldset class="indicator-family"><legend>Quatro parciais</legend>
+<div class="grid"><div class="indicator-slot"><strong>Parcial 1</strong><label>Movimento favorável do preço (%)<input id="cross-target-1" inputmode="decimal" value="1.5"></label><label>Percentual da posição inicial (%)<input id="cross-partial-1" inputmode="decimal" value="25"></label></div><div class="indicator-slot"><strong>Parcial 2</strong><label>Movimento favorável do preço (%)<input id="cross-target-2" inputmode="decimal" value="3"></label><label>Percentual da posição inicial (%)<input id="cross-partial-2" inputmode="decimal" value="25"></label></div><div class="indicator-slot"><strong>Parcial 3</strong><label>Movimento favorável do preço (%)<input id="cross-target-3" inputmode="decimal" value="5"></label><label>Percentual da posição inicial (%)<input id="cross-partial-3" inputmode="decimal" value="25"></label></div><div class="indicator-slot"><strong>Parcial 4</strong><label>Movimento favorável do preço (%)<input id="cross-target-4" inputmode="decimal" value="10"></label><label>Percentual da posição inicial (%)<input id="cross-partial-4" inputmode="decimal" value="25"></label></div></div></fieldset>
+<fieldset class="indicator-family"><legend>Gestão da posição</legend>
+<label>Modo de saída<select id="cross-mode"><option value="normal">Tradicional / sem stop</option><option value="recovery">3X — recuperação por novo sinal</option></select></label>
+<div id="cross-normal-stops"><label>Stops sobre o preço (%) — separados por espaço<input id="cross-stops" value="4 5 6 sem" aria-describedby="cross-stop-help"></label></div>
+<div id="cross-recovery-fields" class="grid" hidden>
+<label>Multiplicador do reforço<input id="cross-recovery-multiplier" inputmode="decimal" value="3"></label>
+<label>Stop após reforço (% do preço do reforço)<input id="cross-recovery-stop" inputmode="decimal" placeholder="Informe o percentual"></label>
+</div>
+<p class="muted" id="cross-recovery-help" hidden>Sem stop inicial. Reforço único em novo sinal na mesma direção, apenas enquanto negativa e com margem disponível. As quatro parciais permanecem antes do reforço; depois, saída integral no zero a zero do ciclo, com stop de proteção.</p>
+</fieldset>
+<p class="muted" id="cross-stop-help">Use “sem” para incluir o cenário sem stop. Em margem cruzada, a perda pode superar o valor investido na operação. O risco é calculado sobre a conta.</p>
+<fieldset class="indicator-family"><legend>Custos no benchmark</legend><label class="check"><input type="checkbox" id="cross-costs"> Incluir custos</label><p class="muted">Desativado: taxas, slippage e funding iguais a zero. Ativado: taxas e slippage informados, funding histórico observado (não settlement confirmado).</p>
+<div class="grid" id="cross-cost-fields" hidden><label>Taxa de entrada (bps)<input id="cross-entry-fee" inputmode="decimal" value="6"></label><label>Taxa de saída (bps)<input id="cross-exit-fee" inputmode="decimal" value="6"></label><label>Slippage de entrada (bps)<input id="cross-entry-slip" inputmode="decimal" value="3"></label><label>Slippage de saída (bps)<input id="cross-exit-slip" inputmode="decimal" value="3"></label></div></fieldset>
+<fieldset class="indicator-family"><legend>Estratégias de entrada a comparar</legend>
+<p>Edite os parâmetros na tela <a href="#entrada">Indicadores</a> e adicione as combinações desejadas sem salvar o perfil ativo. Escolha explicitamente quais entram no benchmark.</p>
+<label class="check"><input type="checkbox" id="cross-breakout"> Rompimento de máximas/mínimas com filtros de tendência, volatilidade, volume e força relativa ao BTC</label>
+<label class="check"><input type="checkbox" id="cross-ema"> Cruzamento das três médias exponenciais de referência, com força relativa ao BTC</label>
+<div id="cross-custom-profiles" class="results"></div>
+</fieldset>
+<div class="actions"><button type="button" id="cross-save">Salvar configuração de benchmark</button><button type="button" id="cross-refresh" class="secondary">Consultar configurações e resultados</button><button type="button" id="cross-run" class="secondary" disabled>Solicitar execução do benchmark</button></div>
+<p id="cross-status" class="muted" role="status" aria-live="polite">Nenhum benchmark iniciado por esta tela.</p>
+<label>Configurações salvas<select id="cross-saved"><option value="">Nenhuma selecionada</option></select></label>
+<div id="cross-results" class="results" aria-live="polite"></div>
+</section>
+<hr>
+<h2>Pesquisa de combinações (amostra curta anterior)</h2>
 <p>Compare as matrizes prontas ou monte suas próprias combinações na seção Indicadores. Use a amostra horária arquivada agora ou os 5 minutos complementares já salvos. Não é a pesquisa anual congelada. Usa saídas fixas, sem o trailing opcional do PAPER. Nenhum GET de mercado, alteração de estratégia ou ordem.</p>
 <div class="grid"><label>Matriz de pesquisa<select id="matrix-preset"><option value="original">Original (25 estratégias)</option><option value="swing">Swing / RSI no gatilho (18 estratégias)</option><option value="rsi_filter">RSI somente filtro (20 estratégias)</option><option value="custom">Minhas combinações</option></select></label>
 <label>Stop de pesquisa (bps; 100 = 1%)<input id="matrix-stop" type="number" min="1" max="1000" step="1" placeholder="Usar perfil salvo"></label></div>

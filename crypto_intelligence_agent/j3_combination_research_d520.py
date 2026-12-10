@@ -56,9 +56,9 @@ def _slots(periods):
         MovingAverageSlot(False, 2) for _ in range(3-len(periods)))
 
 
-def parse_matrix(raw: bytes) -> tuple[tuple[int, int, int], tuple, dict]:
+def parse_matrix(raw: bytes, *, allow_empty=False) -> tuple[tuple[int, int, int], tuple, dict]:
     """A versioned editable hypothesis list; no saved PAPER configuration changes."""
-    if type(raw) is not bytes or not 2 <= len(raw) <= MAX_MATRIX_BYTES:
+    if type(allow_empty) is not bool or type(raw) is not bytes or not 2 <= len(raw) <= MAX_MATRIX_BYTES:
         raise DataValidationError("D520 bounded matrix file required")
     try:
         doc = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
@@ -66,7 +66,7 @@ def parse_matrix(raw: bytes) -> tuple[tuple[int, int, int], tuple, dict]:
         raise DataValidationError("D520 invalid matrix JSON") from exc
     if (type(doc) is not dict or set(doc) != {"schema", "ema_reference_periods", "profiles"}
             or doc["schema"] != MATRIX_SCHEMA or type(doc["profiles"]) is not list
-            or not 1 <= len(doc["profiles"]) <= 24):
+            or not (0 if allow_empty else 1) <= len(doc["profiles"]) <= 24):
         raise DataValidationError("D520 explicit 1..24 profile matrix required")
     ref = _periods(doc["ema_reference_periods"], min_count=3)
     labels = {"breakout": "Rompimento + FR", "ema_cross": "EMA legado " + "/".join(map(str, ref)) + " + FR"}
