@@ -235,6 +235,7 @@ def main(argv=None):
                 require(parent.state["status"]=="data_end" and parent.state["positions"]
                         and parent.state["next_at"]>=parent.entry_end,"parent has no resumable open cycles")
                 validate_successor(base,plan,start=parent.state["next_at"],expected=a.successor_plan_sha256)
+                require(plan.cohort_sha256==base.cohort_sha256,"successor cohort digest changed")
                 rev=snapshot(job/"policy.json")["revision"]
                 require(rev==d["policy_revision"],"frozen policy changed")
                 owner=read_owner_paper_policy(job/"policy.json")

@@ -902,14 +902,15 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
         if self.path == "/api/paper-entry-control":
             return self._post_entry_control()
         run_request=re.fullmatch(r"/api/cross-benchmarks/(d660-[a-f0-9]{32})/request-run",self.path)
-        if self.path not in ("/api/profile","/api/combination-research","/api/cross-benchmarks") and not run_request:
+        follow_request=re.fullmatch(r"/api/cross-benchmarks/(d660-[a-f0-9]{32})/request-followup",self.path)
+        if self.path not in ("/api/profile","/api/combination-research","/api/cross-benchmarks") and not run_request and not follow_request:
             return self._respond(405, {"status":"profile_or_research_only"})
         host = self.headers.get("Host")
         if (self.headers.get("Origin") != f"http://{host}"
                 or self.headers.get("X-CIA-Paper-Profile") != "1"
                 or self.headers.get("Content-Type") != "application/json"):
             return self._respond(403, {"status":"same_origin_json_required"})
-        if self.path=="/api/cross-benchmarks" or run_request:
+        if self.path=="/api/cross-benchmarks" or run_request or follow_request:
             queue=type(self).cross_benchmark_queue
             if queue is None:return self._respond(503,{"status":"cross_benchmark_disabled","orders_sent":False})
             try:
@@ -920,6 +921,9 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
                 if run_request:
                     if not queue.execution_enabled:return self._respond(403,{"status":"cross_execution_not_enabled","orders_sent":False})
                     return self._respond(202,queue.request_run(run_request.group(1),data))
+                if follow_request:
+                    if not queue.execution_enabled:return self._respond(403,{"status":"cross_execution_not_enabled","orders_sent":False})
+                    return self._respond(202,queue.request_followup(follow_request.group(1),data))
                 return self._respond(201,queue.save(data))
             except (MarketDataError,OSError,ValueError,KeyError,TypeError,ArithmeticError,RecursionError):
                 return self._respond(400,{"status":"cross_benchmark_config_rejected","orders_sent":False})

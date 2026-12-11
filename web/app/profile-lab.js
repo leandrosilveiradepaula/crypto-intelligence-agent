@@ -1816,6 +1816,35 @@ function renderCrossReport(d){
           tradeEl("p",null,"Resultado acumulado das encerradas "+crossMoney(f.closed_net_quote)+" · patrimônio "+crossMoney(f.equity_quote)),
           tradeEl("p","muted","Observado até "+new Date(f.processed_until_ms).toLocaleString("pt-BR")+" · novos ciclos: 0"));
       }
+      const control=v.followup_control;
+      if(control?.request){
+        const state=control.request.dispatch.state;
+        section.append(tradeEl("p","muted",state==="failed"||state==="no_progress"||state==="unconfirmed"?
+          "Pedido interrompido. Requer revisão; não será repetido automaticamente.":"Continuação solicitada, aguardando executor."));
+      }else if(control?.sources?.length){
+        const label=tradeEl("label",null,"Fonte posterior registrada");
+        const select=document.createElement("select");
+        for(const s of control.sources)select.append(new Option("Até "+new Date(s.cutoff_ms).toLocaleDateString("pt-BR",{timeZone:"UTC"})+" UTC · "+s.source_plan_sha256.slice(0,10),s.source_plan_sha256));
+        label.append(select);
+        const button=tradeEl("button","secondary","Solicitar continuação");button.type="button";
+        button.disabled=!d.execution_enabled;
+        button.addEventListener("click",async()=>{
+          if(crossBusy||!d.execution_enabled)return;
+          const s=control.sources.find(x=>x.source_plan_sha256===select.value);
+          if(!s||!window.confirm("Continuar somente ciclos já admitidos com esta fonte local? Nenhuma nova entrada ou ordem real."))return;
+          crossBusy=true;button.disabled=true;
+          try{
+            const response=await getJson("/api/cross-benchmarks/"+d.id+"/request-followup",{method:"POST",headers:{"Content-Type":"application/json","X-CIA-Paper-Profile":"1"},body:JSON.stringify({
+              strategy:v.strategy,stop_bps:v.stop_bps,order:v.order,original_summary_sha256:v.summary_sha256,
+              parent_summary_sha256:s.parent_summary_sha256,source_plan_sha256:s.source_plan_sha256,confirmed:true})});
+            renderCrossReport(response);
+          }catch(e){status.textContent="Continuação não confirmada: "+e.message;}
+          finally{crossBusy=false;button.disabled=!d.execution_enabled;}
+        });
+        section.append(label,button,tradeEl("p","muted","Fonte local registrada; cobertura será conferida no processamento. Sem novos ciclos."));
+      }else if(follow.status==="not_started"||follow.status==="open_after_followup"){
+        section.append(tradeEl("p","muted","Nenhuma fonte posterior elegível registrada."));
+      }
       row.append(section);
     }
     root.append(row);

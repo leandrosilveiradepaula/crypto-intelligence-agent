@@ -193,6 +193,10 @@ class CrossBenchmarkQueue:
         require(self._run_receipt(path,d) is not None,"run request required")
         return path,d
 
+    def request_followup(self,job,data):
+        from .j3_cross_followup_requests_d663 import save_request
+        return save_request(self,job,data)
+
     def status(self,job):
         require(type(job) is str and NAME.fullmatch(job) is not None,"draft id")
         root=self._root()
@@ -241,6 +245,10 @@ class CrossBenchmarkQueue:
                     result["rows"].append({"strategy":n,"label":d["labels"][n],"stop_bps":stop,"order":order,
                         "summary_sha256":h,"full_entry_window_processed":row["full_entry_window_processed"],
                         **row["summary"],"followup":followup})
+        from .j3_cross_followup_requests_d663 import registered_sources,available_for_row
+        sources=registered_sources(self.policy.parent.parent) if any(r["followup"]["eligible"] for r in result["rows"]) else []
+        for row in result["rows"]:
+            row["followup_control"]=available_for_row(self.policy.parent.parent,path,row,sources)
         result["completed"]=len(result["rows"])
         if result["completed"]==result["expected"]:result["status"]="finished_scenarios"
         elif (path/"scenarios").exists():result["status"]="scenario_work_incomplete"
