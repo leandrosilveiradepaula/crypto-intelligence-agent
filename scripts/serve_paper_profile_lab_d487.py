@@ -700,6 +700,16 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
                     funding_directory=type(self).funding_evidence_directory,include_trade_dashboard=True))
             except (MarketDataError,OSError,ValueError,TypeError,ArithmeticError,KeyError):
                 return self._respond(503,{"status":"paper_trades_unavailable","orders_sent":False})
+        if self.path=="/api/paper-cross-reference":
+            path=type(self).paper_session_directory
+            policy=type(self).paper_file
+            if path is None or policy is None:
+                return self._respond(503,{"status":"cross_reference_disabled","orders_sent":False})
+            from crypto_intelligence_agent.j4_cross_paper_reference_d663 import read_cross_reference
+            try:
+                return self._respond(200,read_cross_reference(paper_directory=path,policy_file=policy))
+            except (MarketDataError,OSError,ValueError,TypeError,ArithmeticError,KeyError):
+                return self._respond(503,{"status":"cross_reference_unavailable","orders_sent":False})
         if self.path.startswith("/api/paper-finance"):
             matched=re.fullmatch(r"/api/paper-finance[?]bankroll=((?:0|[1-9][0-9]{0,24})(?:[.][0-9]{1,18})?)",self.path)
             path=type(self).paper_session_directory
@@ -892,14 +902,15 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
         if self.path == "/api/paper-entry-control":
             return self._post_entry_control()
         run_request=re.fullmatch(r"/api/cross-benchmarks/(d660-[a-f0-9]{32})/request-run",self.path)
-        if self.path not in ("/api/profile","/api/combination-research","/api/cross-benchmarks") and not run_request:
+        follow_request=re.fullmatch(r"/api/cross-benchmarks/(d660-[a-f0-9]{32})/request-followup",self.path)
+        if self.path not in ("/api/profile","/api/combination-research","/api/cross-benchmarks") and not run_request and not follow_request:
             return self._respond(405, {"status":"profile_or_research_only"})
         host = self.headers.get("Host")
         if (self.headers.get("Origin") != f"http://{host}"
                 or self.headers.get("X-CIA-Paper-Profile") != "1"
                 or self.headers.get("Content-Type") != "application/json"):
             return self._respond(403, {"status":"same_origin_json_required"})
-        if self.path=="/api/cross-benchmarks" or run_request:
+        if self.path=="/api/cross-benchmarks" or run_request or follow_request:
             queue=type(self).cross_benchmark_queue
             if queue is None:return self._respond(503,{"status":"cross_benchmark_disabled","orders_sent":False})
             try:
@@ -910,6 +921,9 @@ class OwnerPaperProfileHandler(BaseHTTPRequestHandler):
                 if run_request:
                     if not queue.execution_enabled:return self._respond(403,{"status":"cross_execution_not_enabled","orders_sent":False})
                     return self._respond(202,queue.request_run(run_request.group(1),data))
+                if follow_request:
+                    if not queue.execution_enabled:return self._respond(403,{"status":"cross_execution_not_enabled","orders_sent":False})
+                    return self._respond(202,queue.request_followup(follow_request.group(1),data))
                 return self._respond(201,queue.save(data))
             except (MarketDataError,OSError,ValueError,KeyError,TypeError,ArithmeticError,RecursionError):
                 return self._respond(400,{"status":"cross_benchmark_config_rejected","orders_sent":False})

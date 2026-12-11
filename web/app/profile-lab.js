@@ -904,6 +904,43 @@ function renderTradeDashboard(){
   renderTradeCurve(d);
 }
 
+async function loadCrossWallet(){
+  const button=$("cross-wallet-refresh"),root=$("cross-wallet-metrics"),note=$("cross-wallet-status");
+  button.disabled=true;root.replaceChildren();note.textContent="Consultando carteira PAPER…";
+  try{
+    const d=await getJson("/api/paper-cross-reference");
+    if(d.schema_version!=="d663-cross-paper-reference-v1"||d.orders_sent!==false||
+       d.profile_modified!==false||d.account_equity_verified!==false||d.reference_only!==true)
+      throw new Error("Referência Cross não validada.");
+    if(d.status==="budget_not_configured"){
+      note.textContent="Banca não configurada no perfil salvo. Defina os parâmetros em Estratégia › Carteira. Não foi presumido saldo nem alterada a estratégia.";
+      return;
+    }
+    const fmt=v=>v==null?"Sem dados":costFmt(costNumber(v));
+    const fields=[
+      ["Banca de referência (USDT)",d.reference_bankroll_quote],
+      ["Saldo por fluxo registrado, pré-funding (USDT)",d.cashflow_balance_quote],
+      ["Patrimônio marcado, pré-funding (USDT)",d.reference_equity_quote],
+      ["PnL não realizado (USDT)",d.unrealized_mark_pnl_quote],
+      ["Margem inicial marcada (USDT)",d.cross_current_initial_margin_quote],
+      ["Reserva conservadora (USDT)",d.cross_reserved_margin_quote],
+      ["Manutenção hipotética (USDT)",d.cross_maintenance_margin_quote],
+      ["Capital disponível de referência (USDT)",d.free_reference_capital_quote],
+      ["Exposição bruta marcada (USDT)",d.gross_mark_exposure_quote],
+      ["Exposição líquida direcional (USDT)",d.net_directional_mark_exposure_quote]
+    ];
+    const band=document.createElement("div");band.className="metric-band";band.dataset.count=String(fields.length+2);
+    for(const [title,value] of fields)decisionMetric(band,title,fmt(value));
+    decisionMetric(band,"Posições abertas",String(d.active_positions));
+    decisionMetric(band,"Stress para admissão",d.cross_reference_admission_stress==null?"Sem dados":d.cross_reference_admission_stress?"Sim":"Não");
+    root.append(band);
+    note.textContent=(d.runtime_policy_confirmed?"Política do motor observada. ":"Política salva, ainda não confirmada no motor; referência condicional. ")+
+      (d.mark_coverage_complete?"Cobertura marcada completa na leitura. ":"Marcas ausentes ou vencidas: patrimônio e risco marcado indisponíveis. ")+
+      "Valores PAPER pré-funding, com custos registrados independentemente do seletor bruto. Não representam saldo da corretora, liquidação real ou garantia de conexão.";
+  }catch(e){root.replaceChildren();note.textContent="Carteira Cross indisponível: "+e.message+". Nenhum saldo presumido.";}
+  finally{button.disabled=false;}
+}
+
 async function loadFinance(){
   const button=$("finance-refresh"), root=$("finance-metrics"), note=$("finance-status");
   button.disabled=true;root.replaceChildren();note.textContent="Lendo todo o diário PAPER…";
@@ -1764,6 +1801,52 @@ function renderCrossReport(d){
       tradeEl("p",null,"Quatro alvos: "+v.target_hits.join(" / ")+" · fechamentos por stress da conta: "+(v.closed_by.account_stress_close||0)+" · drawdown modelado "+crossMoney(v.modeled_mark_drawdown_quote)),
       tradeEl("p","muted","Encerramento por stress é hipotético, não liquidação real da corretora."));
     if(v.recovery_enabled)row.append(tradeEl("p",null,"Reforços "+v.recovery_reinforced+" · recuperações "+v.recovery_zero+" · stops pós-reforço "+v.recovery_stopped+" · reforços recusados por capital "+(v.counts.recovery_rejected_capital||0)));
+    const follow=v.followup;
+    if(follow?.eligible){
+      const labels={not_started:"Abertas no corte; aguardam fonte posterior autorizada.",
+        preparing:"Preparação da fonte posterior.",in_progress:"Continuação ainda em processamento.",
+        open_after_followup:"Posições ainda abertas após a extensão.",resolved:"Ciclos encerrados na extensão.",
+        unresolved:"Continuação interrompida; dados ou risco insuficientes."};
+      const section=tradeEl("section","history-section");
+      section.append(tradeEl("strong",null,"Continuação pós-janela anual"),
+        tradeEl("p","muted",(labels[follow.status]||"Estado indisponível.")+" Sem novas entradas após o corte; resultado original preservado."));
+      if(follow.latest){
+        const f=follow.latest;
+        section.append(tradeEl("p",null,f.closed+" encerradas · "+f.open+" abertas · "+follow.segments_completed+" extensão(ões)"),
+          tradeEl("p",null,"Resultado acumulado das encerradas "+crossMoney(f.closed_net_quote)+" · patrimônio "+crossMoney(f.equity_quote)),
+          tradeEl("p","muted","Observado até "+new Date(f.processed_until_ms).toLocaleString("pt-BR")+" · novos ciclos: 0"));
+      }
+      const control=v.followup_control;
+      if(control?.request){
+        const state=control.request.dispatch.state;
+        section.append(tradeEl("p","muted",state==="failed"||state==="no_progress"||state==="unconfirmed"?
+          "Pedido interrompido. Requer revisão; não será repetido automaticamente.":"Continuação solicitada, aguardando executor."));
+      }else if(control?.sources?.length){
+        const label=tradeEl("label",null,"Fonte posterior registrada");
+        const select=document.createElement("select");
+        for(const s of control.sources)select.append(new Option("Até "+new Date(s.cutoff_ms).toLocaleDateString("pt-BR",{timeZone:"UTC"})+" UTC · "+s.source_plan_sha256.slice(0,10),s.source_plan_sha256));
+        label.append(select);
+        const button=tradeEl("button","secondary","Solicitar continuação");button.type="button";
+        button.disabled=!d.execution_enabled;
+        button.addEventListener("click",async()=>{
+          if(crossBusy||!d.execution_enabled)return;
+          const s=control.sources.find(x=>x.source_plan_sha256===select.value);
+          if(!s||!window.confirm("Continuar somente ciclos já admitidos com esta fonte local? Nenhuma nova entrada ou ordem real."))return;
+          crossBusy=true;button.disabled=true;
+          try{
+            const response=await getJson("/api/cross-benchmarks/"+d.id+"/request-followup",{method:"POST",headers:{"Content-Type":"application/json","X-CIA-Paper-Profile":"1"},body:JSON.stringify({
+              strategy:v.strategy,stop_bps:v.stop_bps,order:v.order,original_summary_sha256:v.summary_sha256,
+              parent_summary_sha256:s.parent_summary_sha256,source_plan_sha256:s.source_plan_sha256,confirmed:true})});
+            renderCrossReport(response);
+          }catch(e){status.textContent="Continuação não confirmada: "+e.message;}
+          finally{crossBusy=false;button.disabled=!d.execution_enabled;}
+        });
+        section.append(label,button,tradeEl("p","muted","Fonte local registrada; cobertura será conferida no processamento. Sem novos ciclos."));
+      }else if(follow.status==="not_started"||follow.status==="open_after_followup"){
+        section.append(tradeEl("p","muted","Nenhuma fonte posterior elegível registrada."));
+      }
+      row.append(section);
+    }
     root.append(row);
   }
 }
@@ -2053,6 +2136,7 @@ document.addEventListener("DOMContentLoaded",()=>{
   $("p-budget-enabled").addEventListener("change",refreshBudget);
   for(const k of [...BUDGET_FIELDS,"cross_maintenance_bps"]) $("p-budget-"+k).addEventListener("input",refreshBudget);
   $("finance-refresh").addEventListener("click",loadFinance);
+  $("cross-wallet-refresh").addEventListener("click",loadCrossWallet);
   for(const id of ["trade-refresh","trade-history-refresh","trade-finance-refresh"])$(id).addEventListener("click",()=>loadTradeDashboard());
   for(const id of ["trade-symbol","trade-outcome","trade-side","trade-period"])$(id).addEventListener(id==="trade-symbol"?"input":"change",()=>{tradePage=0;renderTradeHistory();});
   $("trade-prev").addEventListener("click",()=>{tradePage--;renderTradeHistory();});
