@@ -1,5 +1,10 @@
 # Especificação do produto
 
+## D663 — conclusão agrupada do produto (autorização PO, 10/12/2026 18:04 BRT)
+
+Aprimorar carteira Cross PAPER com referência marcada e política efetivamente observada, sem inventar saldo/funding; aproveitar editor D487 existente. Acompanhar ciclos admitidos antes do corte com dados posteriores causais em extensão separada, sem novas entradas (3X já admitido pode reforçar uma vez conforme regra original). Preservar resultados originais, gaps e risco de conta. Recuperação de base e resultados em cópia local verificável e restore isolado; não confundir com redundância fora da VPS. Escopo de dados/aceite, limites e pendências em docs/D663_CROSS_CONTINUITY.md. Nenhuma estratégia promovida, perfil alterado, coleta nova ou negociação real.
+
+
 ## D661 — capacidade adicional da entrega funcional
 
 Laboratório anual: banca Cross, configuração editável e congelada por execução, opção 3X (reforço único, multiplicador default 3, stop posterior informado), custos opcionais, consulta de resultados, solicitação e executor externo separado. Sem negociação real e sem iniciar pesquisa antes de aceite. Orçamento de carteira PAPER: banca e manutenção hipotética agregadas, reserva marcada e exposição conjunta; sem perda máxima implícita por posição. Perfis existentes preservados. Ver docs/J3_CROSS_RECOVERY_D661.md.

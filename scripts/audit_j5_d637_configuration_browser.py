@@ -35,6 +35,17 @@ FINANCE={"schema_version":"d637-owner-paper-finance-v1","orders_sent":False,
          "closed_conditional_net_after_funding_high_quote":None,
          "conditional_cashflow_after_funding_low_quote":None,
          "conditional_cashflow_after_funding_high_quote":None}
+# Deliberately incomplete mark coverage, never a real account balance.
+CROSS_REFERENCE={"schema_version":"d663-cross-paper-reference-v1",
+    "status":"mark_coverage_incomplete","margin_mode":"cross","orders_sent":False,
+    "profile_modified":False,"account_equity_verified":False,"reference_only":True,
+    "runtime_policy_confirmed":False,"mark_coverage_complete":False,
+    "reference_bankroll_quote":"200","cashflow_balance_quote":"178",
+    "active_positions":2,"reference_equity_quote":None,"unrealized_mark_pnl_quote":None,
+    "cross_current_initial_margin_quote":None,"cross_reserved_margin_quote":None,
+    "cross_maintenance_margin_quote":None,"free_reference_capital_quote":None,
+    "gross_mark_exposure_quote":None,"net_directional_mark_exposure_quote":None,
+    "cross_reference_admission_stress":None}
 ASSETS={"/":("profile-lab.html","text/html; charset=utf-8"),
         "/profile-lab.js":("profile-lab.js","text/javascript; charset=utf-8"),
         "/annual-results.js":("annual-results.js","text/javascript; charset=utf-8")}
@@ -102,6 +113,8 @@ def run(out_dir):
                                 "history_start_offset":10,"history_revision":"a"*64,"orders_sent":False})
                         elif req.method=="GET" and path=="/api/paper-finance?bankroll=200":
                             r.fulfill(status=200,json=FINANCE)
+                        elif req.method=="GET" and path=="/api/paper-cross-reference":
+                            r.fulfill(status=200,json=CROSS_REFERENCE)
                         elif req.method=="POST" and path=="/api/profile":
                             payload=json.loads(req.post_data)
                             posts.append(payload)
@@ -264,6 +277,15 @@ def run(out_dir):
                     expect(page.locator("#p-protect-partial-profit")).to_be_checked()
                     expect(page.locator("#p-target8_roi")).to_have_value("400")
                     page.locator('a[data-primary-route="financeiro"]').click()
+                    before_cross=snapshot(policy)["revision"]
+                    page.locator("#cross-wallet-refresh").click()
+                    expect(page.locator("#cross-wallet-metrics .decision-metric")).to_have_count(12)
+                    expect(page.locator("#cross-wallet-metrics")).to_contain_text("Sem dados")
+                    expect(page.locator("#cross-wallet-status")).to_contain_text("Marcas ausentes ou vencidas")
+                    expect(page.locator("#cross-wallet-status")).to_contain_text("Não representam saldo da corretora")
+                    assert snapshot(policy)["revision"]==before_cross and len(posts)==2
+                    assert page.evaluate("Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)-innerWidth")<=1
+                    page.locator('section[aria-labelledby="cross-wallet-title"]').screenshot(path=str(out_dir/f"cross-wallet-incomplete-{width}.png"))
                     page.locator("#trade-include-costs").check()
                     page.locator("#finance-bankroll").fill("200")
                     page.locator("#finance-refresh").click()

@@ -1,5 +1,22 @@
 # Crypto Intelligence Agent — regras para agentes
 
+## D663 — pacote preparado na VPS (11/12/2026)
+
+Instalador único e quatro checkouts D663 staged, job c695823864e64e4d946297fa1b643d9c PASS sem alterar configuração ativa; 33 testes técnicos no job a4f14c240a614196b9abe9774762d089. Ver docs/D663_CROSS_CONTINUITY.md/#875. Não repetir staging. Integrar código após CI/revisão no head exato; publicação apenas com revisão visual e TTY local, aceite funcional posterior; D662 continua ativa e worker desativado. Fonte posterior ausente, sem novas coletas/replays.
+
+
+## D663 — progresso e gates (11/12/2026)
+
+Backup de pesquisa local verificado e restore integral comprovado, registro de fonte sucessora e pedido/dispatch por cenário implementados. D663 #880 ainda candidata; não publicar até pacote coordenado, CI, revisão e visual/TTY. Zero fontes sucessoras registradas; nenhuma coleta/replay automático. D662 operacional, perfil/worker preservados. Consultar docs/D663_CROSS_CONTINUITY.md e #875 para pins/receipts. Não criar micro-PRs ou repetir a cópia já comprovada.
+
+
+## D663 — continuidade Cross e recuperação dos estudos (10/12/2026)
+
+D662 #879 integrada código-only 9ec4256ace7424be0acd6dd90d8bd4781a4f154b (CI 48632101502/48632101758 SUCCESS, 4413 testes Linux, revisão 6287186943). PO selecionou a publicação local ~17:07 BRT. Rollover real 18:03:22 BRT, job 6f19a02558124c25b97e62081b0580de exit0: runtime_verified=true, prefixo 24/35/36 e perfil preservados, BACKUP_PAIR exato 2012424537a586dc45cf95ee3615574c7a7e4319 / 557d5b06c3c5d57dc9e085ed35a0e31c07d0df2c, backup timer ativo; worker desativado até aceite funcional local. Nenhum benchmark ou ordem real. Não repetir seleção. #875.
+
+PO autorizou jornada agrupada em 10/12/2026 18:04 BRT: referência de carteira Cross PAPER no painel, continuação pós-janela anual, recuperação dos estudos e integração dos parâmetros existentes. Branch chatgpt/d663-cross-continuity, base 9ec4256a. Código candidato: projeção efêmera de marcas aceitas no lease real quando orçamento configurado (sem rede adicional, sem replay no callback, TTL <=3s, policy conferida); leitura agregada sob demanda e somente diagnóstica, sem fechamento compulsório. Continuação vinculada a checkpoints/summary originais e fonte sucessora local de coorte idêntica, sem abrir novos ciclos após o corte, mantendo reforço 3X autorizado de ciclo existente; projeção separada no painel. Backup local privado, escopos explícitos, hash/manifesto, restauração em diretório novo, capacidade 4 GiB/ponto, 3 pontos, reserva 2 GiB, sem exclusão. Job df1abc8582194da3a6f4cceb0b109445: 7 testes PASS e inventário preliminar 7333 arquivos/2253269885 bytes. Job 1eb43041a14748819a58700eeefecfd9: 42 testes PASS, inventário ampliado interrompido por dois .claim D601 reais (job 62025c5a260a4065b8c85c94902304df); whitelist exata corrigida em a34281f. Não alegar backup criado, dados pós-corte disponíveis, despacho de continuação pelo painel, aceitação visual ou runtime D663. Próximo: regressões finais, CI/revisão, aprovação visual e pacote de instalação coordenado; registrar fonte sucessora e integrar pedido/worker antes de executar continuação; executar e verificar primeiro backup em janela segura. Nenhuma alteração de perfil, novo benchmark, coleta, ordem, gasto ou publicação. Ver docs/D663_CROSS_CONTINUITY.md.
+
+
 ## Entrega 3X e Cross — decisão PO de 10/12/2026
 
 D661 #878 integrada código-only. 3X é opção de estudo offline: reforço único de 3× parametrizável da alocação inicial somente com novo sinal na mesma direção durante ciclo negativo, banca Cross suficiente; stop posterior explícito, encerramento integral no zero do ciclo, custos opcionais. Não aplicar 3X às posições PAPER existentes. D662 seleciona motor/painel/backup/worker exatos em pacote único, sem D659 intermediária, sem reiniciar motor ou alterar perfil/funding. O worker permanece desligado até aceite funcional explícito; não iniciar mercado automaticamente. Gate visual e TTY local mantidos; ver docs/D662_CROSS_RELEASE.md. A falha conhecida N2 canário de dois ativos não autoriza GET, não bloquear worker offline se prova existente de recusa local confirmar ausência de I/O.

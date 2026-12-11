@@ -53,10 +53,14 @@ GROSS_PANEL_NAME = "d659-panel-repo"
 CROSS_MOTOR = "2012424537a586dc45cf95ee3615574c7a7e4319"
 CROSS_PANEL = "557d5b06c3c5d57dc9e085ed35a0e31c07d0df2c"
 CROSS_PANEL_NAME = "d661-panel-repo"
+CONTINUITY_MOTOR = "d25541494c0102064bb119f3be7a71fb2043c454"
+CONTINUITY_PANEL = "970f54d2cfe9e4b4449bba15b18ccf77f8d29e8e"
+CONTINUITY_PANEL_NAME = "d663-panel-repo"
 RUNTIME_PAIRS = {
     MOTOR_PIN: (PANEL_PIN, "d650-motor-repo", "d649-panel-repo"),
     SUCCESSOR_MOTOR: (SUCCESSOR_PANEL, "d655-motor-repo", "d655-panel-repo"),
     CROSS_MOTOR: (CROSS_PANEL, "d661-motor-repo", CROSS_PANEL_NAME),
+    CONTINUITY_MOTOR: (CONTINUITY_PANEL, "d663-motor-repo", CONTINUITY_PANEL_NAME),
 }
 PROFILE_HOME = Path("/home/cia-probe/agent/d487-profile-20261123")
 EVIDENCE_HOME = Path("/home/cia-probe/agent/d621-recent-paper-funding")
@@ -78,7 +82,9 @@ RISK = re.compile(r"d625-risk-[A-Z0-9]{1,28}USDT-[0-9]{13}-"+DIGEST+r"[.]json")
 DATABASES = frozenset(("paper-orders.sqlite","paper-positions.sqlite"))
 EPHEMERAL = frozenset((".d453-resident.lock",".paper-ws-operator.lock",
     "paper-last-public-lease-d459.json","paper-last-tier-reference-d625.json",
-    "paper-last-warmup-handoff-d626.json","paper-operator-state-d453.json"))
+    "paper-last-warmup-handoff-d626.json","paper-operator-state-d453.json",
+    "paper-cross-mark-book-d663.json"))
+MARK_STAGE = re.compile(r"[.]d663-mark-[a-z0-9_]{8}")
 POINT = re.compile(r"recovery-[0-9]{8}T[0-9]{6}Z-[a-z0-9_]{8}")
 STAGING = re.compile(r"[.]d655-stage-[a-z0-9_]{8}")
 
@@ -137,7 +143,7 @@ def inventory(paper,evidence,state,activation):
             for n in sorted(names(risk)):
                 require(RISK.fullmatch(n))
                 add("paper/d625-risk-evidence/"+n,risk,n,RISK_MAX_BYTES)
-        elif name in EPHEMERAL or any(name==db+suffix for db in dbs
+        elif name in EPHEMERAL or MARK_STAGE.fullmatch(name) or any(name==db+suffix for db in dbs
                                      for suffix in ("-wal","-shm","-journal")):
             continue
         else:
@@ -268,6 +274,8 @@ def runtime_pair(activation):
         panel,panel_name=GROSS_PANEL,GROSS_PANEL_NAME
     if motor==SUCCESSOR_MOTOR and show("WorkingDirectory")==str(base/CROSS_PANEL_NAME):
         panel,panel_name=CROSS_PANEL,CROSS_PANEL_NAME
+    if motor==CROSS_MOTOR and show("WorkingDirectory")==str(base/CONTINUITY_PANEL_NAME):
+        panel,panel_name=CONTINUITY_PANEL,CONTINUITY_PANEL_NAME
     work=base/panel_name
     require(show("WorkingDirectory")==str(work)
             and supervisor.command("show","-P","WorkingDirectory",sup.PAPER_SERVICE)==str(base/motor_name))
