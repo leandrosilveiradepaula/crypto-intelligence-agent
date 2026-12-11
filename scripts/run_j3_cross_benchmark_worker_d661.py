@@ -136,7 +136,8 @@ def run_next(queue,source,budget,*,runner=subprocess.run):
             if status["status"]=="finished_scenarios":continue
             if status["dispatch"]["state"] in ("failed","no_progress","unconfirmed"):continue
             return _run_locked(queue,path.name,source,budget,runner,journal=True,automatic=True)
-        return {"status":"no_requested_work","orders_sent":False}
+    from scripts.run_j3_cross_followup_worker_d663 import run_followup_next
+    return run_followup_next(queue,source,budget,runner=runner)
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
@@ -145,6 +146,7 @@ def main(argv=None):
     mode=p.add_mutually_exclusive_group(required=True)
     mode.add_argument("--job-id")
     mode.add_argument("--next",action="store_true")
+    mode.add_argument("--retry-followup",metavar="REQUEST_SHA256")
     p.add_argument("--budget-seconds",type=int,default=300)
     p.add_argument("--confirm-accepted-offline-research",action="store_true")
     a=p.parse_args(argv)
@@ -159,8 +161,12 @@ def main(argv=None):
         print(json.dumps({"status":"deferred_collection_window","orders_sent":False}),flush=True)
         return 0
     try:
-        result=run_next(q,a.history_directory,budget) if a.next else run_slice(
-            q,a.job_id,a.history_directory,budget,journal=True)
+        if a.retry_followup is not None:
+            from scripts.run_j3_cross_followup_worker_d663 import run_followup_next
+            result=run_followup_next(q,a.history_directory,budget,retry_sha=a.retry_followup)
+        else:
+            result=run_next(q,a.history_directory,budget) if a.next else run_slice(
+                q,a.job_id,a.history_directory,budget,journal=True)
     except BlockingIOError:
         result={"status":"deferred_queue_lock","orders_sent":False}
     print(json.dumps(result,ensure_ascii=False),flush=True)
