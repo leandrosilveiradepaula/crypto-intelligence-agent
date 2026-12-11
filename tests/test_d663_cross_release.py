@@ -1,6 +1,7 @@
 """D663 coordinated installer contracts; no production calls in tests."""
 import importlib.util
-from hashlib import sha1,sha256
+import os
+from hashlib import sha1
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase
@@ -13,16 +14,22 @@ ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location("d663",ROOT/"deploy/vps/publish_d663_cross_continuity_once.py")
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
+def fixture_blob(path):
+    # GitHub Windows checkout has core.autocrlf=true. Hash the canonical
+    # LF source content in this fixture test, not platform-translated bytes.
+    # The actual root installer still verifies raw pinned blobs exactly.
+    raw=path.read_bytes()
+    if os.name=="nt":raw=raw.replace(b"\r\n",b"\n")
+    return sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()
+
 class ReleaseTests(TestCase):
     def test_reviewed_predecessor_blob(self):
-        raw=(ROOT/"deploy/vps/publish_d662_cross_once.py").read_bytes()
-        self.assertEqual(sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest(),m.HELPER_BLOB)
+        self.assertEqual(fixture_blob(ROOT/"deploy/vps/publish_d662_cross_once.py"),m.HELPER_BLOB)
         self.assertEqual(m.D662_RECEIPT_SHA,"339ce2982878614c021de43ed11ff837b8b38616921172f712609c1363e68109")
     def test_all_four_deltas(self):
         for blobs in (m.MOTOR_BLOBS,m.PANEL_BLOBS,m.BACKUP_BLOBS,m.WORKER_BLOBS):
             for path,h in blobs.items():
-                raw=(ROOT/path).read_bytes()
-                self.assertEqual(sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest(),h)
+                self.assertEqual(fixture_blob(ROOT/path),h)
             before={"unchanged":("100644","a")}
             after={**before,**{p:("100644",v) for p,v in blobs.items()}}
             m.exact_delta(before,after,blobs)
