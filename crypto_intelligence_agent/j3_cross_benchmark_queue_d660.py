@@ -246,7 +246,7 @@ class CrossBenchmarkQueue:
                         "summary_sha256":h,"full_entry_window_processed":row["full_entry_window_processed"],
                         **row["summary"],"followup":followup})
         from .j3_cross_followup_requests_d663 import registered_sources,available_for_row
-        sources=registered_sources(self.policy.parent.parent) if any(r["followup"]["eligible"] for r in result["rows"]) else []
+        sources=[s for s in registered_sources(self.policy.parent.parent) if s["base_plan_sha256"]==c["plan"]] if any(r["followup"]["eligible"] for r in result["rows"]) else []
         for row in result["rows"]:
             row["followup_control"]=available_for_row(self.policy.parent.parent,path,row,sources)
         result["completed"]=len(result["rows"])

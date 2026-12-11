@@ -136,7 +136,8 @@ def run_next(queue,source,budget,*,runner=subprocess.run):
             if status["status"]=="finished_scenarios":continue
             if status["dispatch"]["state"] in ("failed","no_progress","unconfirmed"):continue
             return _run_locked(queue,path.name,source,budget,runner,journal=True,automatic=True)
-        return {"status":"no_requested_work","orders_sent":False}
+    from scripts.run_j3_cross_followup_worker_d663 import run_followup_next
+    return run_followup_next(queue,source,budget,runner=runner)
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)

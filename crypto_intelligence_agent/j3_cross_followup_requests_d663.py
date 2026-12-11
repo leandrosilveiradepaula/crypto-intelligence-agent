@@ -168,8 +168,7 @@ def available_for_row(base,job,row,sources):
     boundary=original["entry_end_ms"] if last is None else last["processed_until_ms"]
     parent=h if last is None else last["summary_sha256"]
     matching=[{**s,"start_ms":boundary,"parent_summary_sha256":parent}
-              for s in sources if s["base_plan_sha256"]==original["identity"].get("base_plan_sha256",s["base_plan_sha256"])
-              and boundary<s["cutoff_ms"]<=boundary+365*DAY]
+              for s in sources if boundary<s["cutoff_ms"]<=boundary+365*DAY]
     return {"sources":matching,"request":None}
 
 def save_request(queue,job,data):
@@ -210,6 +209,12 @@ def save_request(queue,job,data):
     from scripts.run_j3_long_history_d528 import owner_lock
     with owner_lock(queue._root()):
         require(not pending_requests(scenario,original,h),"continuation already requested")
+        current=project_followup(scenario,original,h)
+        require(current["status"] in ("not_started","open_after_followup"),"continuation boundary changed")
+        last=current["latest"]
+        require((h if last is None else last["summary_sha256"])==req["parent_summary_sha256"]
+                and (original["entry_end_ms"] if last is None else last["processed_until_ms"])==req["start_ms"],
+                "continuation parent changed")
         if not present(root):root.mkdir(mode=0o700)
         _private_directory(root)
         require(len(list(root.iterdir()))<MAX_REQUESTS,"continuation request capacity")

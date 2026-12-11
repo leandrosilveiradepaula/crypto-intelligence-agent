@@ -35,7 +35,7 @@ POINT=re.compile(r"d663-research-[0-9]+-[a-f0-9]{16}\Z")
 SHA=re.compile(r"[a-f0-9]{64}\Z")
 LEGACY=re.compile(r"d(?:534-annual|535-annual|653-(?:full|pilot-eth)|657-annual-stops|658-(?:resume|run))-[A-Za-z0-9-]+\Z")
 LOCK=".d528-collect.lock"
-IGNORED=frozenset((LOCK,".paper-profile.lock"))
+IGNORED=frozenset((LOCK,".paper-profile.lock",".d663-followup-dispatch.lock"))
 
 def canonical(d):
     return json.dumps(d,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")
@@ -66,6 +66,7 @@ def scope_roots(base,*,include_history):
     if include_history:
         add("annual-source",base/HISTORY,True)
         load_plan(roots["annual-source"])
+        add("successor-sources",base/"d663-successor-sources")
     add("cross-benchmarks",profile/"cross-benchmarks-d660")
     add("lab-results",profile/"research-results-d572")
     add("legacy-lab-results",base/"paper-lab-archives")

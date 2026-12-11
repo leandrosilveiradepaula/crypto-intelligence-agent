@@ -180,6 +180,7 @@ def main(argv=None):
     p.add_argument("--base-history",type=Path,required=True)
     p.add_argument("--successor-history",type=Path,required=True)
     p.add_argument("--successor-plan-sha256",required=True)
+    p.add_argument("--request-sha256",required=True)
     p.add_argument("--strategy",required=True)
     p.add_argument("--stop",required=True,help="none or distance in integer price bps")
     p.add_argument("--order",choices=ORDERS,required=True)
@@ -236,6 +237,18 @@ def main(argv=None):
                         and parent.state["next_at"]>=parent.entry_end,"parent has no resumable open cycles")
                 validate_successor(base,plan,start=parent.state["next_at"],expected=a.successor_plan_sha256)
                 require(plan.cohort_sha256==base.cohort_sha256,"successor cohort digest changed")
+                from crypto_intelligence_agent.j3_cross_followup_requests_d663 import source_path,request_entries
+                registered,registration=source_path(q.policy.parent.parent,plan.digest)
+                require(registered==home and registration["base_plan_sha256"]==base.digest,"registered source changed")
+                original,original_sha=read(scenario/"summary.json")
+                requests=[d for path,d,sha in request_entries(scenario,original,original_sha)
+                          if path.name==target_name and sha==a.request_sha256]
+                require(len(requests)==1,"explicit continuation receipt required")
+                request=requests[0]
+                require(request["parent_summary_sha256"]==parent.summary_sha and
+                        request["start_ms"]==parent.state["next_at"] and
+                        request["end_ms"]==plan.cutoff_ms and request["source_plan_sha256"]==plan.digest,
+                        "continuation receipt does not bind current parent")
                 rev=snapshot(job/"policy.json")["revision"]
                 require(rev==d["policy_revision"],"frozen policy changed")
                 owner=read_owner_paper_policy(job/"policy.json")
