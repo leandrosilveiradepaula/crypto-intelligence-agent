@@ -49,7 +49,8 @@ class RecoveryTests(TestCase):
         names=("paper-orders.sqlite","paper-positions.sqlite","paper-routes.json",
                "runner-d566-test.sqlite","runner-d566-test.sqlite-wal",
                "paper-closed-route-"+"b"*64+".json","paper-entry-plan-"+"a"*32+".json",
-               "d586-funding-lease-"+"c"*64+".json","paper-operator-state-d453.json")
+               "d586-funding-lease-"+"c"*64+".json","paper-operator-state-d453.json",
+               "paper-cross-mark-book-d663.json",".d663-mark-abcd1234")
         for n in names:(paper/n).write_bytes(b"{}")
         (evidence/("d621-plan-"+"d"*64+".json")).write_bytes(b"{}")
         (evidence/".paper-ws-operator.lock").touch()
@@ -60,6 +61,8 @@ class RecoveryTests(TestCase):
             self.assertIn("paper/paper-closed-route-"+"b"*64+".json",items)
             self.assertNotIn("paper/runner-d566-test.sqlite-wal",items)
             self.assertNotIn("paper/paper-operator-state-d453.json",items)
+            self.assertNotIn("paper/paper-cross-mark-book-d663.json",items)
+            self.assertNotIn("paper/.d663-mark-abcd1234",items)
             self.assertNotIn("funding/.paper-ws-operator.lock",items)
             (paper/"unknown-ledger.sqlite").write_bytes(b"{}")
             with self.assertRaises(DataValidationError):
