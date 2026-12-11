@@ -276,10 +276,15 @@ def run_finite_n50_paper_streams(
         except BaseException:
             stop_paired_stream.set()
 
+    # D663 auxiliary owner-only mark projection, not a financial callback.
+    project_marks=(not injections and risk_source is not None
+                   and risk_source._portfolio_budget is not None)
+    projection_stop=Event()
     with ThreadPoolExecutor(
-        max_workers=3 if public_contract_source is not None else 2,
+        max_workers=(3 if public_contract_source is not None else 2)+int(project_marks),
         thread_name_prefix="cia-paper-dual",
     ) as pool:
+        projection_future=None
         refresh_future = (
             pool.submit(public_contract_source.run, stop_refresh)
             if public_contract_source is not None else None
@@ -323,10 +328,18 @@ def run_finite_n50_paper_streams(
         # Always await BOTH. Neither lease can be claimed to continue once
         # this method returns; a crash cannot leave an "active" status behind.
         try:
+            if project_marks:
+                from .j4_cross_paper_reference_d663 import project_until_stopped
+                projection_future=pool.submit(project_until_stopped,risk_source,projection_stop)
             kline_result = kline_future.result()
             ticker_result = ticker_future.result()
         finally:
             stop_refresh.set()
+            projection_stop.set()
+            if projection_future is not None:
+                # Projection failures cannot change financial decisions.
+                try:projection_future.result()
+                except Exception:pass
             if refresh_future is not None:
                 refresh_future.result()
     complete = (
