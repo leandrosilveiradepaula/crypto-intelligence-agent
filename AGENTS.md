@@ -1,5 +1,10 @@
 # Crypto Intelligence Agent — regras para agentes
 
+## D663 — progresso e gates (11/12/2026)
+
+Backup de pesquisa local verificado e restore integral comprovado, registro de fonte sucessora e pedido/dispatch por cenário implementados. D663 #880 ainda candidata; não publicar até pacote coordenado, CI, revisão e visual/TTY. Zero fontes sucessoras registradas; nenhuma coleta/replay automático. D662 operacional, perfil/worker preservados. Consultar docs/D663_CROSS_CONTINUITY.md e #875 para pins/receipts. Não criar micro-PRs ou repetir a cópia já comprovada.
+
+
 ## D663 — continuidade Cross e recuperação dos estudos (10/12/2026)
 
 D662 #879 integrada código-only 9ec4256ace7424be0acd6dd90d8bd4781a4f154b (CI 48632101502/48632101758 SUCCESS, 4413 testes Linux, revisão 6287186943). PO selecionou a publicação local ~17:07 BRT. Rollover real 18:03:22 BRT, job 6f19a02558124c25b97e62081b0580de exit0: runtime_verified=true, prefixo 24/35/36 e perfil preservados, BACKUP_PAIR exato 2012424537a586dc45cf95ee3615574c7a7e4319 / 557d5b06c3c5d57dc9e085ed35a0e31c07d0df2c, backup timer ativo; worker desativado até aceite funcional local. Nenhum benchmark ou ordem real. Não repetir seleção. #875.

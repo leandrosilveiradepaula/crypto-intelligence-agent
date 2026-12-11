@@ -1,5 +1,21 @@
 # STATUS — Crypto Intelligence Agent
 
+## D663 — backup e continuação, 11/12/2026
+
+D663 #880 permanece candidata, 11/12/2026 12h38 BRT. D662 runtime ativo, backup PAPER diário Result=success, worker disabled. Cópia local real criada pelo job 0df59725edd84802bac0c500c048bd78 exit0 no SHA 731d7e7b1a598efa8c6eb718d3a72c358175d273: 7349 arquivos, 2320796989 bytes, 11 escopos, manifest SHA256 6bf258e9c47307cd10d40a1ddaf0886c1b259ed2f10779cba22d67aa3434d222, ponto d663-research-1797002861910330550-6bf258e9c47307cd, fonte anual incluída. Restore integral separado job 97a7b93d5f2942ffb6cf678490581575 exit0, rehash independente de cada arquivo e plano anual, somente cópia temporária de prova removida, backup original preservado. D549 contrato, validação, holdout e claims presentes no escopo D541 (job 522565d704d94271bdf9407dc40521b5, somente nomes, sem replay); base D528 preservada. Espaço livre ~12 GiB após prova. Backup local, não proteção off-host ou timer novo.
+
+Registro explícito de fonte sucessora local por digest, preservando coorte/launch e hash de coorte original, recibo de fonte sem alegar cobertura; zero fontes registradas na VPS (job 7432fa0e50dc46568064c8d5e6a14344). Pedido por cenário via POST same-origin, vínculo ao resumo original/pai e fonte/corte, idempotência, nenhuma execução HTTP, worker D661 despacha uma fatia de extensão só após conclusão dos cenários originais, trava/recibos exclusivos, repetição automática só com avanço, retry explícito por digest após inspeção. Mantém novos ciclos=0 e 3X já admitido, sem acesso arbitrário a paths. Nenhuma nova coleta ou replay de mercado autorizada. Fixtures: 44 PASS no job 0a6413484e394c44a2ca8e7b87fce4e2 no SHA 18ca1a4c03514a530582afb472211dd56c1e7394. Candidatas isoladas abaixo; primeiro job bff56f69cd1d40a1a7236b2b924452a9 falhou 2 fixtures por caminho docs/examples, montagem corrigida; job ab6657e462e3469f815e1b86a389d9cc exit0, motor 18/painel 5/worker 26/backup 6 PASS (55 total) e preflight real runtime_verified=true, read_only=true, state_file_unchanged=true, prefixo 39/51/54, perfil 7736cb69a3ffb2d81433a464117a4ab630b10173ad9865d19bf7f1532df5ce7e, public_gets=0. Backup candidato exclui somente projeção efêmera D663 e temporários nomeados; aceita transição D662 motor/D663 painel e par D663. Head produto/backup e8745160cbd2f78504be568bcde41aab2bba5e2f/tree cf463eac976d64c8925108cec1332b0eac961621. Não publicar ainda.
+
+| Papel | SHA candidato | Árvore |
+|---|---|---|
+| motor | d25541494c0102064bb119f3be7a71fb2043c454 | d0b0a5c614ffa10c8dd67230fcee538c8e819490 |
+| painel | 970f54d2cfe9e4b4449bba15b18ccf77f8d29e8e | 993346582d4df0903eed38357703cbd90925732f |
+| worker | ac2c1fb5a224e7381a1a2058afe0a711d84322d9 | 7359f06db404a5fccccee3ae68b2575767d6ab3c |
+| backup | 889783a97a00f5c17f6ca92fce5bb23d4adf29d8 | 55c6264c00d7aa3645f1370b3e5189e1e836eee8 |
+
+Próxima ação: concluir instalador único D663 ancorado nos recibos D662, selecionar backup compatível antes de painel/motor, worker em checkout separado e timer desativado até aceite; não sobrescrever ou retomar automaticamente contrato D660 em andamento com code_sha diverso. Conferir gate real da fila, preservar dados e parâmetros, não forçar restart. CI final/revisão/visual no SHA exato. Fonte pós-corte requer dados locais genuínos; não registrar plano fabricado nem iniciar nova aquisição sem escopo autorizado. Ativar pedidos offline somente após aceite funcional local. Política Cross agregada PAPER segue opcional e não configurada. Nenhuma ordem real, novo benchmark, alteração de perfil, publicação D663 ou gasto.
+
+
 ## D662 efetiva; D663 em desenvolvimento agrupado
 
 D662 #879 integrada código-only 9ec4256ace7424be0acd6dd90d8bd4781a4f154b (CI 48632101502/48632101758 SUCCESS, 4413 testes Linux, revisão 6287186943). PO selecionou a publicação local ~17:07 BRT. Rollover real 18:03:22 BRT, job 6f19a02558124c25b97e62081b0580de exit0: runtime_verified=true, prefixo 24/35/36 e perfil preservados, BACKUP_PAIR exato 2012424537a586dc45cf95ee3615574c7a7e4319 / 557d5b06c3c5d57dc9e085ed35a0e31c07d0df2c, backup timer ativo; worker desativado até aceite funcional local. Nenhum benchmark ou ordem real. Não repetir seleção. #875.
