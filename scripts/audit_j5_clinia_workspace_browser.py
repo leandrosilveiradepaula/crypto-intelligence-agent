@@ -275,6 +275,17 @@ def run(out_dir):
                             overflow=workspace(page,route,title,width)
                             if route=="financeiro":
                                 expect(page.locator("#finance-accounting")).to_be_hidden()
+                                # New D663 GET is exercised against the real owner-local
+                                # handler and journal, never against a provider.
+                                with page.expect_response(lambda r:r.url==origin+"/api/paper-cross-reference") as wallet:
+                                    page.locator("#cross-wallet-refresh").click()
+                                assert wallet.value.status==200
+                                expect(page.locator("#cross-wallet-status")).to_contain_text("Banca não configurada")
+                                expect(page.locator("#cross-wallet-metrics .decision-metric")).to_have_count(0)
+                                assert wallet.value.json()["orders_sent"] is False
+                                assert wallet.value.json()["profile_modified"] is False
+                                page.locator('section[aria-labelledby="cross-wallet-title"]').screenshot(path=str(out_dir/f"cross-wallet-unconfigured-{theme}-{width}.png"))
+                                assert page.evaluate("Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)-innerWidth")<=1
                                 page.locator("#trade-include-costs").check()
                                 page.locator("#finance-bankroll").fill("200")
                                 page.locator("#finance-refresh").click()

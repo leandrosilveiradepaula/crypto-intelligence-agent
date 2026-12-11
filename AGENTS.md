@@ -1,5 +1,10 @@
 # Crypto Intelligence Agent — regras para agentes
 
+## D663 — pacote preparado na VPS (11/12/2026)
+
+Instalador único e quatro checkouts D663 staged, job c695823864e64e4d946297fa1b643d9c PASS sem alterar configuração ativa; 33 testes técnicos no job a4f14c240a614196b9abe9774762d089. Ver docs/D663_CROSS_CONTINUITY.md/#875. Não repetir staging. Integrar código após CI/revisão no head exato; publicação apenas com revisão visual e TTY local, aceite funcional posterior; D662 continua ativa e worker desativado. Fonte posterior ausente, sem novas coletas/replays.
+
+
 ## D663 — progresso e gates (11/12/2026)
 
 Backup de pesquisa local verificado e restore integral comprovado, registro de fonte sucessora e pedido/dispatch por cenário implementados. D663 #880 ainda candidata; não publicar até pacote coordenado, CI, revisão e visual/TTY. Zero fontes sucessoras registradas; nenhuma coleta/replay automático. D662 operacional, perfil/worker preservados. Consultar docs/D663_CROSS_CONTINUITY.md e #875 para pins/receipts. Não criar micro-PRs ou repetir a cópia já comprovada.
