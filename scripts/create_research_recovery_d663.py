@@ -236,6 +236,12 @@ def make_point(roots,dest,*,budget_seconds=600,created_at_ns=None):
                 "recovery capacity reached; no deletion performed")
         for p in sorted(set(roots.values())):
             locks.enter_context(lock_existing(p))
+        if "successor-sources" in roots:
+            # The catalogue contains independent D528 source locks.
+            from crypto_intelligence_agent.j3_cross_followup_requests_d663 import SOURCE
+            for child in sorted(roots["successor-sources"].iterdir()):
+                require(SOURCE.fullmatch(child.name) is not None,"successor archive directory")
+                locks.enter_context(lock_existing(_private_directory(child)))
         before,total=inventory(roots)
         require(bool(before),"empty research backup")
         require(shutil.disk_usage(dest).free>=total+RESERVE,"insufficient local recovery capacity")

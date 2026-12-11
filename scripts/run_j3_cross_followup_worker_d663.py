@@ -39,10 +39,15 @@ def progress(target):
         sum(1 for p in target.glob("checkpoint-*.json") if p.is_file() and not p.is_symlink()),
         present(target/"summary.json"))
 
-def run_followup_next(queue,base_history,budget,*,runner=subprocess.run):
+def run_followup_next(queue,base_history,budget,*,runner=subprocess.run,retry_sha=None):
     require(type(budget) is int and 180<=budget<=900,"bounded continuation worker")
+    from crypto_intelligence_agent.j3_cross_followup_requests_d663 import SHA
+    require(retry_sha is None or type(retry_sha) is str and SHA.fullmatch(retry_sha),
+            "explicit retry receipt digest")
     root=queue._root()
-    if root is None:return {"status":"no_requested_work","orders_sent":False}
+    if root is None:
+        require(retry_sha is None,"retry request not found")
+        return {"status":"no_requested_work","orders_sent":False}
     with dispatch_lock(root):
         for job in queue._paths():
             d,_=queue._request(job)
@@ -56,7 +61,11 @@ def run_followup_next(queue,base_history,budget,*,runner=subprocess.run):
                 if not requests:continue
                 path,r,h,target=requests[0]
                 previous=dispatch_state(path,h)
-                if previous["state"] in ("failed","no_progress","unconfirmed","finished"):continue
+                if retry_sha is None:
+                    if previous["state"] in ("failed","no_progress","unconfirmed","finished"):continue
+                else:
+                    if h!=retry_sha:continue
+                    require(previous["state"] in ("failed","no_progress","unconfirmed"),"retry requires inspected interruption")
                 source,registration=source_path(queue.policy.parent.parent,r["source_plan_sha256"])
                 require(registration["base_plan_sha256"]==read(job/"contract.json")[0]["plan"],
                         "continuation registration base differs")
@@ -99,4 +108,5 @@ def run_followup_next(queue,base_history,budget,*,runner=subprocess.run):
                 finish(state)
                 return {"status":"followup_"+state,"id":job.name,"request_sha256":h,
                         "orders_sent":False,"profile_modified":False}
+        require(retry_sha is None,"retry request not found")
         return {"status":"no_requested_work","orders_sent":False}

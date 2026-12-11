@@ -93,6 +93,14 @@ class FollowupDispatch(TestCase):
         self.assertIn(str(self.source),argv)
         self.assertEqual(run_next(self.queue,self.history,180,runner=runner)["status"],"no_requested_work")
         runner.assert_called_once()
+        from scripts.run_j3_cross_followup_worker_d663 import run_followup_next
+        h=result["request_sha256"]
+        runner.return_value=CompletedProcess([],1)
+        with self.assertRaises(DataValidationError):
+            run_followup_next(self.queue,self.history,180,runner=runner,retry_sha=h)
+        self.assertEqual(run_next(self.queue,self.history,180,runner=runner)["status"],"no_requested_work")
+        self.assertEqual(runner.call_count,2)
+        self.assertEqual(self.policy.read_bytes(),self.original)
     def test_source_digest_and_cohort_mismatch_refused(self):
         wrong=HistoryPlan(self.end+DAY,self.end+DAY+1000,"b"*64,self.plan.members,"public_rest_observed_unverified")
         path=self.source.parent/("d528-history-d663-"+wrong.digest);path.mkdir(mode=0o700);save_plan(path,wrong)

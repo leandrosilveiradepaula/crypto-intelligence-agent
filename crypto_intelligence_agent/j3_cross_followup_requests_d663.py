@@ -35,9 +35,9 @@ def source_root(base):
 
 def registered_sources(base):
     """Small metadata-only catalogue; no data pages or network calls."""
-    base=_private_directory(base)
-    root=source_root(base)
+    root=base/"d663-successor-sources"
     if not present(root):return []
+    base=_private_directory(base)
     _private_directory(root)
     paths=sorted(root.iterdir())
     require(len(paths)<=MAX_SOURCES,"successor catalogue capacity")
