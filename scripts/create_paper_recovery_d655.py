@@ -56,6 +56,8 @@ CROSS_PANEL_NAME = "d661-panel-repo"
 CONTINUITY_MOTOR = "d25541494c0102064bb119f3be7a71fb2043c454"
 CONTINUITY_PANEL = "970f54d2cfe9e4b4449bba15b18ccf77f8d29e8e"
 CONTINUITY_PANEL_NAME = "d663-panel-repo"
+RETURN_PANEL = "50d6e0166aebc632c1487b68318b8e1e579c27d6"
+RETURN_PANEL_NAME = "d667-panel-repo"
 RUNTIME_PAIRS = {
     MOTOR_PIN: (PANEL_PIN, "d650-motor-repo", "d649-panel-repo"),
     SUCCESSOR_MOTOR: (SUCCESSOR_PANEL, "d655-motor-repo", "d655-panel-repo"),
@@ -276,6 +278,9 @@ def runtime_pair(activation):
         panel,panel_name=CROSS_PANEL,CROSS_PANEL_NAME
     if motor==CROSS_MOTOR and show("WorkingDirectory")==str(base/CONTINUITY_PANEL_NAME):
         panel,panel_name=CONTINUITY_PANEL,CONTINUITY_PANEL_NAME
+    # D667 changes only the reviewed laboratory panel; D663 motor stays pinned.
+    if motor==CONTINUITY_MOTOR and show("WorkingDirectory")==str(base/RETURN_PANEL_NAME):
+        panel,panel_name=RETURN_PANEL,RETURN_PANEL_NAME
     work=base/panel_name
     require(show("WorkingDirectory")==str(work)
             and supervisor.command("show","-P","WorkingDirectory",sup.PAPER_SERVICE)==str(base/motor_name))
