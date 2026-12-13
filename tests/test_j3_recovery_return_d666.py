@@ -15,6 +15,7 @@ from test_j3_cross_recovery_d661 import tick
 def account(bank=None,cost=False,recovery=True,order="adverse_first"):
     t=replace(terms("200",cost),bankroll=None if bank is None else D(bank),
         recovery=RecoveryTerms(D(3),None,"normal_partials") if recovery else None)
+    if cost:t=replace(t,costs=replace(t.costs,entry_slippage_bps=D(3),exit_slippage_bps=D(3)))
     return CrossAccount(t,stop_bps=None,order=order,start=T)
 
 
