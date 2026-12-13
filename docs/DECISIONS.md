@@ -1,5 +1,9 @@
 # Decisões do produto
 
+## D666 — retorno e continuidade de lucro 3X (12/12/2026)
+
+PO: sem stop inicial/posterior na variante nova; sem encerrar no equilíbrio, usar parciais normais após recalcular preço médio. Banca é configurável, não obrigação de pesquisa; modo não vinculante mede PnL sem saldo fictício e sem limite de conta arbitrário, mantém exposição/capital requerido como diagnóstico secundário e não representa execução real. Preservar modos antigos. Reforço único e rearmar porções sobre saldo pós-reforço são hipóteses técnicas documentadas. Ver #877 e docs/J3_RECOVERY_RETURN_D666.md.
+
 ## D661 — regra 3X e finalização funcional (10/12/2026)
 
 Decisão PO: concluir capacidade técnica antes dos estudos. 3X #877: sem stop inicial na pesquisa, uma nova entrada na mesma direção enquanto o ciclo está negativo, reforço de 3× o valor inicial (configurável), condicionado à margem compartilhada. Recalcular preço médio e ponto de equilíbrio do ciclo, ativar stop posterior com percentual explícito ainda não escolhido e encerrar integralmente no zero. Parciais anteriores preservadas; custos opcionais conforme modo. Não martingale recorrente, não execução real, não alterar PAPER ativo. Worker anual: pedido explícito após aceite funcional, execução externa por fatias/checkpoints, sem auto-repetir erro ou falta de avanço; serviço candidato desligado. D629 PAPER: manutenção Cross hipotética opcional agregada, reserva por Mark Price, admissão conservadora; saídas existentes continuam independentes. Não simular liquidação real Bybit. Ver docs/J3_CROSS_RECOVERY_D661.md e #875.
