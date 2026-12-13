@@ -438,9 +438,10 @@ def run(out_dir):
                     expect(page.locator("#cross-results")).to_contain_text("parciais normais após o reforço")
                     expect(page.locator("#cross-run")).to_be_disabled()
                     expect(page.locator("#cross-saved option:checked")).to_contain_text("Sem banca fixa")
-                    # Render an explicitly synthetic result from the actual
-                    # D666 ledger. This is presentation QA, not a replay or an
-                    # intercepted HTTP response; the saved draft remains idle.
+                    # Presentation-only fixture: the actual D666 ledger
+                    # supplies one explicitly synthetic GET response. The
+                    # draft was saved through real HTTP above and stays idle.
+                    # Exercise the public refresh path, not private JS scope.
                     from test_j3_recovery_return_d666 import account
                     from test_j3_cross_recovery_d661 import tick
                     a=account()
@@ -451,9 +452,17 @@ def run(out_dir):
                     row.pop("records")
                     row.update(label="Fixture D666 (dados sintéticos)",strategy="breakout",order="adverse_first",
                                full_entry_window_processed=False)
-                    sample={**result,"rows":[row],"completed":1}
+                    sample={**result,"rows":[row],"completed":1,
+                            "status":"scenario_work_incomplete"}
                     sample=json.loads(json.dumps(sample,default=str))
-                    page.evaluate("d => renderCrossReport(d)",sample)
+                    report_url=origin+"/api/cross-benchmarks/"+result["id"]
+                    def synthetic_report(route):
+                        assert route.request.method=="GET" and route.request.url==report_url
+                        route.fulfill(status=200,json=sample)
+                    page.route(report_url,synthetic_report,times=1)
+                    with page.expect_response(lambda response: response.url==report_url) as sample_read:
+                        page.locator("#cross-refresh").click()
+                    assert sample_read.value.status==200
                     expect(page.locator("#cross-results")).to_contain_text("P&L líquido realizado")
                     expect(page.locator("#cross-results")).to_contain_text("9,75")
                     expect(page.locator("#cross-results")).to_contain_text("alvos após reforço: 1 / 1 / 1 / 1")
@@ -463,7 +472,10 @@ def run(out_dir):
                     assert page.evaluate("Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)-innerWidth")<=1
                     page.locator("#cross-results").screenshot(path=str(out_dir/f"cross-d666-report-{width}.png"))
                     # Reload the actual read-only draft, not the synthetic view.
-                    page.locator("#cross-refresh").click()
+                    with page.expect_response(lambda response: response.url==report_url) as real_read:
+                        page.locator("#cross-refresh").click()
+                    assert real_read.value.status==200
+                    assert real_read.value.json()["rows"]==[]
                     expect(page.locator("#cross-results")).not_to_contain_text("Fixture D666")
                     assert posts==["/api/cross-benchmarks"]*3
                     assert sha256(profile.read_bytes()).hexdigest()==initial_profile
