@@ -359,7 +359,10 @@ class CrossAccount:
             return
         while p.remaining and p.hits<4 and p.sign*(price-p.targets[p.hits])>=0:
             i=p.hits;p.hits+=1
-            self._reduce(p,at,p.targets[i],p.fractions[i],"tp"+str(i+1),stage)
+            target=p.targets[i]
+            if p.post_partial_base is not None and stage in ("trade_open","reinforcement_open"):
+                target=price # newly armed/gapped targets cannot fill retroactively
+            self._reduce(p,at,target,p.fractions[i],"tp"+str(i+1),stage)
 
     def _open(self,symbol,side,regime,bar):
         t=self.terms.position;c=self.terms.costs
