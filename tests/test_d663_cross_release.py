@@ -1,6 +1,7 @@
 """D663 coordinated installer contracts; no production calls in tests."""
 import importlib.util
 import os
+import subprocess
 from hashlib import sha1
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,6 +14,17 @@ from scripts import run_j3_local_supervisor_d558 as supervisor
 ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location("d663",ROOT/"deploy/vps/publish_d663_cross_continuity_once.py")
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+
+# This is the integrated D663 release, not the evolving worktree.
+D663_FIXTURE_COMMIT="dd47a192d37647afff124f4d6defed36ff6fed28"
+
+def release_blob(path):
+    # Offline test of immutable Git objects. The workflow fetches this exact
+    # commit before tests; a shallow developer checkout must do the same.
+    # No fallback to the current worktree, network, or the expected hash.
+    raw=subprocess.check_output(["git","cat-file","blob",D663_FIXTURE_COMMIT+":"+path],
+                                cwd=ROOT,timeout=10)
+    return sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()
 
 def fixture_blob(path):
     # GitHub Windows checkout has core.autocrlf=true. Hash the canonical
@@ -29,7 +41,7 @@ class ReleaseTests(TestCase):
     def test_all_four_deltas(self):
         for blobs in (m.MOTOR_BLOBS,m.PANEL_BLOBS,m.BACKUP_BLOBS,m.WORKER_BLOBS):
             for path,h in blobs.items():
-                self.assertEqual(fixture_blob(ROOT/path),h)
+                self.assertEqual(release_blob(path),h)
             before={"unchanged":("100644","a")}
             after={**before,**{p:("100644",v) for p,v in blobs.items()}}
             m.exact_delta(before,after,blobs)
