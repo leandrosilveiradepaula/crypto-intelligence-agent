@@ -70,12 +70,19 @@ class BenchmarkConfig:
         recovery=None
         if d.get("recovery") is not None:
             r=d["recovery"]
-            exact(r,("multiplier","post_stop_price_pct"))
-            post_stop=amount(r["post_stop_price_pct"])*100
-            require(post_stop==post_stop.to_integral_value() and 0<post_stop<10000,
-                    "post-reinforcement stop must use whole price bps")
+            require(type(r) is dict,"explicit recovery object")
             require(stops==[None],"3X recovery requires only the no-initial-stop scenario")
-            recovery=RecoveryTerms(amount(r["multiplier"]),int(post_stop))
+            if "exit_mode" in r:
+                exact(r,("multiplier","post_stop_price_pct","exit_mode"))
+                require(r["exit_mode"]=="normal_partials" and r["post_stop_price_pct"] is None,
+                        "normal partials require explicit null post-stop")
+                recovery=RecoveryTerms(amount(r["multiplier"]),None,"normal_partials")
+            else:
+                exact(r,("multiplier","post_stop_price_pct"))
+                post_stop=amount(r["post_stop_price_pct"])*100
+                require(post_stop==post_stop.to_integral_value() and 0<post_stop<10000,
+                        "post-reinforcement stop must use whole price bps")
+                recovery=RecoveryTerms(amount(r["multiplier"]),int(post_stop))
         strategies=d["strategies"]
         require(type(strategies) is list and 1<=len(strategies)<=12 and
                 all(type(s) is str for s in strategies) and len(set(strategies))==len(strategies),
@@ -91,15 +98,16 @@ class BenchmarkConfig:
             require(not names.intersection(x[0] for x in extra),"experiment name collision")
             names.update(x[0] for x in extra)
         require(set(strategies)<=names,"unknown strategy")
-        return cls(d,CrossTerms(amount(d["bankroll_quote"]),terms,costs,recovery),tuple(stops),tuple(strategies),matrix,entries)
+        bankroll=None if d["bankroll_quote"] is None else amount(d["bankroll_quote"])
+        return cls(d,CrossTerms(bankroll,terms,costs,recovery),tuple(stops),tuple(strategies),matrix,entries)
 
     def policies(self,owner):
         settings,labels,warmup=make_policies(owner,self.matrix_raw,self.experiments_raw,allow_empty_matrix=True)
         return {s:settings[s] for s in self.strategies},{s:labels[s] for s in self.strategies},warmup
 
     def describe(self):
-        return {"schema":SCHEMA,"margin_mode":"cross","days":365,
-            "bankroll_quote":str(self.terms.bankroll),"invested_quote":str(self.terms.position.invested),
+        result={"schema":SCHEMA,"margin_mode":"cross","days":365,
+            "bankroll_quote":None if self.terms.capital_nonbinding else str(self.terms.bankroll),"invested_quote":str(self.terms.position.invested),
             "nominal_quote":str(self.terms.position.nominal),"leverage":self.terms.position.leverage,
             "targets_price_pct":self.document["position"]["targets_price_pct"],
             "portions_initial_pct":self.document["position"]["portions_initial_pct"],
@@ -108,3 +116,6 @@ class BenchmarkConfig:
             "strategies":list(self.strategies),"scenario_count":len(self.strategies)*len(self.stops)*len(ORDERS),
             "holding_time_limit":None,"liquidation_model":"shared_account_fixed_maintenance_stress",
             "historical_tiers_verified":False,"orders_sent":False}
+        if self.terms.capital_nonbinding:
+            result.update(capital_mode="nonbinding_research",liquidation_model="not_modeled_capital_nonbinding")
+        return result
