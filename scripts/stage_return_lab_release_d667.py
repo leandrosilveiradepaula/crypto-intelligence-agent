@@ -148,6 +148,7 @@ print("D667_BACKUP_PAIR_FIXTURES_PASS")
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--confirm-private-staging", action="store_true")
+    p.add_argument("--reuse", type=Path)
     args = p.parse_args()
     require(args.confirm_private_staging and os.name == "posix"
             and os.getuid() == os.geteuid() != 0
@@ -157,17 +158,23 @@ def main():
     require(git(TEST_REPO, "rev-parse", "HEAD").decode().strip() == TEST_SHA
             and not git(TEST_REPO, "status", "--porcelain").strip(), "frozen test source")
     profile_before = hashlib.sha256(PROFILE.read_bytes()).hexdigest()
-    work = Path(tempfile.mkdtemp(prefix="d667-stage-", dir=BASE))
+    work = args.reuse or Path(tempfile.mkdtemp(prefix="d667-stage-", dir=BASE))
+    require(work.resolve(strict=True)==work and work.parent==BASE and work.name.startswith("d667-stage-")
+            and work.is_dir() and work.stat().st_uid==os.getuid() and not work.stat().st_mode&0o077,
+            "private candidate stage")
     print("D667_STAGE", work, flush=True)
     trees = {}
     for name, old, old_sha, new_sha, blobs in PINS:
         require(git(old, "rev-parse", "HEAD").decode().strip() == old_sha, "installed predecessor moved")
         dest = work/name
-        dest.mkdir(mode=0o700)
-        git(dest, "init", "--quiet")
-        git(dest, "remote", "add", "origin", URL)
-        git(dest, "fetch", "--quiet", "--no-tags", "--depth=1", "origin", new_sha, timeout=60)
-        git(dest, "checkout", "--quiet", "--detach", "FETCH_HEAD")
+        if args.reuse is None:
+            dest.mkdir(mode=0o700)
+            git(dest, "init", "--quiet")
+            git(dest, "remote", "add", "origin", URL)
+            git(dest, "fetch", "--quiet", "--no-tags", "--depth=1", "origin", new_sha, timeout=60)
+            git(dest, "checkout", "--quiet", "--detach", "FETCH_HEAD")
+        require(dest.resolve(strict=True)==dest and dest.is_dir() and dest.stat().st_uid==os.getuid()
+                and not dest.stat().st_mode&0o077,"private component checkout")
         require(git(dest, "rev-parse", "HEAD").decode().strip() == new_sha
                 and not git(dest, "status", "--porcelain").strip(), "candidate commit mismatch")
         exact_delta(tree_map(old), tree_map(dest), blobs)
@@ -189,7 +196,12 @@ def main():
 
     for name in ("panel", "worker"):
         tests(work/name, "test_j3_recovery_return_d666.py")
-        tests(work/name, "test_j3_cross_benchmark_queue_d660.py")
+    # The intentionally minimal panel pin does not contain the worker module.
+    # Run its storage test only; the worker gets the complete dispatch suite.
+    subprocess.run([sys.executable,"-B","-m","unittest",
+        "test_j3_cross_benchmark_queue_d660.DraftTests.test_explicit_config_frozen_idempotent_no_active_write"],
+        cwd=work/"panel",env={**os.environ,"PYTHONPATH":str(TEST_REPO/"tests")},check=True,timeout=45)
+    tests(work/"worker", "test_j3_cross_benchmark_queue_d660.py")
     tests(work/"worker", "test_j3_cross_benchmark_pipeline_d660.py")
     verify_backup(work/"backup")
     require(hashlib.sha256(PROFILE.read_bytes()).hexdigest() == profile_before, "profile changed")
