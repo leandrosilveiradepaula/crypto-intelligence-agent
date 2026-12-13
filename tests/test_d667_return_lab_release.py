@@ -1,6 +1,6 @@
 """D667 release checks: offline fixtures only, never systemd writes."""
 import importlib.util
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock,patch
@@ -24,7 +24,7 @@ class ReleaseTests(TestCase):
             helper.assert_not_called()
 
     def test_only_working_directory_changes(self):
-        a=Path("/old");b=Path("/new")
+        a=PurePosixPath("/old");b=PurePosixPath("/new")
         raw=b"[Service]\nWorkingDirectory=/old\nExecStart=/usr/bin/python3 -m app\n"
         self.assertEqual(m.replace_work(raw,a,b),raw.replace(b"/old\n",b"/new\n"))
         for invalid in (b"ExecStart=/old\n",raw+raw,raw+b"WorkingDirectory=/new\n"):
