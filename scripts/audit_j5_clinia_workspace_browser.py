@@ -331,10 +331,21 @@ def run(out_dir):
                             if route=="laboratorio":
                                 expect(page.locator("#cross-title")).to_be_visible()
                                 expect(page.locator("#cross-costs")).not_to_be_checked()
-                                page.locator("#cross-bankroll").fill("200")
-                                expect(page.locator("#cross-capital-preview")).to_contain_text("1,5")
+                                expect(page.locator("#cross-capital-mode")).to_have_value("nonbinding")
+                                expect(page.locator("#cross-bankroll")).to_be_hidden()
+                                expect(page.locator("#cross-bankroll")).to_be_disabled()
+                                expect(page.locator("#cross-capital-preview")).to_contain_text("sem limite de banca")
                                 expect(page.locator("#cross-status")).to_contain_text("Nenhum benchmark iniciado")
-                                assert page.locator("#cross-stops").input_value()=="4 5 6 sem"
+                                assert page.locator("#cross-stops").input_value()=="sem"
+                                page.locator("#cross-mode").select_option("recovery_partials")
+                                expect(page.locator("#cross-recovery-multiplier")).to_be_visible()
+                                expect(page.locator("#cross-recovery-stop")).to_be_hidden()
+                                expect(page.locator("#cross-recovery-stop")).to_be_disabled()
+                                expect(page.locator("#cross-normal-stops")).to_be_hidden()
+                                expect(page.locator("#cross-recovery-help")).to_contain_text("Sem stop e sem zeragem")
+                                assert page.evaluate("Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)-innerWidth")<=1
+                                page.locator('section[aria-labelledby="cross-title"]').screenshot(path=str(out_dir/f"cross-d666-form-{theme}-{width}.png"))
+                                page.locator("#cross-mode").select_option("normal")
                             # Capture viewport with navigation and current route.
                             page.evaluate("window.scrollTo(0,0)")
                             page.screenshot(path=str(out_dir/f"{route}-{theme}-{width}.png"))
@@ -386,7 +397,9 @@ def run(out_dir):
                     assert not posts,posts
                     page.evaluate("location.hash='laboratorio'")
                     expect(page.locator("#cross-title")).to_be_visible()
+                    page.locator("#cross-capital-mode").select_option("finite")
                     page.locator("#cross-bankroll").fill("200")
+                    page.locator("#cross-stops").fill("4 5 6 sem")
                     page.locator("#cross-breakout").check()
                     with page.expect_response(lambda response: response.url==origin+"/api/cross-benchmarks" and response.request.method=="POST") as saved:
                         page.locator("#cross-save").click()
@@ -407,6 +420,64 @@ def run(out_dir):
                     expect(page.locator("#cross-results")).to_contain_text("stop após reforço 5%")
                     expect(page.locator("#cross-run")).to_be_disabled()
                     assert posts==["/api/cross-benchmarks"]*2
+                    # D666: real HTTP save with null bankroll and no hidden stop.
+                    page.locator("#cross-capital-mode").select_option("nonbinding")
+                    page.locator("#cross-mode").select_option("recovery_partials")
+                    expect(page.locator("#cross-bankroll")).to_be_disabled()
+                    expect(page.locator("#cross-recovery-stop")).to_be_disabled()
+                    with page.expect_response(lambda response: response.url==origin+"/api/cross-benchmarks" and response.request.method=="POST") as saved_return:
+                        page.locator("#cross-save").click()
+                    assert saved_return.value.status==201
+                    result=saved_return.value.json()
+                    assert result["config"]["bankroll_quote"] is None
+                    assert result["config"]["capital_mode"]=="nonbinding_research"
+                    assert result["config"]["stops_price_pct"]==[None]
+                    assert result["config"]["recovery"]=={"multiplier":"3","post_stop_price_pct":None,"exit_mode":"normal_partials"}
+                    expect(page.locator("#cross-save")).to_be_enabled()
+                    expect(page.locator("#cross-results")).to_contain_text("Pesquisa sem banca fixa")
+                    expect(page.locator("#cross-results")).to_contain_text("parciais normais após o reforço")
+                    expect(page.locator("#cross-run")).to_be_disabled()
+                    expect(page.locator("#cross-saved option:checked")).to_contain_text("Sem banca fixa")
+                    # Presentation-only fixture: the actual D666 ledger
+                    # supplies one explicitly synthetic GET response. The
+                    # draft was saved through real HTTP above and stays idle.
+                    # Exercise the public refresh path, not private JS scope.
+                    from test_j3_recovery_return_d666 import account
+                    from test_j3_cross_recovery_d661 import tick
+                    a=account()
+                    tick(a,side="LONG")
+                    tick(a,"80",side="LONG")
+                    tick(a,"80",hi="94")
+                    row=a.report()
+                    row.pop("records")
+                    row.update(label="Fixture D666 (dados sintéticos)",strategy="breakout",order="adverse_first",
+                               full_entry_window_processed=False)
+                    sample={**result,"rows":[row],"completed":1,
+                            "status":"scenario_work_incomplete"}
+                    sample=json.loads(json.dumps(sample,default=str))
+                    report_url=origin+"/api/cross-benchmarks/"+result["id"]
+                    def synthetic_report(route):
+                        assert route.request.method=="GET" and route.request.url==report_url
+                        route.fulfill(status=200,json=sample)
+                    page.route(report_url,synthetic_report,times=1)
+                    with page.expect_response(lambda response: response.url==report_url) as sample_read:
+                        page.locator("#cross-refresh").click()
+                    assert sample_read.value.status==200
+                    expect(page.locator("#cross-results")).to_contain_text("P&L líquido realizado")
+                    expect(page.locator("#cross-results")).to_contain_text("9,75")
+                    expect(page.locator("#cross-results")).to_contain_text("alvos após reforço: 1 / 1 / 1 / 1")
+                    expect(page.locator("#cross-results")).not_to_contain_text("Saldo Sem dados")
+                    expect(page.locator("#cross-results")).not_to_contain_text("recuperações 0")
+                    expect(page.locator("#cross-results")).to_contain_text("Não é rentabilidade de conta")
+                    assert page.evaluate("Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)-innerWidth")<=1
+                    page.locator("#cross-results").screenshot(path=str(out_dir/f"cross-d666-report-{width}.png"))
+                    # Reload the actual read-only draft, not the synthetic view.
+                    with page.expect_response(lambda response: response.url==report_url) as real_read:
+                        page.locator("#cross-refresh").click()
+                    assert real_read.value.status==200
+                    assert real_read.value.json()["rows"]==[]
+                    expect(page.locator("#cross-results")).not_to_contain_text("Fixture D666")
+                    assert posts==["/api/cross-benchmarks"]*3
                     assert sha256(profile.read_bytes()).hexdigest()==initial_profile
                     assert read_entry_control(home)==initial_control
                     # Real HTTP CAS: mutate the disposable switch only, then
@@ -423,7 +494,7 @@ def run(out_dir):
                     page.locator("#entry-control-change").click()
                     expect(page.locator("#entry-control-status")).to_contain_text("Pausa de novas entradas inativa")
                     assert read_entry_control(home)["sequence"]==initial_control["sequence"]+2
-                    assert posts==["/api/cross-benchmarks"]*2+["/api/paper-entry-control"]*2
+                    assert posts==["/api/cross-benchmarks"]*3+["/api/paper-entry-control"]*2
                     assert server._paper_session_read(directory=home,recent_limit=10)==initial_session
                     assert sha256(profile.read_bytes()).hexdigest()==initial_profile
                     assert not errors,errors

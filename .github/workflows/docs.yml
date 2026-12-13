@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch immutable D663 release test snapshot
+        run: git fetch --no-tags --depth=1 origin dd47a192d37647afff124f4d6defed36ff6fed28
       - name: Validate project documents
         run: python3 scripts/check_docs.py
       - name: Validate Python syntax
@@ -26,6 +28,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Fetch immutable D663 release test snapshot
+        run: git fetch --no-tags --depth=1 origin dd47a192d37647afff124f4d6defed36ff6fed28
       - name: Validate project documents
         run: python scripts/check_docs.py
       - name: Validate Python syntax

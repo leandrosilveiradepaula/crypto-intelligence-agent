@@ -149,7 +149,7 @@ class CrossBenchmarkQueue:
         rows=[]
         for p in self._paths():
             d,cfg=self._request(p)
-            rows.append({"id":d["id"],"bankroll_quote":str(cfg.terms.bankroll),
+            rows.append({"id":d["id"],"bankroll_quote":None if cfg.terms.capital_nonbinding else str(cfg.terms.bankroll),
                          "strategies":list(d["labels"].values()),"stops":cfg.document["stops_price_pct"],
                          "costs_enabled":cfg.terms.costs.enabled,"recovery":cfg.describe()["recovery"]})
         return {"schema":SCHEMA,"drafts":rows,"this_request_starts_market_work":False,"orders_sent":False}

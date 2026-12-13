@@ -1,5 +1,9 @@
 # Crypto Intelligence Agent — regras para agentes
 
+## Prioridade vigente — pesquisa de retorno e novo 3X (12/12/2026)
+
+PO: banca 100/200/300 são exemplos, não condição da pesquisa. Priorizar retorno líquido por ciclo, frequência, parciais e combinações; não repetir novas grades de quebra de banca. Novo 3X sem stop antes/depois, reforço único por novo sinal e saídas normais rearmadas sobre residual + reforço, sem zeragem compulsória. D666 permite capital não vinculante exclusivamente offline; não inventar saldo/ROI de banca nem desativar risco PAPER/real. Ver #877 e docs/J3_RECOVERY_RETURN_D666.md. D664/D665 finalizados como comparadores históricos; D666 candidata, execução isolada e UI/publicação pendentes. Esta decisão substitui condições de pesquisa antigas; sem ordens reais ou gastos.
+
 ## D663 — pacote preparado na VPS (11/12/2026)
 
 Instalador único e quatro checkouts D663 staged, job c695823864e64e4d946297fa1b643d9c PASS sem alterar configuração ativa; 33 testes técnicos no job a4f14c240a614196b9abe9774762d089. Ver docs/D663_CROSS_CONTINUITY.md/#875. Não repetir staging. Integrar código após CI/revisão no head exato; publicação apenas com revisão visual e TTY local, aceite funcional posterior; D662 continua ativa e worker desativado. Fonte posterior ausente, sem novas coletas/replays.

@@ -1,5 +1,9 @@
 # Estratégias e gestão de vencedores
 
+## D666 — variante 3X de continuidade de lucro
+
+Nova variante #877: reforçar 3× a alocação inicial uma vez, só com novo sinal causal na mesma direção e ciclo negativo; sem stop ou saída compulsória no zero. Recalcular AEP com quantidade residual e fill novo; preservar PnL anterior; quatro alvos normais sobre preço médio e quantidade pós-reforço. No modo não vinculante de pesquisa, nenhuma restrição por banca fictícia, PnL acumulado e retorno por alocação explícitos, custos e funding preservados. Manter margens do ambiente operacional e reportar exposição como diagnóstico, não garantia de execução. Ver docs/J3_RECOVERY_RETURN_D666.md.
+
 ## D661 — recuperação 3X em Cross
 
 Opção de pesquisa, não perfil operacional: sem stop inicial; regras de entrada e parciais normais antes do reforço. Novo sinal na direção original durante ciclo negativo admite uma única entrada adicional de 3× (parametrizável) o investimento inicial, se banca compartilhada sustentar. Preço médio ponderado pelo saldo, stop posterior percentual explícito no preço do reforço, take-profit no zero do ciclo (incluindo parciais anteriores, taxas/slippage/funding quando ligados), sem metas antigas. LONG/SHORT simétricos; sem prometer zero em gap e sem pressupor tick/lote histórico. Comparar normal, sem stop, 3X somente após aceite. Ver docs/J3_CROSS_RECOVERY_D661.md.

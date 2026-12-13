@@ -1,5 +1,9 @@
 # Plano de validação e gates
 
+## D666 — validação da pesquisa de retorno
+
+Verificar ausência de stop/zeragem na modalidade nova, simetria LONG/SHORT, conservação das duas fases de parciais, gap, custos/funding, checkpoint, não duplicação de reforço, continuidade de cálculo sem banca arbitrária e regressão do modo finito. Comparação anual pareada com mesmas fontes e sinais, separar realizado/aberto, PnL por ciclo e por alocação; sem confundir PnL não vinculante com equity de conta. Preservar holdout e aceitar estratégia só por evidência reproduzível. 44 testes direcionados aprovados no SHA candidato de código; CI ampla e UI/publicação ainda pendentes. Ver docs/J3_RECOVERY_RETURN_D666.md.
+
 ## D662 — validação de montagem e publicação
 
 D661 CI final Linux/Windows/navegador SUCCESS, 4407 testes Linux. Candidatas testadas: motor 34, painel 25 e import, worker 17. Preflight real do backup confirma par atual e preservação 24/35/36 sem GET (job ef9e32f0de9847ccb36b21ee3a67801f). Instalador 30 testes técnicos PASS (job 29e6ffecad244468970ae6d810a445fd, head 78083efcf8d4677546b3820d6ebb0f0e5b8d5a14). CI final e revisão D662, visual/TTY, seleção e rollover ainda necessários. Não confundir teste de fase com publicação real. Ver docs/D662_CROSS_RELEASE.md.

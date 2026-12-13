@@ -59,30 +59,41 @@ class CostTerms:
 class RecoveryTerms:
     """Optional single new-signal reinforcement, never a live policy."""
     multiplier: D
-    post_stop_bps: int
+    post_stop_bps: int|None
+    exit_mode: str="break_even"
 
     def __post_init__(self):
         decimal(self.multiplier,minimum=ONE,maximum=D(10))
-        require(type(self.post_stop_bps) is int and 0<self.post_stop_bps<10000,
-                "explicit recovery stop on reinforcement price")
+        require((self.exit_mode=="break_even" and type(self.post_stop_bps) is int and 0<self.post_stop_bps<10000)
+                or (self.exit_mode=="normal_partials" and self.post_stop_bps is None),
+                "legacy break-even with stop, or normal partials without stop")
 
 
 @dataclass(frozen=True)
 class CrossTerms:
-    bankroll: D
+    bankroll: D|None
     position: Terms
     costs: CostTerms
     recovery: RecoveryTerms|None=None
 
     def __post_init__(self):
-        decimal(self.bankroll,minimum=Q)
+        if self.bankroll is not None:decimal(self.bankroll,minimum=Q)
         require(type(self.position) is Terms and type(self.costs) is CostTerms,
                 "explicit cross account terms")
         for v in (self.position.invested,*self.position.targets_bps,*self.position.portions_pct,
                   self.position.maintenance_bps):
             decimal(v,minimum=Q)
-        require(self.bankroll>=self.position.invested,"bankroll below opening allocation")
+        require(self.bankroll is None or self.bankroll>=self.position.invested,"bankroll below opening allocation")
         require(self.recovery is None or type(self.recovery) is RecoveryTerms,"recovery terms")
+
+    @property
+    def capital_nonbinding(self):
+        return self.bankroll is None
+
+    @property
+    def starting_cash(self):
+        # In nonbinding research this is a zero-origin PnL ledger, NOT a funded account.
+        return ZERO if self.capital_nonbinding else self.bankroll
 
 
 @dataclass(frozen=True)
@@ -133,6 +144,17 @@ class CrossPosition:
     reinforcement_price: D|None=None
     reinforcement_invested: D=ZERO
     reinforcement_nominal: D=ZERO
+    post_partial_base: D|None=None
+    pre_reinforcement_hits: int=0
+
+    def arm_post_partials(self,base,pre_hits):
+        require(self.reinforced and base>ZERO and type(pre_hits) is int and 0<=pre_hits<=3,
+                "post-reinforcement partial basis")
+        self.post_partial_base=base;self.pre_reinforcement_hits=pre_hits
+        self.stop=None
+        self.targets=tuple(self.average_entry*(ONE+self.sign*x/BPS) for x in self.terms.targets_bps)
+        first=tuple(base*f for f in self.terms.fractions[:3])
+        self.fractions=first+(base-sum(first,ZERO),)
 
     def __post_init__(self):
         require(type(self.symbol) is str and SYMBOL.fullmatch(self.symbol) is not None
@@ -178,7 +200,7 @@ class CrossPosition:
     def record(self,status,end):
         require(self.remaining+sum((D(f["fraction"]) for f in self.fills),ZERO)==ONE+self.reinforcement_fraction,
                 "partial conservation")
-        return {"symbol":self.symbol,"side":self.side,"regime":self.regime,
+        record={"symbol":self.symbol,"side":self.side,"regime":self.regime,
             "opened_at_ms":self.opened,"observed_end_ms":end,"duration_ms":end-self.opened,
             "closed":not bool(self.remaining),"status":status,"entry_price":self.entry,
             "average_entry_price":self.average_entry,
@@ -199,6 +221,14 @@ class CrossPosition:
             "last_mark":self.mark,"targets_reached":self.hits,
             "return_realized_on_initial_invested_pct":money(self.net/self.terms.invested*100),
             "fills":list(self.fills)}
+        if self.post_partial_base is not None:
+            post=[f for f in self.fills if f.get("phase")=="post_reinforcement"]
+            require(self.remaining+sum((D(f["fraction"]) for f in post),ZERO)==self.post_partial_base,
+                    "post-reinforcement quantity conservation")
+            record.update(post_partial_base=self.post_partial_base,
+                          pre_reinforcement_targets_reached=self.pre_reinforcement_hits,
+                          post_reinforcement_targets_reached=self.hits)
+        return record
 
 
 class CrossAccount:
@@ -219,13 +249,14 @@ class CrossAccount:
         require(terms.recovery is None or stop_bps is None,"recovery requires no initial stop")
         self.terms=terms;self.stop_bps=stop_bps;self.order=order
         self.start=self.next_at=start
-        self.wallet=terms.bankroll
+        self.wallet=terms.starting_cash
         self.positions={}
         self.closed=[]
         self.counts=Counter()
         self.totals={k:ZERO for k in ("gross","fees","slippage","funding")}
         self.status="running";self.reason=None;self.terminal_at=None;self.breach=None
-        self.peak=terms.bankroll;self.drawdown=ZERO
+        self.peak=terms.starting_cash;self.drawdown=ZERO
+        self.reference_capital_lower_bound=ZERO
         self.max_open=0;self.max_initial=ZERO;self.max_maintenance=ZERO;self.max_exposure=ZERO
         self.last_snapshot=self.snapshot()
 
@@ -254,6 +285,12 @@ class CrossAccount:
         self.max_initial=max(self.max_initial,snap["initial_margin_quote"])
         self.max_maintenance=max(self.max_maintenance,snap["maintenance_margin_quote"])
         self.max_exposure=max(self.max_exposure,snap["gross_mark_exposure_quote"])
+        if self.terms.capital_nonbinding:
+            # Lower bound along this realized path, not a funding recommendation or
+            # a replay proving survival with that balance. No implicit cash deposits.
+            self.reference_capital_lower_bound=max(self.reference_capital_lower_bound,
+                snap["admission_reserved_quote"]-min(self.wallet,snap["equity_quote"]),
+                snap["maintenance_margin_quote"]-snap["equity_quote"],ZERO)
         self.last_snapshot=snap
         return snap
 
@@ -262,7 +299,7 @@ class CrossAccount:
             self.totals[k]+=v
             setattr(p,k,getattr(p,k)+v)
         self.wallet+=gross-fees-slippage-funding
-        require(self.wallet==self.terms.bankroll+self.totals["gross"]-self.totals["fees"]
+        require(self.wallet==self.terms.starting_cash+self.totals["gross"]-self.totals["fees"]
                 -self.totals["slippage"]-self.totals["funding"],"wallet conservation")
 
     def _reduce(self,p,at,price,q,kind,stage):
@@ -277,6 +314,7 @@ class CrossAccount:
         p.fills.append({"bar_start_ms":at,"stage":stage,"kind":kind,"fraction":q,
                         "price_reference":price,"gross_quote":gross,"fee_quote":fees,
                         "slippage_quote":slip})
+        if p.post_partial_base is not None:p.fills[-1]["phase"]="post_reinforcement"
         if not p.remaining:
             self.closed.append(p.record(kind if kind in ("stop","account_stress_close","recovery_stop","recovery_zero") else "tp4",at+FIVE_MS))
             del self.positions[p.symbol]
@@ -284,6 +322,7 @@ class CrossAccount:
 
     def _risk(self,at,stage):
         s=self._capture()
+        if self.terms.capital_nonbinding:return True
         if self.positions and s["equity_quote"]<=s["maintenance_margin_quote"]:
             self.breach={"bar_start_ms":at,"stage":stage,**s}
             for symbol in sorted(tuple(self.positions)):
@@ -302,7 +341,7 @@ class CrossAccount:
             self._reduce(p,at,price if gap else p.stop,p.remaining,"recovery_stop" if p.reinforced else "stop",stage)
 
     def _targets(self,p,at,price,stage):
-        if p.reinforced:
+        if p.reinforced and self.terms.recovery.exit_mode=="break_even":
             if not p.remaining:return
             # A new funding event can move the target; never fill retroactively.
             # At the open use the observed price, otherwise the causal crossing
@@ -320,7 +359,10 @@ class CrossAccount:
             return
         while p.remaining and p.hits<4 and p.sign*(price-p.targets[p.hits])>=0:
             i=p.hits;p.hits+=1
-            self._reduce(p,at,p.targets[i],p.fractions[i],"tp"+str(i+1),stage)
+            target=p.targets[i]
+            if p.post_partial_base is not None and stage in ("trade_open","reinforcement_open"):
+                target=price # newly armed/gapped targets cannot fill retroactively
+            self._reduce(p,at,target,p.fractions[i],"tp"+str(i+1),stage)
 
     def _open(self,symbol,side,regime,bar):
         t=self.terms.position;c=self.terms.costs
@@ -334,7 +376,7 @@ class CrossAccount:
         projected_equity=before["equity_quote"]-fees-slip+p.pnl(p.mark)
         projected_reserved=before["admission_reserved_quote"]+required
         projected_maintenance=before["maintenance_margin_quote"]+money(n*t.maintenance_bps/BPS)
-        if min(projected_wallet,projected_equity)<projected_reserved or projected_equity<=projected_maintenance:
+        if not self.terms.capital_nonbinding and (min(projected_wallet,projected_equity)<projected_reserved or projected_equity<=projected_maintenance):
             self.counts["insufficient_capital"]+=1
             return
         self.positions[symbol]=p
@@ -369,13 +411,16 @@ class CrossAccount:
         wallet=self.wallet-fees-slip
         reserved=before["admission_reserved_quote"]-old_res+new_res
         maintenance=before["maintenance_margin_quote"]-money(old_n*t.maintenance_bps/BPS)+money(new_n*t.maintenance_bps/BPS)
-        if min(wallet,equity)<reserved or equity<=maintenance:
+        if not self.terms.capital_nonbinding and (min(wallet,equity)<reserved or equity<=maintenance):
             self.counts["recovery_rejected_capital"]+=1
             return
         p.remaining=qty;p.average_entry=avg;p.reinforcement_fraction=add
         p.reinforcement_at=bar.at;p.reinforcement_price=price
         p.reinforcement_invested=t.invested*r.multiplier;p.reinforcement_nominal=nominal
-        p.stop=price*(ONE-p.sign*D(r.post_stop_bps)/BPS)
+        if r.exit_mode=="normal_partials":
+            p.arm_post_partials(qty,p.hits)
+            p.hits=0
+        else:p.stop=price*(ONE-p.sign*D(r.post_stop_bps)/BPS)
         self._flow(p,fees=fees,slippage=slip)
         self.counts["reinforced"]+=1
         self._capture()
@@ -467,14 +512,14 @@ class CrossAccount:
                 self.next_at) for _,p in sorted(self.positions.items())]
             records=self.closed+open_records
             net=sum((r["realized_net_quote"] for r in records),ZERO)
-            require(net==self.wallet-self.terms.bankroll and
+            require(net==self.wallet-self.terms.starting_cash and
                     len(records)==self.counts["admitted"] and len(self.closed)==self.counts["closed"] and
                     self.counts["opportunities"]==self.counts["admitted"]+self.counts["occupied"]+self.counts["insufficient_capital"],
                     "report conservation")
             closed_profit=sum((max(ZERO,r["realized_net_quote"]) for r in self.closed),ZERO)
             closed_loss=sum((min(ZERO,r["realized_net_quote"]) for r in self.closed),ZERO)
             closed_gross=sum((r["gross_quote"] for r in self.closed),ZERO)
-            return {"margin_mode":"cross","stop_bps":self.stop_bps,"intrabar_order":self.order,
+            result={"margin_mode":"cross","stop_bps":self.stop_bps,"intrabar_order":self.order,
                 "status":self.status,"reason":self.reason,"terminal_at_ms":self.terminal_at,
                 "processed_until_ms":self.next_at,"bankroll_initial_quote":self.terms.bankroll,
                 **self.last_snapshot,"counts":dict(self.counts),"closed":len(self.closed),
@@ -505,6 +550,22 @@ class CrossAccount:
                 "account_breach":self.breach,"records":records,"costs_enabled":self.terms.costs.enabled,
                 "reference_only":True,"actual_liquidation_verified":False,
                 "funding_settlement_verified":False,"orders_sent":False}
+            if self.terms.recovery is not None and self.terms.recovery.exit_mode=="normal_partials":
+                result.update(recovery_exit_mode="normal_partials",
+                    pre_reinforcement_target_hits=[sum(r.get("pre_reinforcement_targets_reached",r["targets_reached"])>=i for r in records) for i in range(1,5)],
+                    post_reinforcement_target_hits=[sum(r.get("post_reinforcement_targets_reached",0)>=i for r in records) for i in range(1,5)],
+                    reinforced_closed=sum(r.get("reinforcement_at_ms") is not None for r in self.closed),
+                    reinforced_closed_net_quote=sum((r["realized_net_quote"] for r in self.closed if r.get("reinforcement_at_ms") is not None),ZERO))
+            if self.terms.capital_nonbinding:
+                deployed=sum((r.get("total_invested_quote",r["initial_invested_quote"]) for r in records),ZERO)
+                result.update(capital_mode="nonbinding_research",account_liquidation_modeled=False,
+                    wallet_quote=None,equity_quote=None,free_reference_capital_quote=None,equity_peak_quote=None,
+                    realized_net_pnl_quote=net,marked_net_pnl_quote=net+result["unrealized_quote"],
+                    marked_pnl_peak_quote=self.peak,
+                    total_allocated_entry_margin_quote=deployed,
+                    reference_capital_lower_bound_quote=self.reference_capital_lower_bound,
+                    return_marked_on_allocations_pct=money((net+result["unrealized_quote"])*100/deployed) if deployed else None)
+            return result
 
 
     def finish(self,end):
@@ -519,9 +580,13 @@ class CrossAccount:
                 "remaining","gross","fees","slippage","funding","hits","mark","fills",
                 "average_entry","reinforcement_fraction","reinforcement_at","reinforcement_price",
                 "reinforcement_invested","reinforcement_nominal","stop")})
-        return {k:getattr(self,k) for k in ("start","next_at","wallet","status","reason",
+            if p.post_partial_base is not None:
+                positions[-1].update(post_partial_base=p.post_partial_base,pre_reinforcement_hits=p.pre_reinforcement_hits)
+        result={k:getattr(self,k) for k in ("start","next_at","wallet","status","reason",
             "terminal_at","breach","peak","drawdown","max_open","max_initial","max_maintenance",
             "max_exposure")}|{"positions":positions,"counts":dict(self.counts),"totals":dict(self.totals)}
+        if self.terms.capital_nonbinding:result["reference_capital_lower_bound"]=self.reference_capital_lower_bound
+        return result
 
     @classmethod
     def restore(cls,terms,*,stop_bps,order,state,closed):
@@ -532,6 +597,10 @@ class CrossAccount:
                 setattr(a,k,state[k])
             for k in ("wallet","peak","drawdown","max_initial","max_maintenance","max_exposure"):
                 setattr(a,k,D(state[k]))
+            if terms.capital_nonbinding:
+                a.reference_capital_lower_bound=D(state["reference_capital_lower_bound"])
+                require(a.reference_capital_lower_bound.is_finite() and a.reference_capital_lower_bound>=ZERO and a.breach is None
+                        and a.status not in ("account_stress_liquidated","account_balance_exhausted"),"nonbinding checkpoint")
             require(a.next_at>=a.start and a.next_at%FIVE_MS==0 and
                 a.status in ("running","data_end","unresolved_data_gap","account_stress_liquidated","account_balance_exhausted"),
                 "checkpoint clock or status")
@@ -559,7 +628,13 @@ class CrossAccount:
                     require(terms.recovery is not None and p.reinforcement_price is not None and
                             p.opened<p.reinforcement_at<a.next_at and p.reinforcement_fraction>ZERO,
                             "checkpoint recovery state")
-                    p.stop=D(item["stop"])
+                    if terms.recovery.exit_mode=="normal_partials":
+                        require(item["stop"] is None,"normal partials have no stop")
+                        p.arm_post_partials(D(item["post_partial_base"]),item["pre_reinforcement_hits"])
+                        post=[f for f in p.fills if f.get("phase")=="post_reinforcement"]
+                        require(len(post)==p.hits and p.remaining+sum((f["fraction"] for f in post),ZERO)==p.post_partial_base,
+                                "post-reinforcement checkpoint conservation")
+                    else:p.stop=D(item["stop"])
                 else:require(not p.reinforcement_fraction and not p.reinforcement_invested,"unexpected recovery state")
                 require(p.symbol not in a.positions and ZERO<p.remaining<=ONE+p.reinforcement_fraction and 0<=p.hits<=3
                         and p.opened<a.next_at,"checkpoint open position")
@@ -569,7 +644,7 @@ class CrossAccount:
                 "unrealized_gross_quote","last_mark","return_realized_on_initial_invested_pct")
             extra_fields=("average_entry_price","reinforcement_price","reinforcement_fraction_initial",
                 "reinforcement_invested_quote","reinforcement_nominal_quote","total_invested_quote",
-                "total_entry_nominal_quote","recovery_stop_price","return_realized_on_total_invested_pct")
+                "total_entry_nominal_quote","recovery_stop_price","return_realized_on_total_invested_pct","post_partial_base")
             a.closed=[{**r,**{k:D(r[k]) for k in decimal_fields},
                 "reinforcement_at_ms":r.get("reinforcement_at_ms"),
                 **{k:D(r[k]) if r[k] is not None else None for k in extra_fields if k in r},

@@ -72,6 +72,10 @@ def project_followup(scenario:Path,base,base_sha):
         result["status"]="open_after_followup" if can_continue else "resolved" if s["open"]==0 else "unresolved"
         result["latest"]={k:s[k] for k in ("status","open","closed","wins","losses","closed_net_quote",
             "open_realized_net_quote","wallet_quote","equity_quote","recovery_reinforced","recovery_zero")}
+        if s.get("capital_mode")=="nonbinding_research":
+            require(original.get("capital_mode")==s["capital_mode"],"followup capital mode")
+            result["latest"].update({k:s[k] for k in ("capital_mode","realized_net_pnl_quote",
+                "marked_net_pnl_quote","reference_capital_lower_bound_quote")})
         result["latest"].update(processed_until_ms=boundary,followup_data_end_ms=c["end_ms"],
             summary_sha256=sh,end_reason=d["followup_end_reason"],new_entries=0)
     return result
