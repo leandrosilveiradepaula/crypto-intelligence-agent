@@ -97,7 +97,8 @@ def validate_queue(rows):
     by={r["id"]:r for r in rows}
     require(all(k in by and by[k]["completed"]==by[k]["expected"]==n
                 and by[k]["status"]=="finished_scenarios" for k,n in HISTORICAL.items()),"historical_results_missing")
-    require(all(not r["followup_pending"] and (not r["requested"] or r["status"]=="finished_scenarios")
+    require(all(not r["followup_pending"] and (r["status"]=="finished_scenarios"
+                or (not r["requested"] and r["status"]=="saved_not_executed"))
                 for r in rows),"unfinished_authorized_research")
 
 class Release:
@@ -259,6 +260,7 @@ print(json.dumps({"listing_sha256":digest(listing),"rows":rows}))
         h=self.h
         require(not present(RECEIPT),"completed_selection_not_rollback_target")
         self.check_recognized(record)
+        require(h.show(self.old.m.SERVICE,"ActiveState")=="inactive","backup_active_restore_deferred")
         self.pause_timer()
         h.cmd(h.CTL,"stop",h.PANEL,timeout=30)
         for path,a,b in reversed(self.files):
@@ -270,10 +272,12 @@ print(json.dumps({"listing_sha256":digest(listing),"rows":rows}))
         self.old.pair(MOTOR_PIN,self.p.PANEL_PIN)
         self.start_timer()
         self.anchors()
+        require(all(h.root_bytes(p)==a for p,a,_ in self.files)
+                and h.root_bytes(ACCEPT)==self.old_accept,"restore_bytes_mismatch")
 
     def publish(self):
         h=self.h;p=self.p
-        require(not present(RECEIPT) and not present(INTENT),"existing_intent_use_recovery_or_status")
+        require(not present(RECEIPT),"selection_already_completed")
         self.anchors();self.old.static();self.old.idle()
         record0=self.old.read_record();prefix=record0["prefix"]
         require(h.root_bytes(p.RECEIPT)==self.old.receipt(record0),"predecessor_receipt_invalid")
@@ -285,7 +289,9 @@ print(json.dumps({"listing_sha256":digest(listing),"rows":rows}))
         require(before["profile"]==proof["profile_sha256"],"profile_changed")
         record=self.record(before["profile"],sha(h.canonical(q)))
         self.old.idle()
-        h.atomic_file(INTENT,h.canonical(record))
+        if present(INTENT):
+            require(h.root_bytes(INTENT)==h.canonical(record),"intent_changed_after_recovery")
+        else:h.atomic_file(INTENT,h.canonical(record))
         try:
             self.pause_timer()
         except BaseException:
@@ -321,7 +327,7 @@ print(json.dumps({"listing_sha256":digest(listing),"rows":rows}))
         require(present(INTENT) and not present(RECEIPT),"no_interrupted_selection")
         raw=h.root_bytes(INTENT);record=json.loads(raw)
         require(raw==h.canonical(self.record(record["profile_sha256"],record["queue_sha256"])),"intent_conflict")
-        self.anchors()
+        self.anchors();self.old.idle()
         self.restore(record)
         print("D667_PREDECESSOR_RESTORED=PASS")
 
