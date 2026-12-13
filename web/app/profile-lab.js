@@ -1720,7 +1720,7 @@ function crossFmt(value,sign=false){
   if(value===null||value===""||!Number.isFinite(n))return "Sem dados";
   return new Intl.NumberFormat("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:4,signDisplay:sign?"exceptZero":"auto"}).format(n);
 }
-function crossMoney(value){return crossFmt(value,true)+" USDT";}
+function crossMoney(value){const formatted=crossFmt(value,true);return formatted==="Sem dados"?formatted:formatted+" USDT";}
 function crossPercentBps(value){
   const [whole,frac=""]=value.split(".");
   const tail=frac.slice(2).replace(/0+$/,"");
@@ -1728,14 +1728,29 @@ function crossPercentBps(value){
 }
 function crossPreview(){
   const i=Number($("cross-invested").value.replace(",",".")),l=Number($("cross-leverage").value),b=Number($("cross-bankroll").value.replace(",","."));
-  const valid=i>0&&l>0&&b>=i;
+  const finite=$("cross-capital-mode").value==="finite";
+  $("cross-bankroll-field").hidden=!finite;
+  $("cross-bankroll").disabled=!finite;
+  const valid=i>0&&l>0&&(!finite||b>=i);
   $("cross-capital-preview").textContent=valid?
-    "Valor nominal por entrada: "+crossFmt(i*l)+" USDT. Uma queda de 3% em LONG representa −"+crossFmt(i*l*.03)+" USDT antes dos custos, se a conta sustentar a posição.":"Informe uma banca inicial e os parâmetros da entrada.";
+    "Valor nominal por entrada: "+crossFmt(i*l)+" USDT. "+(finite?
+      "O cenário utiliza a banca definida para a conta Cross.":
+      "Pesquisa de retorno sem limite de banca; não representa saldo de conta nem modela liquidação da carteira."):
+    finite?"Informe a banca e os parâmetros da entrada.":"Informe o investimento por operação e a alavancagem.";
   $("cross-cost-fields").hidden=!$("cross-costs").checked;
-  const recovery=$("cross-mode").value==="recovery";
+  const mode=$("cross-mode").value,recovery=mode!=="normal",legacy=mode==="recovery";
   $("cross-normal-stops").hidden=recovery;
+  $("cross-stop-help").hidden=recovery;
+  $("cross-stops").disabled=recovery;
   $("cross-recovery-fields").hidden=!recovery;
+  $("cross-recovery-multiplier").disabled=!recovery;
+  $("cross-recovery-stop-field").hidden=!legacy;
+  $("cross-recovery-stop").disabled=!legacy;
   $("cross-recovery-help").hidden=!recovery;
+  $("cross-recovery-help").textContent=legacy?
+    "Modo legado para reproduzir estudos anteriores: reforço único por novo sinal, saída no equilíbrio e stop posterior.":
+    "Novo 3X: reforço único por novo sinal na mesma direção durante operação negativa. Recalcula o preço médio e as quatro parciais sobre a quantidade pós-reforço, preservando as saídas anteriores. Sem stop e sem zeragem no equilíbrio."+
+    (finite?" O reforço depende da margem disponível da conta simulada.":"");
 }
 function crossRequest(){
   if(!snapshot?.revision)throw Error("Carregue o perfil antes de salvar a configuração independente.");
@@ -1747,12 +1762,16 @@ function crossRequest(){
   const portions=[1,2,3,4].map(i=>crossDecimal("cross-partial-"+i,100,.0001));
   if(targets.some((v,i)=>i>0&&Number(v)<=Number(targets[i-1]))||Math.abs(portions.reduce((s,v)=>s+Number(v),0)-100)>1e-8)
     throw Error("Os quatro alvos devem ser crescentes e as parcelas somar 100%.");
-  const recovery=$("cross-mode").value==="recovery"?{multiplier:crossDecimal("cross-recovery-multiplier",10,1),post_stop_price_pct:crossDecimal("cross-recovery-stop",99.99,.01)}:null;
+  const mode=$("cross-mode").value;
+  const recovery=mode==="recovery_partials"?
+    {multiplier:crossDecimal("cross-recovery-multiplier",10,1),post_stop_price_pct:null,exit_mode:"normal_partials"}:
+    mode==="recovery"?{multiplier:crossDecimal("cross-recovery-multiplier",10,1),post_stop_price_pct:crossDecimal("cross-recovery-stop",99.99,.01)}:null;
   const stops=recovery?[null]:$("cross-stops").value.trim().toLowerCase().split(/\s+/).map(v=>v==="sem"?null:v.replace(",","."));
   if(!stops.length||stops.length>8||stops.some(v=>v!==null&&(!/^\d{1,2}(?:\.\d{1,2})?$/.test(v)||Number(v)<=0||Number(v)>=100))||
       new Set(stops.map(v=>v===null?null:Number(v))).size!==stops.length)throw Error("Informe de um a oito stops distintos, em porcentagem do preço, ou sem.");
-  const bankroll=crossDecimal("cross-bankroll",1e12,.0001),invested=crossDecimal("cross-invested",1e6,.0001);
-  if(Number(bankroll)<Number(invested))throw Error("A banca deve cobrir pelo menos uma entrada.");
+  const bankroll=$("cross-capital-mode").value==="finite"?crossDecimal("cross-bankroll",1e12,.0001):null;
+  const invested=crossDecimal("cross-invested",1e6,.0001);
+  if(bankroll!==null&&Number(bankroll)<Number(invested))throw Error("A banca deve cobrir pelo menos uma entrada.");
   const costs=$("cross-costs").checked;
   const research={};RESEARCH_INT.forEach(k=>research[k]=integer("r-"+k,500,k==="cooldown_bars"?0:2));
   RESEARCH_DEC.forEach(k=>research[k]=numeric("r-"+k,100));
@@ -1780,11 +1799,16 @@ function renderCrossReport(d){
       "scenario_work_incomplete":"Resultados parciais: há cenários pendentes.","finished_scenarios":"Cenários processados; confira a cobertura de cada um."};
   status.textContent=(labels[d.status]||"Estado indisponível.")+" "+d.prepared+"/"+d.source_symbols+" ativos preparados; "+d.completed+"/"+d.expected+" cenários com resultado."+(dispatchMessage?" "+dispatchMessage:"");
   const cfg=d.config,summary=tradeEl("article","position-card");
+  const nonbinding=cfg.capital_mode==="nonbinding_research";
+  if(nonbinding!==(cfg.bankroll_quote===null))throw Error("Modelo de capital incompatível.");
   summary.append(tradeEl("strong",null,"Parâmetros congelados"),
-    tradeEl("p",null,"Banca "+crossFmt(cfg.bankroll_quote)+" USDT · investido "+crossFmt(cfg.invested_quote)+" USDT · "+cfg.leverage+"x · custos "+(cfg.costs.enabled?"incluídos":"desativados")),
-    tradeEl("p",null,"Alvos sobre o preço: "+cfg.targets_price_pct.join(" / ")+"% · parcelas: "+cfg.portions_initial_pct.join(" / ")+"% da inicial."),
+    tradeEl("p",null,(nonbinding?"Pesquisa sem banca fixa":"Banca "+crossFmt(cfg.bankroll_quote)+" USDT")+" · investido "+crossFmt(cfg.invested_quote)+" USDT · "+cfg.leverage+"x · custos "+(cfg.costs.enabled?"incluídos":"desativados")),
+    tradeEl("p",null,"Alvos sobre o preço: "+cfg.targets_price_pct.join(" / ")+"% · parcelas: "+cfg.portions_initial_pct.join(" / ")+"% da quantidade da fase."),
     tradeEl("p",null,"Stops sobre o preço: "+cfg.stops_price_pct.map(v=>v===null?"sem stop":v+"%").join(" · ")));
-  if(cfg.recovery)summary.append(tradeEl("p",null,"3X · reforço "+cfg.recovery.multiplier+"x · stop após reforço "+cfg.recovery.post_stop_price_pct+"% sobre o preço do reforço · saída no zero do ciclo."));
+  if(nonbinding)summary.append(tradeEl("p","muted","Pesquisa contrafactual de P&L: sem saldo de conta e sem encerramento por banca hipotética."));
+  if(cfg.recovery)summary.append(tradeEl("p",null,"3X · reforço "+cfg.recovery.multiplier+"x · "+(cfg.recovery.exit_mode==="normal_partials"?
+    "parciais normais após o reforço, sem stop e sem zeragem no equilíbrio.":
+    "stop após reforço "+cfg.recovery.post_stop_price_pct+"% sobre o preço do reforço · saída no zero do ciclo.")));
   summary.append(tradeEl("p","muted",d.run_request_sha256?"Solicitação de execução registrada.":d.execution_enabled?"Execução disponível após confirmação.":"Execução bloqueada até aceite funcional."));
   for(const label of Object.values(d.labels))summary.append(tradeEl("p","muted",label));
   const details=document.createElement("details");details.append(tradeEl("summary",null,"Parâmetros exatos dos indicadores e filtros"));
@@ -1793,14 +1817,34 @@ function renderCrossReport(d){
   for(const v of d.rows){
     const row=tradeEl("article","position-card");
     const outcome={data_end:"Fim dos dados",account_stress_liquidated:"Risco de conta: encerramento hipotético",account_balance_exhausted:"Saldo esgotado",unresolved_data_gap:"Dados insuficientes: conta interrompida"};
+    if(nonbinding!==(v.capital_mode==="nonbinding_research"))throw Error("Resultado de capital incompatível.");
     row.append(tradeEl("strong",null,v.label+" · "+(v.stop_bps===null?"Sem stop":"Stop "+crossFmt(v.stop_bps/100)+"%")+" · "+(v.order==="adverse_first"?"Adverso primeiro":"Favorável primeiro")),
       tradeEl("p","muted",(outcome[v.status]||v.status)+" · "+(v.full_entry_window_processed?"Janela anual processada":"Janela anual não concluída")),
-      tradeEl("p",null,v.closed+" encerradas · "+v.wins+" positivas · "+v.losses+" negativas · "+v.open+" abertas"),
-      tradeEl("p",null,"Lucros de encerradas "+crossMoney(v.closed_profit_quote)+" · perdas "+crossMoney(v.closed_loss_quote)+" · resultado "+crossMoney(v.closed_net_quote)),
-      tradeEl("p",null,"Saldo "+crossMoney(v.wallet_quote)+" · patrimônio marcado "+crossMoney(v.equity_quote)+" · parcial realizada de abertas "+crossMoney(v.open_realized_net_quote)),
-      tradeEl("p",null,"Quatro alvos: "+v.target_hits.join(" / ")+" · fechamentos por stress da conta: "+(v.closed_by.account_stress_close||0)+" · drawdown modelado "+crossMoney(v.modeled_mark_drawdown_quote)),
-      tradeEl("p","muted","Encerramento por stress é hipotético, não liquidação real da corretora."));
-    if(v.recovery_enabled)row.append(tradeEl("p",null,"Reforços "+v.recovery_reinforced+" · recuperações "+v.recovery_zero+" · stops pós-reforço "+v.recovery_stopped+" · reforços recusados por capital "+(v.counts.recovery_rejected_capital||0)));
+      tradeEl("p",null,v.closed+" encerradas · "+v.wins+" positivas · "+v.losses+" negativas · "+(v.flat??0)+" neutras · "+v.open+" abertas"),
+      tradeEl("p",null,"Lucros de encerradas "+crossMoney(v.closed_profit_quote)+" · perdas "+crossMoney(v.closed_loss_quote)+" · resultado "+crossMoney(v.closed_net_quote)));
+    if(nonbinding){
+      row.append(tradeEl("p",null,"P&L líquido realizado "+crossMoney(v.realized_net_pnl_quote)+" · P&L marcado "+crossMoney(v.marked_net_pnl_quote)),
+        tradeEl("p",null,"Resultado aberto (não realizado) "+crossMoney(v.unrealized_quote)+" · parcial realizada de abertas "+crossMoney(v.open_realized_net_quote)),
+        tradeEl("p",null,"Alocações acumuladas "+crossMoney(v.total_allocated_entry_margin_quote)+" · retorno sobre alocações "+(v.return_marked_on_allocations_pct==null?"Sem dados":crossFmt(v.return_marked_on_allocations_pct,true)+"%")),
+        tradeEl("p","muted","P&L marcado inclui posições abertas, antes dos custos de saída ainda não realizados. Não é rentabilidade de conta."));
+      const risk=document.createElement("details");
+      risk.append(tradeEl("summary",null,"Exposição e referência de capital"),
+        tradeEl("p",null,"Exposição máxima "+crossMoney(v.max_gross_exposure_quote)+" · capital de referência observado (limite inferior) "+crossMoney(v.reference_capital_lower_bound_quote)+" · drawdown de P&L "+crossMoney(v.modeled_mark_drawdown_quote)),
+        tradeEl("p","muted","Diagnóstico, não saldo recomendado nem garantia de execução. Liquidação de conta não modelada."));
+      row.append(risk);
+    }else{
+      row.append(tradeEl("p",null,"Saldo "+crossMoney(v.wallet_quote)+" · patrimônio marcado "+crossMoney(v.equity_quote)+" · parcial realizada de abertas "+crossMoney(v.open_realized_net_quote)),
+        tradeEl("p",null,"Fechamentos por stress da conta: "+(v.closed_by.account_stress_close||0)+" · drawdown modelado "+crossMoney(v.modeled_mark_drawdown_quote)),
+        tradeEl("p","muted","Encerramento por stress é hipotético, não liquidação real da corretora."));
+    }
+    if(v.costs_enabled)row.append(tradeEl("p",null,"Taxas "+crossMoney(v.fees_quote)+" · slippage "+crossMoney(v.slippage_quote)+" · funding (débito assinado) "+crossMoney(v.funding_quote)));
+    if(v.recovery_exit_mode==="normal_partials"){
+      row.append(tradeEl("p",null,"Alvos antes do reforço ou sem reforço: "+v.pre_reinforcement_target_hits.join(" / ")+" · alvos após reforço: "+v.post_reinforcement_target_hits.join(" / ")),
+        tradeEl("p",null,"Reforços "+v.recovery_reinforced+" · reforçadas encerradas "+v.reinforced_closed+" · resultado líquido das reforçadas encerradas "+crossMoney(v.reinforced_closed_net_quote)));
+    }else{
+      row.append(tradeEl("p",null,"Quatro alvos: "+v.target_hits.join(" / ")));
+      if(v.recovery_enabled)row.append(tradeEl("p",null,"Reforços "+v.recovery_reinforced+" · recuperações "+v.recovery_zero+" · stops pós-reforço "+v.recovery_stopped+" · reforços recusados por capital "+(v.counts.recovery_rejected_capital||0)));
+    }
     const follow=v.followup;
     if(follow?.eligible){
       const labels={not_started:"Abertas no corte; aguardam fonte posterior autorizada.",
@@ -1813,7 +1857,7 @@ function renderCrossReport(d){
       if(follow.latest){
         const f=follow.latest;
         section.append(tradeEl("p",null,f.closed+" encerradas · "+f.open+" abertas · "+follow.segments_completed+" extensão(ões)"),
-          tradeEl("p",null,"Resultado acumulado das encerradas "+crossMoney(f.closed_net_quote)+" · patrimônio "+crossMoney(f.equity_quote)),
+          tradeEl("p",null,"Resultado acumulado das encerradas "+crossMoney(f.closed_net_quote)+" · "+(nonbinding?"P&L marcado "+crossMoney(f.marked_net_pnl_quote):"patrimônio "+crossMoney(f.equity_quote))),
           tradeEl("p","muted","Observado até "+new Date(f.processed_until_ms).toLocaleString("pt-BR")+" · novos ciclos: 0"));
       }
       const control=v.followup_control;
@@ -1853,7 +1897,7 @@ function renderCrossReport(d){
 async function crossList(selected){
   const response=await getJson("/api/cross-benchmarks");
   const box=$("cross-saved"),current=selected||box.value;box.replaceChildren(new Option("Selecione uma configuração",""));
-  for(const d of response.drafts)box.append(new Option(d.strategies.join(" + ")+" · "+d.bankroll_quote+" USDT · "+d.id.slice(-8),d.id));
+  for(const d of response.drafts)box.append(new Option(d.strategies.join(" + ")+" · "+(d.bankroll_quote===null?"Sem banca fixa":d.bankroll_quote+" USDT")+" · "+d.id.slice(-8),d.id));
   if([...box.options].some(o=>o.value===current))box.value=current;
   if(box.value)renderCrossReport(await getJson("/api/cross-benchmarks/"+box.value));
   else {crossCurrent=null;$("cross-run").disabled=true;$("cross-status").textContent=response.drafts.length+" configurações salvas. Selecione para consultar.";}
@@ -1885,6 +1929,7 @@ function initCross(){
   $("cross-costs").addEventListener("change",crossPreview);
   $("cross-save").addEventListener("click",crossSave);
   $("cross-mode").addEventListener("change",crossPreview);
+  $("cross-capital-mode").addEventListener("change",crossPreview);
   $("cross-run").addEventListener("click",crossRun);
   const refresh=()=>crossList().catch(e=>{$("cross-status").textContent="Consulta indisponível: "+e.message;});
   $("cross-refresh").addEventListener("click",refresh);$("cross-saved").addEventListener("change",refresh);
