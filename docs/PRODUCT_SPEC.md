@@ -1,5 +1,9 @@
 # Especificação do produto
 
+## D666 — pesquisa de retorno e reforço 3X
+
+Estender laboratório offline com modo não vinculado a banca fixa e reforço único por novo sinal, sem stop nem encerramento no zero, rearmando parciais a partir do preço médio ponderado do saldo pós-reforço. Preservar ledger e modalidades anteriores, diferenciar PnL de saldo/patrimônio, manter controles do PAPER. Candidata ainda não publicada; ver docs/J3_RECOVERY_RETURN_D666.md.
+
 ## D663 — conclusão agrupada do produto (autorização PO, 10/12/2026 18:04 BRT)
 
 Aprimorar carteira Cross PAPER com referência marcada e política efetivamente observada, sem inventar saldo/funding; aproveitar editor D487 existente. Acompanhar ciclos admitidos antes do corte com dados posteriores causais em extensão separada, sem novas entradas (3X já admitido pode reforçar uma vez conforme regra original). Preservar resultados originais, gaps e risco de conta. Recuperação de base e resultados em cópia local verificável e restore isolado; não confundir com redundância fora da VPS. Escopo de dados/aceite, limites e pendências em docs/D663_CROSS_CONTINUITY.md. Nenhuma estratégia promovida, perfil alterado, coleta nova ou negociação real.
