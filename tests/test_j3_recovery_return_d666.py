@@ -54,6 +54,16 @@ class ReturnResearch(TestCase):
         self.assertFalse(r["account_liquidation_modeled"])
         self.assertEqual(a.report(),restored(a).report())
 
+    def test_crossed_post_targets_fill_at_observed_gap_open(self):
+        a=account()
+        tick(a,side="LONG")
+        tick(a,"80",side="LONG")
+        tick(a,"95")
+        r=a.report()
+        self.assertEqual(r["closed"],1)
+        self.assertEqual(r["closed_net_quote"],D("25.625"))
+        self.assertTrue(all(f["price_reference"]==95 for f in r["records"][0]["fills"]))
+
     def test_short_symmetric(self):
         a=account()
         tick(a,side="SHORT")
