@@ -8,6 +8,7 @@ are complete and the compatible D667 panel is actually installed.
 from __future__ import annotations
 
 import argparse
+from decimal import Decimal, localcontext
 from contextlib import ExitStack
 from hashlib import sha256
 import json
@@ -24,7 +25,7 @@ from crypto_intelligence_agent.j3_cross_margin_d660 import ORDERS, require
 from crypto_intelligence_agent.j4_private_paper_ws_operator_d425 import _private_directory, _owner_file
 from crypto_intelligence_agent.paper_profile_d487 import snapshot
 from scripts.run_j2_j4_public_paper_resident_d453 import read_owner_paper_policy
-from scripts.run_j3_annual_lifecycle_d658 import read, publish, digest
+from scripts.run_j3_annual_lifecycle_d658 import read, publish, digest, raw
 from scripts.run_j3_cross_benchmark_d660 import load_checkpoint, scenario_name, validate_stage, PLAN
 from scripts.run_j3_long_history_d528 import owner_lock
 
@@ -49,12 +50,13 @@ RESERVE = 2 * 1024**3
 CK = re.compile(r"checkpoint-[0-9]{6}[.]json\Z")
 
 
-def verify_summary(path, cfg, contract, ch, mh, strategy, stop, order):
+def load_verified_summary(path, cfg, contract, ch, mh, strategy, stop, order):
     a, seq, prior, identity = load_checkpoint(
         path, cfg.terms, contract_sha=ch, stage_sha=mh, strategy=strategy,
         stop=stop, order=order, start=contract["start_ms"], end=contract["end_ms"])
     data, sh = read(path/"summary.json")
-    report = {k:v for k,v in a.report().items() if k!="records"}
+    ledger = a.report()
+    report = {k:v for k,v in ledger.items() if k!="records"}
     expected = {"schema":"d660-cross-scenario-summary-v1", "identity":identity,
                 "checkpoint_sha256":prior, "start_ms":contract["start_ms"],
                 "entry_end_ms":contract["end_ms"], "followup_data_end_ms":contract["end_ms"],
@@ -63,10 +65,15 @@ def verify_summary(path, cfg, contract, ch, mh, strategy, stop, order):
     require(seq>0 and a.status=="data_end" and a.next_at==contract["end_ms"]
             and digest(expected)==sh and report["orders_sent"] is False
             and report["capital_mode"]=="nonbinding_research", "completed original ledger required")
+    return sh, seq, data, ledger
+
+
+def verify_summary(path, cfg, contract, ch, mh, strategy, stop, order):
+    sh, seq, _, _ = load_verified_summary(path,cfg,contract,ch,mh,strategy,stop,order)
     return sh, seq
 
 
-def inspect(root, mode, *, full=False):
+def inspect(root, mode, *, full=False, on_verified=None):
     root = _private_directory(root)
     config_hash, contract_hash, manifest_hash = CONTRACTS[mode]
     raw = owner_bytes(root/"config.json",131072)
@@ -96,11 +103,13 @@ def inspect(root, mode, *, full=False):
                 name = scenario_name(n,stop,order);p=scenarios/name
                 if not (p/"summary.json").is_file():continue
                 _private_directory(p)
-                sh,seq=verify_summary(p,cfg,c,ch,mh,n,stop,order)
+                sh,seq,data,ledger=load_verified_summary(p,cfg,c,ch,mh,n,stop,order)
                 summaries[name]=sh
                 expected={"summary.json",*(f"checkpoint-{i:06d}.json" for i in range(1,seq+1))}
                 require({x.name for x in p.iterdir()}==expected,"unexpected completed scenario file")
                 files.extend(Path("scenarios")/name/x for x in sorted(expected))
+                if on_verified is not None:
+                    on_verified(c,ch,m,mh,sh,seq,data,ledger)
     if full:
         require(set(summaries)==allowed,"all six scenarios must be complete")
         pair,ph=read(root/"paired-source-proof.json")
@@ -121,6 +130,93 @@ def inspect(root, mode, *, full=False):
              "orders_sent":False,"profile_modified":False}
     return {"mode":mode,"job":job,"contract_sha256":ch,"manifest_sha256":mh,
             "summaries":summaries,"expected":6}, request, files
+
+
+def verify_snapshot_runtime():
+    """Keep ledger reconstruction bound to the original research engine."""
+    repo = (SOURCE.parent / "repo").resolve(strict=True)
+    require(Path(load_checkpoint.__code__.co_filename).resolve(strict=True) ==
+            repo / "scripts/run_j3_cross_benchmark_d660.py", "frozen ledger loader required")
+    require(subprocess.check_output(["/usr/bin/git","-C",str(repo),"rev-parse","HEAD"],
+                text=True,timeout=10).strip()==RUNTIME and
+            not subprocess.check_output(["/usr/bin/git","-C",str(repo),"status","--porcelain"],
+                text=True,timeout=10).strip(), "immutable D666 runtime required")
+
+
+def direction_summary(ledger):
+    """Decompose the *same* simulated ledger; never rerank by closed-only PnL."""
+    records = ledger["records"]
+    require(all(r["side"] in ("LONG","SHORT") and type(r["closed"]) is bool
+                for r in records), "explicit record direction and closure")
+    with localcontext() as ctx:
+        ctx.prec = 50
+        result = {}
+        for side in ("LONG","SHORT"):
+            rows = [r for r in records if r["side"]==side]
+            realized = sum((Decimal(r["realized_net_quote"]) for r in rows),Decimal(0))
+            unrealized = sum((Decimal(r["unrealized_gross_quote"]) for r in rows),Decimal(0))
+            result[side] = {"closed":sum(r["closed"] for r in rows),
+                            "open":sum(not r["closed"] for r in rows),
+                            "marked":realized+unrealized}
+        require(sum(x["closed"] for x in result.values())==ledger["closed"] and
+                sum(x["open"] for x in result.values())==ledger["open"] and
+                sum((x["marked"] for x in result.values()),Decimal(0))==
+                Decimal(ledger["marked_net_pnl_quote"]), "direction/total conservation")
+    return result
+
+
+def retain_snapshot(dest, mode, c, ch, m, mh, sh, seq, data, ledger):
+    """Reuse the exact v1 snapshots already stored by the project owner.
+
+    Independent atomic write for each completed scenario, no overwrite, no
+    catalogue request or consent. An existing snapshot must match byte-level
+    content identity through the existing envelope reader and canonical digest.
+    """
+    require(digest(c)==ch and digest(m)==mh and digest(data)==sh and
+            data["identity"]["contract_sha256"]==ch and
+            data["identity"]["stage_sha256"]==mh and
+            seq>0 and data["full_entry_window_processed"] is True and
+            ledger["orders_sent"] is False, "verified terminal snapshot required")
+    payload = {"schema":"d666-verified-result-snapshot-v1","summary_sha256":sh,
+               "summary":data,"contract":c,"contract_sha256":ch,"manifest":m,
+               "manifest_sha256":mh,"checkpoint_count":seq,
+               "checkpoint_sha256":data["checkpoint_sha256"],
+               "records":ledger["records"],"orders_sent":False}
+    dest = _private_directory(dest)
+    target = dest/(sh+".json")
+    receipt = digest(payload)
+    new = not (target.exists() or target.is_symlink())
+    directions = direction_summary(ledger)
+    if new:
+        size = len(raw({"payload":payload,"sha256":receipt}))
+        require(size<=64*1024**2 and shutil.disk_usage(dest).free>=size+RESERVE,
+                "snapshot size or free space")
+        require(publish(target,payload)==receipt,"snapshot publication mismatch")
+    saved, reread = read(target)
+    require(reread==receipt and digest(saved)==receipt,"existing snapshot differs")
+    i = data["identity"]
+    keys = ("closed","wins","losses","open","recovery_reinforced","closed_net_quote",
+            "realized_net_pnl_quote","unrealized_quote","marked_net_pnl_quote",
+            "fees_quote","slippage_quote","funding_quote","total_allocated_entry_margin_quote",
+            "modeled_mark_drawdown_quote","max_gross_exposure_quote")
+    return {"mode":mode,"strategy":i["strategy"],"order":i["order"],
+            "summary_sha256":sh,"snapshot_sha256":receipt,"records":len(ledger["records"]),
+            "bytes":target.stat().st_size,"new":new,"direction":directions,
+            **{k:ledger[k] for k in keys}}
+
+
+def retain_results(work, dest, mode):
+    """Snapshot only fully reconciled results, even if the matrix is unfinished."""
+    work = _private_directory(work)
+    dest = _private_directory(dest)
+    rows = []
+    with owner_lock(work), owner_lock(dest):
+        src = _private_directory(work/("d660-d666-"+mode))
+        with owner_lock(src):
+            meta,_,_ = inspect(src,mode,on_verified=lambda *args:
+                              rows.append(retain_snapshot(dest,mode,*args)))
+    require(len(rows)==len(meta["summaries"]),"snapshot count mismatch")
+    return rows
 
 
 def fingerprint(path):
@@ -208,12 +304,27 @@ def installed_panel():
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("verify","import"))
+    p.add_argument("action",choices=("verify","import","snapshot"))
+    p.add_argument("--mode",choices=("net","gross"))
+    p.add_argument("--confirm-incremental-result-snapshot",action="store_true")
     p.add_argument("--confirm-completed-research-archive",action="store_true")
     a=p.parse_args(argv)
     require(os.name=="posix" and os.getuid()==os.geteuid()!=0,"owner only")
     os.umask(0o077)
     work=_private_directory(SOURCE)
+    require(a.action=="snapshot" or (a.mode is None and not a.confirm_incremental_result_snapshot),
+            "snapshot options only for snapshot")
+    if a.action=="snapshot":
+        require(a.confirm_incremental_result_snapshot and a.mode is not None,
+                "explicit incremental retention and mode required")
+        verify_snapshot_runtime()
+        dest=work.parent/"d666-verified-result-snapshots"
+        dest.mkdir(mode=0o700,exist_ok=True)
+        rows=retain_results(work,dest,a.mode)
+        for row in rows:
+            print(json.dumps(row,default=str,sort_keys=True),flush=True)
+        print("D666_VERIFIED_RESULT_SNAPSHOTS_OK",a.mode,len(rows),"/6",flush=True)
+        return 0
     if a.action=="verify":
         for mode in CONTRACTS:
             result,_,_=inspect(work/("d660-d666-"+mode),mode)
