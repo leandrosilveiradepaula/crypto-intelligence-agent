@@ -114,3 +114,42 @@ class Archive(TestCase):
                     with self.assertRaises(DataValidationError):archive.inspect(source,"gross")
                     self.assertEqual(q.list()["drafts"],[])
         finally:os.umask(old)
+
+
+    def test_incremental_snapshots_before_matrix_completion_and_no_overwrite(self):
+        old=os.umask(0o077)
+        try:
+            with TemporaryDirectory() as tmp:
+                base=Path(tmp);source,q,pins,rev=self.fixture(base)
+                work=base/"research-d666";work.mkdir(mode=0o700)
+                root=work/"d660-d666-gross";source.rename(root)
+                dest=base/"snapshots";dest.mkdir(mode=0o700)
+                missing=root/"scenarios"/scenario_name("breakout",None,"adverse_first")/"summary.json"
+                missing.unlink()
+                with patch.dict(archive.CONTRACTS,{"gross":pins}),patch.object(archive,"POLICY",rev),patch.object(archive,"RESERVE",0):
+                    rows=archive.retain_results(work,dest,"gross")
+                    self.assertEqual(len(rows),5)
+                    self.assertTrue(all(r["new"] for r in rows))
+                    self.assertEqual(q.list()["drafts"],[])
+                    self.assertFalse(missing.exists())
+                    first=rows[0]
+                    path=dest/(first["summary_sha256"]+".json")
+                    body,h=read(path)
+                    self.assertEqual(h,first["snapshot_sha256"])
+                    self.assertEqual(body["schema"],"d666-verified-result-snapshot-v1")
+                    self.assertEqual(body["summary_sha256"],digest(body["summary"]))
+                    self.assertEqual(len(body["records"]),first["records"])
+                    self.assertEqual(first["direction"]["LONG"]["closed"],first["closed"])
+                    self.assertEqual(first["direction"]["SHORT"]["closed"],0)
+                    before=path.read_bytes()
+                    again=archive.retain_results(work,dest,"gross")
+                    self.assertTrue(all(not r["new"] for r in again))
+                    self.assertEqual([r["snapshot_sha256"] for r in rows],
+                                     [r["snapshot_sha256"] for r in again])
+                    self.assertEqual(before,path.read_bytes())
+                    path.write_bytes(b"tampered")
+                    with self.assertRaises((DataValidationError,ValueError)):
+                        archive.retain_results(work,dest,"gross")
+                    self.assertEqual(path.read_bytes(),b"tampered")
+                    self.assertEqual(q.list()["drafts"],[])
+        finally:os.umask(old)
