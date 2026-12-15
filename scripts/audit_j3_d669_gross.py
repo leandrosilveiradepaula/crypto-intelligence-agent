@@ -48,6 +48,8 @@ def audit_gross(ledger, *, no_recovery):
 
 
 def main():
+    if not __debug__:
+        raise RuntimeError("D669 audit requires non-optimized Python; safety checks must remain enabled")
     import argparse
     import base64
     import hashlib

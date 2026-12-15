@@ -11,6 +11,14 @@ def fixture():
 
 
 class AuditTests(unittest.TestCase):
+    def test_optimized_execution_refused_before_io(self):
+        import inspect
+        from scripts.audit_j3_d669_gross import main
+        namespace = {}
+        exec(compile(inspect.getsource(main), '<optimized-audit>', 'exec', optimize=1), namespace)
+        with self.assertRaisesRegex(RuntimeError, 'non-optimized Python'):
+            namespace['main']()
+
     def test_closed_profit_does_not_hide_open_loss(self):
         self.assertEqual(str(audit_gross(fixture(), no_recovery=True)['SHORT']['marked']), '-10')
 
