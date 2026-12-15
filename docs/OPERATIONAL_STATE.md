@@ -2,6 +2,10 @@
 
 Atualização: 15/12/2026. Repositório leandrosilveiradepaula/crypto-intelligence-agent. Jornada J3, controle sem reforço D669 versus D666 com 3X. Issues #877 (operação), #809 (achados) e #875 (produto). Base documental anterior: 80dbf247dfc91ddf5777d300ec6c26eba5a2dcfb. Estado anterior preservado byte a byte em [OPERATIONAL_STATE_D669_PRE_NET_COMPLETE_20261215.md](OPERATIONAL_STATE_D669_PRE_NET_COMPLETE_20261215.md), blob a968d94fbc65c20d4a42849cfcc71ebeae68ae31.
 
+## Marcos de governança preservados
+
+J0 — Fundação, contratos, autonomia, CI e backlog: issue #1 encerrada em 25/10/2026. Esse marco não significa produto ou estratégia financeira aprovados. Implementação offline/PAPER existente, validação técnica, publicação, aceite funcional/visual e aprovação financeira são estados distintos. D77 registra o alvo de operações AUTOMÁTICAS; D382 distingue sinais horários de gatilhos e supervisão intrahorários; D383 registra Bybit V5 linear como plataforma operacional-alvo. Esses contratos não ativam negociação: nenhuma ordem real até gate live e autorização humana explícita. A jornada offline não autoriza chaves, ampliação de acesso, mudança de configuração PAPER, serviços ou publicação.
+
 ## Entrega comprovada nesta sessão
 
 **D669 líquido: seis de seis cenários concluídos, reconstruídos e retidos. Matriz D669 total: seis de doze concluídos; bruto ainda sem replay.** Três famílias em duas hipóteses intrabar, cujas métricas agregadas coincidiram; não contar hipóteses como amostras independentes. Relatório completo: [J3_D669_NET_RESULTS_20261215.md](J3_D669_NET_RESULTS_20261215.md). Caderno #809 comentários 7736817514 e 7737002499.
@@ -70,3 +74,5 @@ Implementação offline/PAPER, validação técnica, publicação, aceite visual
 Automação D666 não foi reativada nem adaptada a D669; a última evidência era paused/is_enabled=false. Não há continuidade posterior prometida sem executor real. Sem launcher Codex exposto, nenhuma execução Codex alegada. Custo adicional R$0,00.
 
 CI da base80dbf247dfc91ddf5777d300ec6c26eba5a2dcfb confirmada SUCCESS nos runs49546474073 e49546474060. Esta atualização é documental, sem alterar motor, teste ou checker do repositório; precisa de CI própria no SHA exato. Resultado posterior e quaisquer avanços desta sessão devem ser registrados em #877 e no estado correspondente, sem chamar CI pendente de verde.
+
+Correção documental posterior: a CI do commit045358614f33e953783ebc867de6fbba7e8a2856 falhou no run49559638928, etapa Validate project documents em Linux e Windows. O log do job152595519969 apontou somente missing operational checkpoint: J0 e #1. O resumo operacional havia omitido esse marco histórico; a seção de governança acima o restaura com os limites já aprovados. Nenhum checker, teste, código financeiro ou resultado foi alterado para satisfazer a CI. A validação da correção deve ser conferida no novo SHA exato, não inferida do sucesso da base.
