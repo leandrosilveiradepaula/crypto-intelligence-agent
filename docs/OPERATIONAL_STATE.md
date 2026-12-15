@@ -1,54 +1,73 @@
-# Estado operacional — D669 líquido 6/6; bruto preparado, pareamento retomável
+# Estado operacional — D669: líquido concluído; primeiro cenário bruto reconciliado
 
-Atualização: 15/12/2026. Repositório leandrosilveiradepaula/crypto-intelligence-agent. Jornada J3, controle sem reforço D669 versus D666 com 3X. Issues #877 (operação), #809 (achados) e #875 (produto). Base documental anterior: 80dbf247dfc91ddf5777d300ec6c26eba5a2dcfb. Estado anterior preservado byte a byte em [OPERATIONAL_STATE_D669_PRE_NET_COMPLETE_20261215.md](OPERATIONAL_STATE_D669_PRE_NET_COMPLETE_20261215.md), blob a968d94fbc65c20d4a42849cfcc71ebeae68ae31.
+Atualização: 15/12/2026. Repositório `leandrosilveiradepaula/crypto-intelligence-agent`. Jornada J3, issues #877 (execução), #809 (achados) e #875 (produto). O estado anterior está preservado byte a byte em [OPERATIONAL_STATE_D669_NET_COMPLETE_20261215.md](OPERATIONAL_STATE_D669_NET_COMPLETE_20261215.md), blob `7532507344c5c268c1fec206f8e9b58265cf3d17`, do commit `69d5e9b65b639becb673a019dd472d2286cff7ae`. O histórico anterior à conclusão líquida permanece em OPERATIONAL_STATE_D669_PRE_NET_COMPLETE_20261215.md. Não apagar evidências negativas, falhas ou divergências.
 
-## Marcos de governança preservados
+## Marcos e limites preservados
 
-J0 — Fundação, contratos, autonomia, CI e backlog: issue #1 encerrada em 25/10/2026. Esse marco não significa produto ou estratégia financeira aprovados. Implementação offline/PAPER existente, validação técnica, publicação, aceite funcional/visual e aprovação financeira são estados distintos. D77 registra o alvo de operações AUTOMÁTICAS; D382 distingue sinais horários de gatilhos e supervisão intrahorários; D383 registra Bybit V5 linear como plataforma operacional-alvo. Esses contratos não ativam negociação: nenhuma ordem real até gate live e autorização humana explícita. A jornada offline não autoriza chaves, ampliação de acesso, mudança de configuração PAPER, serviços ou publicação.
+J0 — Fundação, contratos, autonomia, CI e backlog: issue #1 encerrada em 25/10/2026; não significa produto ou estratégia financeira aprovados. Há **Implementação offline/paper**: código integrado, validação técnica, publicação, aceite visual/funcional e aprovação financeira são estados distintos.
 
-## Entrega comprovada nesta sessão
+O contrato preserva o **alvo D77 = operações AUTOMÁTICAS**; D382 distingue sinais horários de gatilhos e supervisão intrahorários; D383 registra **Bybit V5 linear** como plataforma operacional-alvo. Isso não ativa negociação: **nenhuma ordem real até gate live** e autorização humana explícita. Pesquisa offline não autoriza chaves, ampliação de acesso, alteração de configuração PAPER, serviços ou publicação.
 
-**D669 líquido: seis de seis cenários concluídos, reconstruídos e retidos. Matriz D669 total: seis de doze concluídos; bruto ainda sem replay.** Três famílias em duas hipóteses intrabar, cujas métricas agregadas coincidiram; não contar hipóteses como amostras independentes. Relatório completo: [J3_D669_NET_RESULTS_20261215.md](J3_D669_NET_RESULTS_20261215.md). Caderno #809 comentários 7736817514 e 7737002499.
+## Entrega comprovada — sete de doze cenários D669
 
-| Família líquida | Sem 3X: encerradas / abertas | Marcado sem 3X USDT | Marcado com 3X USDT |
+**Líquido: 6/6 cenários concluídos, reconstruídos e retidos. Bruto: 1/6 concluído, reconstruído e retido; cinco pendentes.** As três famílias líquidas produziram métricas agregadas iguais entre adverse_first e favorable_first; não são amostras independentes. Relatório completo: [J3_D669_NET_RESULTS_20261215.md](J3_D669_NET_RESULTS_20261215.md). Caderno #809 comentários 7736817514 e 7737002499.
+
+| Família líquida | Encerradas / abertas sem 3X | Marcado sem 3X, USDT | Marcado com 3X, USDT |
 |---|---:|---:|---:|
 | Rompimento | 359 / 49 | -640.239902382463 | -10679.037635862881 |
 | SMA 20/50 + Pivot + Bollinger + FR/RSI | 335 / 42 | -1196.100906100420 | -348.564298420577 |
 | Squeeze | 188 / 31 | 87.882491267392 | -200.808581946921 |
 
-Efeito misto do reforço neste histórico. Squeeze positivo nas duas hipóteses, mas com 31 ciclos abertos: realizado global 476.738624163822 e não realizado -388.856132896430. Seu PnL das encerradas é 441.214830524449; 188 encerradas positivas não são 100% de sucesso do conjunto. Drawdown marcado 306.814572105233 e pico de exposição 1174.564953973348 são diagnósticos do caminho, não margem recomendada. Não promover estratégia, inventar saldo/ROI de banca, sobrevivência Cross finita ou lucro totalmente realizado.
+Efeito misto do reforço neste histórico; nenhuma estratégia escolhida. Squeeze positivo nas duas hipóteses, mas com 31 ciclos abertos: realizado global 476.738624163822 e não realizado -388.856132896430. O PnL somente das encerradas é 441.214830524449; 188 encerradas positivas não são 100% de sucesso do conjunto. Drawdown marcado 306.814572105233 e pico de exposição 1174.564953973348 são diagnósticos, não margem recomendada, lucro totalmente realizado, saldo/ROI de banca ou sobrevivência Cross financiada.
 
-Recibo final líquido: **08e737c5c9f603d60611092952c938a2ece75d033e51cbc0a69b576bb79bab20**, arquivo privado research-d669/ledger-audit-net-<digest>.json, schema d669-ledger-reconciled-audit-v1. Seis snapshots completos, 2008 registros entre hipóteses alternativas, 3829888 bytes; pending vazio. Originais e cópias conferidos por reconstrução do loader original, registros/fluxos/contagens/direções e totais Decimal80, escrita exclusiva e readback. Cópias na mesma VPS, não backup externo, base integral ou importação no painel.
+Recibo líquido `08e737c5c9f603d60611092952c938a2ece75d033e51cbc0a69b576bb79bab20`, arquivo privado research-d669/ledger-audit-net-<digest>.json, schema d669-ledger-reconciled-audit-v1: seis snapshots, 2.008 registros entre hipóteses alternativas, 3.829.888 bytes, pending vazio. Cadeias originais reconstruídas, contagens/fluxos/direções/totais reconciliados com Decimal80, escrita exclusiva e releitura. Cópias na mesma VPS, não backup externo, proteção integral da base ou importação no painel.
 
-## Execução e integridade do líquido
+Jobs 24f31beff29f4dc9a3f74bad6fdb7b99 e ab52b124c2cc48e0b9beca6a9bf1970a terminaram com exit0: rehash dos 49 SQLite, avanço de três para cinco terminais, retenção dos cinco, conclusão de Squeeze favorable e reconstrução/retenção dos seis. SMA adverse já estava concluído na primeira leitura; não atribuir esse avanço ao novo job. O job 5226559254e34ef094eed83b38d8dcec releu independentemente o recibo e os seis pares summary/snapshot. Não repetir líquido D669 ou D666.
 
-A leitura direta inicial encontrou SMA adverse já terminal e preservado, embora o estado anterior ainda registrasse dois cenários; review94bde3e1b453840cdc41fffc326fdc20ce1985996e8df693b51ceb6250925d74. Não atribuir esse avanço anterior ao novo processamento.
+## Fonte bruta e pareamento completos
 
-Job24f31beff29f4dc9a3f74bad6fdb7b99 exit0 revalidou os49 SQLite e os pins e avançou de3 para5 summaries terminais. Job2e8f1c34bd1d4729a7c414a9629be0fa exit0 conferiu novamente fontes/pins, mas adiou retenção pela janela real; não é recibo de auditoria final. Job073d565584704bcc8c8994eb99bc0d2c exit0 deferido antes de escrever. Jobab52b124c2cc48e0b9beca6a9bf1970a completed/exit0 reconstruiu/reteve os5 resultados, concluiu Squeeze favorable e reconstruiu/releu os6. O log final foi truncado no início, sem repetir replay para recuperar texto; o job5226559254e34ef094eed83b38d8dcec fez novo readback do recibo final e dos6 pares summary/snapshot. Todos esses jobs terminaram; não duplicar.
+Os 49 SQLite foram preparados pela CLI original: 5226559254e34ef094eed83b38d8dcec fez 43; d5ed5e089bbc442593db90ad8b2a6796 reutilizou esses estágios e completou os seis restantes. Outra forma de materialização foi apenas discutida e não executada. Não houve aquisição de mercado.
 
-Squeeze favorable final: summary2375e91215d0c8c6814c42f18e8b8d877979a58f4b4188f6d4ac5f013e291bd1; snapshotc6091d5766d6193aab481d21e23a8d4af63f9223761e4fcc5b83a6a49935acc6,435902 bytes/219 registros. Os demais pins de resultados estão no relatório completo.
+A conferência tornou-se retomável, sem mudar os guardas. Recibos privados d669-gross-pair-symbol-v1 em research-d669/gross-pair-verification ligam os contratos/manifests, ambos hashes SQLite, metadados e contagens das linhas integralmente comparadas. Reuso exige conteúdo exato e rehash dos dois arquivos. e3f720c4cb09438eacd3736d4d402830 reteve 17; d83439d9d82f4be4a43f671c4badedb6 reutilizou 17 e acrescentou 19; 03902ed2bf9e4696a1db75663309ef8f reutilizou os 36 e completou os 13 restantes.
 
-## Bruto D669 — preparação completa; pareamento parcial preservado
+Prova agregada publicada e relida: **f8251e51e293ddeff2e9ea1bfccc3f520b00019a4fb539a116ec667eaf568fb7**, schema d669-gross-paired-source-proof-v2. Contém 49 digests individuais; confirma igualdade de 5.130.720 linhas de barras e 79.481 sinais contra D666 bruto. Não são contagens de operações. O primeiro replay 03902 terminou exit0 e deixou rompimento adverse no checkpoint 6927494b0ca0f06852b7c5a650d9b17d9d7a5724587e3804f21ddc8bf8d3c042; esse ponto foi superado, não retomá-lo cegamente.
 
-Job5226559254e34ef094eed83b38d8dcec completed/exit0 preparou43/49. Jobd5ed5e089bbc442593db90ad8b2a6796 completed/exit0 reutilizou os43 estágios existentes e completou os6 restantes **pela CLI original**. Fonte49/49 preparada, sem aquisição de mercado. A alternativa de materialização via observações D666 discutida em #877 comentário7737087757 NÃO foi executada; não existe recibo de teste desse protótipo. Mantido o produtor original, sem mudar motor ou observações antigas.
+## Bruto — resultado reconciliado e ponto atual
 
-Contrato bruto D669: **2a3f518759a9bb2bcafa6e0c4013c30fdf141ae163a4a7eae1dafe46e545935e**. Manifesto: **f645075acd9cd5c77aa019318a4c808400fe7ecf869f69c8ad40283693c72ca2**. Fonte preparada não equivale a pareamento completo ou resultado de backtest.
+Job **8e4aa60321c5431c8c4d6afa3a792880**, completed/exit0/output_truncated=false na consulta terminal: revalidou os hashes de ambas as fontes dos 49 ativos e executou a CLI original com orçamento de 450s. Concluiu somente rompimento adverse_first; favorable_first ficou parcial. Nenhum outro cenário bruto concluído foi alegado.
 
-A conferência monolítica parou após dois símbolos quando o worker ficou activating. Corrigida a perda de progresso da conferência, não os guardas: recibos exclusivos **d669-gross-pair-symbol-v1**, em research-d669/gross-pair-verification/<symbol>.json, ligam identidades dos dois contratos/manifests/código, hashes de ambos SQLite, metadados comuns e contagens de todas as linhas comparadas. Reuso exige igualdade integral do recibo esperado e rehash dos dois arquivos; não confiar apenas em contador. O futuro agregado **d669-gross-paired-source-proof-v2** deve exigir os49 recibos válidos e incluir seus digests. Nenhum replay bruto antes da prova completa.
+Auditoria posterior **8a5890b7768342d7b95c09a1b0abdcf0**, completed/exit0/output_truncated=false: reconstruiu os 53 checkpoints do resultado e a cadeia D666 correspondente, conferiu registros, contagens, fluxos, zero custos brutos e totais Decimal80; publicou/releu um snapshot completo e recibo. Não repetiu replay nem o rehash das 49 fontes já conferidas pelo job anterior.
 
-Progresso real: jobe3f720c4cb09438eacd3736d4d402830 exit0 reteve17 recibos antes de guardactivating/0, próximo ICNTUSDT. Jobd83439d9d82f4be4a43f671c4badedb6 exit0 reutilizou17 e acrescentou19, total **36/49**; próximo TRUMPUSDT, novamente guardactivating/0. **Último job ae1f5eaefa6f41eb9170d9dc26a34900 completed/exit0, guardinactive/0, deferido antes de processar: não acrescentou recibos.** Na última evidência não há prova bruta agregada, replay bruto ou job administrativo em andamento. Conferir o estado real na retomada, pois outra sessão autorizada pode avançar.
+| Rompimento bruto adverse_first | D669 sem reforço |
+|---|---:|
+| Admissões / encerradas / abertas | 408 / 359 / 49 |
+| Encerradas positivas / negativas | 359 / 0 |
+| PnL somente das encerradas, USDT | 875.062500000000 |
+| Realizado global, USDT | 913.750000000000 |
+| Não realizado, USDT | -1117.890407330381 |
+| Resultado marcado, USDT | -204.140407330381 |
+| Marcado D666 com 3X, USDT | -5877.150559505506 |
+| Diferença sem 3X menos com 3X, USDT | 5673.010152175125 |
 
-Falha preservada: job29f949d81f03446b987b6aa675a13885 exit1 por importar file_digest do módulo errado, antes de ler/escrever pesquisa. Correção somente no coordenador de sessão: importar de scripts.run_j3_cross_benchmark_d660, fonte original blobdcd54d60ab5ea41d5d9dc421706e4d8e03dfd9e4. Regressão de runtime (__module__ e leitura/hash da política) PASS em709eec0f830d4ed9ae1831b662189d0f, e3f720, d834 e ae1;709 foi deferido por guard0 sem escrita. Seis checks locais com fixtures do montador de comprovantes PASS: completude/somas, idempotência por ordem e rejeições de coorte incompleta, hash alterado, contagem alterada e identidade misturada. Não são testes do motor financeiro nem resultados de mercado. #877 comentários7737400939 e7737646365.
+Taxas, slippage e funding são zero neste contrato bruto, por definição e verificação. O rompimento continua negativo incluindo as 49 posições abertas, mesmo sem custos. Esse resultado não confirma a segunda hipótese nem o bruto de SMA/Squeeze. As 359 encerradas positivas não representam sucesso de todas as 408 admissões. Não inferir execução real, ROI, sobrevivência Cross ou aprovação financeira.
 
-## Próxima ação concreta e autorizada
+Summary confirmado pela auditoria: `c23885810620dc65fce31c8803daa2608a98a41533dd88ce6414a39d53d14c6c`. Snapshot: `c12bd9b6fa2d2dabe1c82c53981928b63b976a374c99edaa1ad1130e36d38a9e`, 730.404 bytes e 408 registros, schema d669-gross-verified-result-snapshot-v1, coleção separada research-d669/verified-gross-result-snapshots. Recibo `224510ed6321b2883555055e7606f66c0f186fd5eebd734469292a511d65f5d8`, arquivo ledger-audit-gross-<digest>.json, schema d669-gross-ledger-reconciled-audit-v1. Não misturar sua contagem com operações únicas das hipóteses líquidas.
 
-Conferir concorrência e orçamento real pelo canal autorizado. Retomar somente os13 comparativos brutos faltantes; reaproveitar os36 recibos depois de validar conteúdo e ambos hashes. Publicar/reler a prova v2 somente com49/49 válidos, mesma coorte/datas/labels/sinais/metadados, e então executar a CLI bruta original com orçamento e locks existentes. Preservar cada resultado terminal e reconciliar suas cadeias/ledgers contra D666 bruto antes de divulgar PnL. Não repetir preparação, líquido D669 ou D666, não inferir bruto por retirar custos do líquido, não fechar posições no corte e não abrir holdout.
+Pendente: **rompimento bruto favorable_first**, cursor **1781893800000**, checkpoint **3a3eaa66af724a8908363168a884237c6bb92d5dccac114fdcdd7a7188bf28ae**. SMA e Squeeze brutos, ambas as ordens, constam not_started. O estado acima foi obtido na auditoria dos arquivos, não somente no log de progresso. Consultas intermediárias haviam apresentado outros hashes/cursores para o mesmo job; eles não foram corroborados pela consulta terminal e auditoria. A causa dessa divergência não foi estabelecida; não substituir os originais ou inventar progresso para conciliá-la.
 
-O acesso voltou a funcionar pelo vps_start_job autorizado, sem alteração de privilégio/acesso/serviço; a indisponibilidade exec_unavailable/job_unavailable do registro anterior não é o bloqueio atual. Adiamentos desta sessão vieram dos guardas e janelas reais, não de espera arbitrária. Nenhum comando manual solicitado ao PO. Não manter job residente atravessando janelas nem usar outro transporte para evitar guardas. O worker pode ativar brevemente; a conferência deve preservar o prefixo e terminar, não aguardar residente nem desativar o timer.
+## Correção documental e validação técnica
 
-## Pins de reprodução e regras preservadas
+045358614f33e953783ebc867de6fbba7e8a2856 consolidou o relatório líquido e o histórico; 69d5e9b65b639becb673a019dd472d2286cff7ae restaurou o marco J0. No SHA 69d5, CI 49560907118 falhou e browser 49560906870 passou. Sucesso do browser não significa CI completa verde.
 
-Base privada original: /home/cia-probe/agent/d666-candidate-6iqc3pgs. Runtime repo limpo **8c3ad959e468cd1538c844aecb9c0a96f5059645**. CLI scripts/run_j3_cross_benchmark_d660. History /home/cia-probe/agent/d528-history-20261124. Workspaces research-d669/d660-d669-net e research-d669/d660-d669-gross. Snapshots líquidos em research-d669/verified-result-snapshots. Não misturar snapshots brutos com a coleção líquida sem esquema/local próprios explícitos.
+Os detalhes devolvidos no log Linux 152600030650 citaram dez funções pytest que não foram encontradas no checkout exato 69d5; o workflow real .github/workflows/docs.yml usa unittest. O job deb930ea4f4e4e6ba5c9f15a30755298 confirmou código, SHA e blob do OP. A causa dessa divergência de log não foi estabelecida. Nenhum marco histórico foi inventado, nem teste ou checker alterado com base nesses detalhes não corroborados.
+
+Validação direta no job 404d6641e7424187992cdb8b832ed752 executou 11 testes dos três módulos reais que referenciam OPERATIONAL_STATE e reproduziu uma falha: test_d382_automatic_target_document_contract exige a frase canônica do alvo D77, anteriormente parafraseada. dea7f7e683f0417eb98ef690823c42ad confirmou a asserção. 56ed955efac4401b87d239296c3cdfff corrigiu somente a frase na cópia: 14 documentos validados e 11/11 testes PASS, blob intermediário a905dd1ade139435daaba3c266c73b5280aeafb2. O log Windows 152600031323 corroborou depois essa mesma falha: 5.052 testes, uma falha, zero erros, nove skips. Nenhuma alteração de teste, checker ou motor. O texto consolidado será validado antes da atualização da referência; resultado local e CI do novo SHA ficam registrados em #877, sem afirmar sucesso antecipado da suíte integral.
+
+Falha operacional preservada: 29f949d81f03446b987b6aa675a13885 importou file_digest do módulo errado antes do trabalho de pesquisa. Correção somente do coordenador: usar scripts.run_j3_cross_benchmark_d660. Verificação de módulo e hash da política passou nos jobs posteriores. Seis fixtures verificaram completude/idempotência/recusa de recibos corrompidos; oito verificações sintéticas cobriram a aritmética do auditor bruto. São validações técnicas, não novos backtests nem certificação financeira.
+
+## Reprodução e próxima ação autorizada
+
+Runtime congelado e limpo **8c3ad959e468cd1538c844aecb9c0a96f5059645**; CLI scripts/run_j3_cross_benchmark_d660. Workspaces research-d669/d660-d669-net e research-d669/d660-d669-gross, comparadores em research-d666. Base privada e histórico originais constam nos estados preservados. Não trocar runtime, copiar resultados entre contratos ou refazer preparação.
 
 | Identidade | SHA256 |
 |---|---|
@@ -58,21 +77,21 @@ Base privada original: /home/cia-probe/agent/d666-candidate-6iqc3pgs. Runtime re
 | Contrato D669 líquido | 79ab730dcd360d1b17a81d664e0bfbe534c30c9c55437f29b86422a363db1241 |
 | Manifesto D669 líquido | c9d02a7a9bc4cddc4d888b36243d54941dce0368cda80f795e395174d3cd578f |
 | Prova líquida | 6e8ecbe34ebcef54c564eb760fbc2d76bfa659dac8661b8f6a4c8d559b661858 |
+| Contrato D669 bruto | 2a3f518759a9bb2bcafa6e0c4013c30fdf141ae163a4a7eae1dafe46e545935e |
+| Manifesto D669 bruto | f645075acd9cd5c77aa019318a4c808400fe7ecf869f69c8ad40283693c72ca2 |
 | Contrato D666 bruto | 7b162c41f2c0a53bd37aeead3ca5f5c5696c33e44811512dd8b002e2b1ce20c0 |
 | Manifesto D666 bruto | 75f041dba3c41474d683a935a85f0b60e1132c2ce1c03c732bd64b1d713b7320 |
 
-Guardas originais de collection_budget(720), own_admin_unit por cgroup e system_read do blob b195faf1f1c1634775d5c164c0ea045551cd10b6; usar só funções de guarda, nunca seu main D666. D670 helper puro59b9e6b7364dbc21a3f4caeb876433e81acd685b obtido do merge544db5887c6dd8a2e77529fd66fb83f7b438ccea, sobre loader original. Locks D666/D669 e locks nativos de origem/workspace, owner non-root, reserva2GiB, escrita exclusiva/readback. Plano291562dcd4599e8837ff30fb75d4c4c6f6923c5f3e50402e448defb38c4a9829 permanece execution_requested=false; consentimento de sessão separado, não pedido no catálogo.
+Usar apenas funções de guarda do blob b195faf1f1c1634775d5c164c0ea045551cd10b6, nunca seu main D666; collection_budget(720), própria unidade por cgroup, locks D666/D669 e nativos. Helper D670 puro 59b9e6b7364dbc21a3f4caeb876433e81acd685b do merge544db5887c6dd8a2e77529fd66fb83f7b438ccea sobre loader original. Owner non-root, reserva2GiB, escrita exclusiva/releitura. Não parar serviços, alterar timers/guardas, manter job residente aguardando ou usar outro transporte para evitá-los.
 
-Contrato anual25/11/2025–25/11/2026UTC fim exclusivo,49 não BTC e contextoBTC,1USDT/50x inicial, quatro parciais1,5/3/5/10% ×25%, sem stop, capital não vinculante exclusivamente offline. D669 recovery=null; D666 reforço único3X e normal_partials. Líquido5,5bps/fill,3bps slippage e funding observado; bruto desliga esses custos. Nenhuma mudança de regra de entrada, matriz, produto ou perfil PAPER.
+Contrato anual25/11/2025–25/11/2026UTC fim exclusivo,49 ativos não BTC e contextoBTC,1USDT/50x inicial, quatro parciais1,5/3/5/10%×25%, sem stop e capital não vinculante exclusivamente offline. D669 recovery=null versus D666 reforço único3X/normal_partials. Líquido5,5bps/fill,3bps slippage/funding observado; bruto desliga esses custos. Plano291562dcd4599e8837ff30fb75d4c4c6f6923c5f3e50402e448defb38c4a9829 permanece execution_requested=false; consentimento da sessão não é pedido no catálogo.
 
-## Produto, históricos e limites
+**Próxima ação:** consultar estado real e CI do novo SHA; confirmar ausência de concorrentes e os guardas. Retomar rompimento bruto favorable_first do checkpoint atual; depois SMA e Squeeze brutos. Preservar e reconciliar cada resultado terminal. Não repetir D666, líquido D669, o rompimento bruto adverse concluído ou o pareamento integral49/49. Não inferir bruto retirando custos do líquido. Continuação de abertas após o corte exige fonte sucessora genuína, nunca fechamento fictício. Os jobs de replay e auditoria citados já terminaram; não há novo processamento de mercado prometido após esta sessão.
 
-D66612/12 permanece preservada com12 snapshots/11394216 bytes/5076 registros alternativos, recibo8c443dde6d8c6c26207e81e033e50ebb926de930ae661d49fe557a5cab12c3d6. Fonte98 SQLite e12 cadeias/ledgers já reconciliadas na jornada anterior. Histórico em J3_D666_RESULTS_20261214.md e OPERATIONAL_STATE_D666_COMPLETE_20261214.md. Divergências antigas SMA511/43 e422/43 seguem preservadas e não corroboradas pelos originais525/42; não apagar nem atribuir causa não comprovada.
+## Produto e limites restantes
 
-Implementação offline/PAPER, validação técnica, publicação, aceite visual/funcional e aprovação financeira são estados distintos. Governança existente D77/D382/D383 permanece, sem ativação live. Importação D668 requer painel D667 compatível, gate visual/administrativo e capacidade; snapshots privados não significam resultados visíveis no painel. Continuação de abertas após o corte exige fonte sucessora genuína. Telegram adiado. Nenhuma ordem real, gasto, aquisição de mercado, holdout, publicação, alteração PAPER/perfil/serviços/timers/acesso ou seleção de estratégia.
+D666 preservada12/12,12 snapshots/11.394.216bytes/5.076registros alternativos, recibo8c443dde6d8c6c26207e81e033e50ebb926de930ae661d49fe557a5cab12c3d6. Ver J3_D666_RESULTS_20261214.md e OPERATIONAL_STATE_D666_COMPLETE_20261214.md. Divergências antigas SMA511/43 e422/43 permanecem não corroboradas pelos originais525/42, causa não estabelecida.
 
-Automação D666 não foi reativada nem adaptada a D669; a última evidência era paused/is_enabled=false. Não há continuidade posterior prometida sem executor real. Sem launcher Codex exposto, nenhuma execução Codex alegada. Custo adicional R$0,00.
+Importação D668 exige painel D667 compatível, gate visual/administrativo e capacidade. Retenção privada não significa resultados no painel. Telegram adiado. Automação D666 não reativada/adaptada, última evidência paused/is_enabled=false. Sem launcher Codex exposto, nenhuma execução Codex alegada.
 
-CI da base80dbf247dfc91ddf5777d300ec6c26eba5a2dcfb confirmada SUCCESS nos runs49546474073 e49546474060. Esta atualização é documental, sem alterar motor, teste ou checker do repositório; precisa de CI própria no SHA exato. Resultado posterior e quaisquer avanços desta sessão devem ser registrados em #877 e no estado correspondente, sem chamar CI pendente de verde.
-
-Correção documental posterior: a CI do commit045358614f33e953783ebc867de6fbba7e8a2856 falhou no run49559638928, etapa Validate project documents em Linux e Windows. O log do job152595519969 apontou somente missing operational checkpoint: J0 e #1. O resumo operacional havia omitido esse marco histórico; a seção de governança acima o restaura com os limites já aprovados. Nenhum checker, teste, código financeiro ou resultado foi alterado para satisfazer a CI. A validação da correção deve ser conferida no novo SHA exato, não inferida do sucesso da base.
+Nenhuma nova coleta de mercado, holdout D549, ordem real, gasto, escolha de estratégia, publicação, alteração PAPER/perfil/serviço/timer/acesso. Custo adicional R$0,00. O canal autorizado de jobs voltou a funcionar; nenhuma intervenção manual do PO foi necessária. Autonomia nesta sessão não garante trabalho posterior sem executor ou automação real.
