@@ -1,0 +1,29 @@
+# D673 — retomada N50: uma recuperação revisada, não publicação
+
+**Situação:** candidato de código para revisão/CI; **não significa que o coletor esteja recuperado ou que o script esteja instalado/armado**. Nenhuma publicação para VPS, timer, PAPER, alteração de perfil, ordem, backtest ou coleta ocorre por merge no GitHub.
+
+## Incidente e evidências imutáveis
+
+- Checkout WS instalado: `/opt/cia-n50-d605-repo`, commit `6444567e3e0e4fa82c4f8c0f05d0d429703171c4`; leia e compare novamente antes de qualquer operação. Checkout owner com suporte à recuperação D594: `/opt/cia-collection-supervisor/d594-repo`, commit `47387b17fed372d58c3055a11e6a872f266e56cb`, blob `scripts/rotate_j1_n50_ws_epoch_once.py` = `ab54df1d55c5eb9a9597326d8b1cd59d70c3793`.
+- Ponteiro proprietário anterior: SHA256 `c33ae1f9d346064e49d3f1970e890f35f4ce7d64f2134bd40effcd25e1b6aaf6`, ativado `1796717612086` (08/12 08:13:32.086 UTC), já expirado e corretamente recusado na leitura por `active_n50_ws_epoch_read_abstain`.
+- Tentativa original imutável: SHA256 `e70b773df6ab62c5bc960e8713abbcfd60550fb16ec4cb88cd81dad0dd827d0c`, início `1796850077705` (09/12 21:01:17.705 UTC). O log proprietário reportou `n50_ws_rotation_rank_abstain_no_retry`, quatro GETs, `attempt_claimed=true`, nenhum novo epoch; `systemd` registrou terminal failed/65 em `1796850084154`. Não inferir causa física dos quatro GETs sem mais prova.
+- Progresso posterior de provedor em **outro** caminho: PAPER D644 16/12 02:00:33.332 UTC (`1797386433332`), `snapshot_rest_gets=1`, uma fonte REST e 49 locais roladas; comprova consulta REST posterior, **não** prova que o ranking N50 esteja disponível.
+- Estado observado antes do PR: REST N2 fallback timer ativo/habilitado, WS/rotação desabilitados, motor PAPER D663 e painel D667 ativos; 24h fechadas 50/50 ainda **não verificadas**. Os dados D666/D669 importados e seus 24 cenários não são afetados.
+
+## Design do candidato
+
+Fonte única `deploy/vps/recover_j1_n50_d673_once.py`, sem cópia de coletores, sem novo endpoint de ordens e sem retry. A implantação futura requer o mesmo SHA GitHub aprovado, integridade do blob, `root`+TTY local, usuário owner real e revisão administrativa. **A execução por CI ou merge é proibida.**
+
+Etapas de guarda: validar hostname, relógio NTP, SHA de dois checkouts, código instalado `root` e não editável, serviços/timers exatos, claim original sob usuário proprietário e ausência de reviewed claim, terminais precisos em `journald`, progresso posterior do provedor e lock D558; somente então armar **um evento transitório** para HH:01:20 UTC. Cada etapa falha fechada; se nenhum cronograma puder ser registrado, o pacote permanece não executado, sem tentativas automáticas.
+
+Na janela HH:01:00–HH:01:52, confirmar invocação do systemd, marker único, revalidar provas e lock; isolar temporariamente N2, solicitar à função original D594 **uma única renovação** com comprovantes pinados; só aceitar nova época após verificação owner e manter claim anterior intacta. Verificar quiescência do executor antes de restaurar N2; se a captura ficar incerta e o lock continuar ocupado, **não** iniciar concorrente, exigir revisão local. Se não houver época íntegra, manter fallback N2 e parar.
+
+Depois de época válida, o cutover reutiliza isolamento D605 e timer WS/rotação existentes; somente os timers do coletor são trocados. Se o cutover falhar, rollback N2. Não reiniciar PAPER, trocar perfil, modificar margem/stops ou fechar posições. **Nem o sucesso do cutover comprova que N50 esteja contínuo**: exigir fechamento real 50/50 na próxima hora e witness de 24 horas antes de declarar resolução.
+
+## Testes e critérios de aceite
+
+`python -m unittest discover -s tests -p 'test_recover_j1_n50_d673_once.py' -v`, `python -m py_compile deploy/vps/recover_j1_n50_d673_once.py`, CI Python/Windows/browser; simular falta de TTY, SHA/timer divergente, prova original ausente, provedor não comprovado, janela causal expirada, pré-verificação D605 isolada, rollback e lock ocupado. Os testes offline não provam integridade de arquivos privados em VPS, nem preflight em horário efetivo, nem operação PAPER.
+
+**Gate de release ainda pendente:** aprovar revisão técnica, conferir SHA/árvore após merge, revalidar papéis e instalação no `root`+TTY sem concorrentes, preparar comando de instalação de cópia root em `/usr/local/sbin/cia-j1-n50-d673-once` somente depois de CI; uma execução local deliberada poderá armar o evento único. Não inserir autoexecução em release nem habilitar real trading. Custo R$0.
+
+**Fontes:** #788 e #796, `docs/J1_COLLECTOR_INCIDENT_20261216.md`, `docs/OPERATIONAL_STATE.md`, histórico D594 no repositório. O artefato que o PO viu em `cia_d673.py` era rascunho; este é o candidato revisado, cujo blob deve ser verificado novamente após integração.
