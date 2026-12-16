@@ -70,7 +70,7 @@ class RecoveryGuards(TestCase):
                 self.assertIn('-c',args)
                 self.assertNotIn('-m',args)
                 code=args[args.index('-c')+1]
-                self.assertIn(str(app.D605),code)
+                self.assertIn(repr(str(app.D605)),code)
                 return SimpleNamespace(stdout=json.dumps({'status':'old_collectors_quiesced_preflight_only',
                         'n2_quiesced':True,'orders_sent':False}),returncode=0)
             return SimpleNamespace(stdout='',returncode=0)
