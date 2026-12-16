@@ -133,7 +133,7 @@ class RecoverySafetyTests(unittest.TestCase):
         mod=ModuleType('crypto_intelligence_agent.j3_independent_mark_d592')
         mod.read_review=MagicMock(return_value=None)
         mod.effective_state=MagicMock()
-        halted=SimpleNamespace(mode='halted',reason='no_progress')
+        halted=SimpleNamespace(mode='halted',reason='rate_limit_no_progress')
         runner=SimpleNamespace(STATE=object(),read_state=lambda:halted,
                                rest_allowed=MagicMock(return_value=True))
         with patch.dict(sys.modules, {'crypto_intelligence_agent.j3_independent_mark_d592':mod}):
@@ -158,6 +158,81 @@ class RecoverySafetyTests(unittest.TestCase):
         with patch.dict(sys.modules, {'crypto_intelligence_agent.j3_independent_mark_d592':mod}):
             with self.assertRaisesRegex(ValueError, 'invalid review'):
                 app.reviewed_history_guard(runner,42)
+        runner.rest_allowed.assert_not_called()
+
+    def test_historical_terminal_no_progress_is_scoped_not_global_market_halt(self):
+        from types import ModuleType
+        from unittest.mock import MagicMock, patch
+        import sys
+        mod=ModuleType('crypto_intelligence_agent.j3_independent_mark_d592')
+        mod.read_review=MagicMock(return_value=None)
+        mod.effective_state=MagicMock()
+        observed=SimpleNamespace(
+            mode='halted',reason='no_progress',block_rest=False,
+            updated_ms=1796530000000,not_before_ms=1796536131278,
+            coverage=SimpleNamespace(trade_expected=5245798,trade_saved=5245706,
+                mark_expected=5587323,mark_saved=5584323,mark_gaps=0))
+        permitted=MagicMock(return_value=True)
+        runner=SimpleNamespace(STATE=object(),read_state=lambda:observed,
+                               rest_allowed=permitted)
+        t=app.POST_FAILURE_PROGRESS + 6*app.HOUR
+        with patch.dict(sys.modules, {'crypto_intelligence_agent.j3_independent_mark_d592':mod}):
+            self.assertTrue(app.reviewed_history_guard(runner,t))
+        self.assertEqual(observed.mode,'halted')
+        self.assertEqual(observed.coverage.mark_saved,5584323)
+        mod.effective_state.assert_not_called()
+        permitted.assert_called_once_with(observed,t)
+
+    def test_historical_exception_never_overrides_provider_pause_busy_or_missing_proof(self):
+        from types import ModuleType
+        from unittest.mock import MagicMock,patch
+        import sys
+        mod=ModuleType('crypto_intelligence_agent.j3_independent_mark_d592')
+        mod.read_review=MagicMock(return_value=None)
+        mod.effective_state=MagicMock()
+        t=app.POST_FAILURE_PROGRESS+app.HOUR
+        base=dict(mode='halted',reason='no_progress',block_rest=False,
+                  updated_ms=app.POST_FAILURE_PROGRESS-300000,
+                  not_before_ms=app.POST_FAILURE_PROGRESS-60000,
+                  coverage=SimpleNamespace(trade_expected=100,trade_saved=92,
+                      mark_expected=200,mark_saved=199,mark_gaps=0))
+        fake=SimpleNamespace(**base)
+        runner=SimpleNamespace(STATE=object(),read_state=lambda:fake,
+                               rest_allowed=MagicMock(return_value=True))
+        with patch.dict(sys.modules,{'crypto_intelligence_agent.j3_independent_mark_d592':mod}):
+            for patchValues in ({'reason':'rate_limit_no_progress'},
+                                {'reason':'unclassified_failure'},
+                                {'block_rest':True},
+                                {'mode':'inflight'},
+                                {'not_before_ms':t+300000},
+                                {'updated_ms':t+1},
+                                {'coverage':SimpleNamespace(trade_expected=100,trade_saved=92,
+                                   mark_expected=200,mark_saved=199,mark_gaps=1)}):
+                runner.read_state=lambda d=patchValues: SimpleNamespace(**(base|d))
+                runner.rest_allowed.reset_mock()
+                self.assertFalse(app.reviewed_history_guard(runner,t))
+                runner.rest_allowed.assert_not_called()
+            runner.read_state=lambda:fake
+            self.assertFalse(app.reviewed_history_guard(runner,app.POST_FAILURE_PROGRESS-1))
+            self.assertFalse(app.reviewed_history_guard(runner,
+                app.POST_FAILURE_PROGRESS+24*app.HOUR+1))
+            runner.rest_allowed.return_value=False
+            self.assertFalse(app.reviewed_history_guard(runner,t))
+        self.assertEqual(fake.mode,'halted')
+
+    def test_invalid_d592_review_does_not_get_historical_exception(self):
+        from types import ModuleType
+        from unittest.mock import MagicMock,patch
+        import sys
+        mod=ModuleType('crypto_intelligence_agent.j3_independent_mark_d592')
+        mod.read_review=MagicMock(side_effect=ValueError('bad-signed-review'))
+        mod.effective_state=MagicMock()
+        x=SimpleNamespace(mode='halted',reason='no_progress')
+        runner=SimpleNamespace(STATE=object(),read_state=lambda:x,
+                               rest_allowed=MagicMock(return_value=True))
+        with patch.dict(sys.modules,{'crypto_intelligence_agent.j3_independent_mark_d592':mod}):
+            with self.assertRaisesRegex(ValueError,'bad-signed-review'):
+                app.reviewed_history_guard(runner,app.POST_FAILURE_PROGRESS+app.HOUR)
         runner.rest_allowed.assert_not_called()
 
     def test_owner_probe_exit_65_remains_denied_and_reason_is_sanitized(self):
