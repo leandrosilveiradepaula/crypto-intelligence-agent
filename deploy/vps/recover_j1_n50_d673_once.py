@@ -194,10 +194,13 @@ def competitors_empty():
     return not z.stdout.strip()
 
 def reviewed_history_guard(runner, now):
-    """Mirror D594's signed D592 review without releasing real provider guards.
+    """Isolate a terminal historical no-progress from one N50 rank recovery.
 
-    D592 only transitions an EXACT immutable reviewed no_progress state.
-    Any changed, absent or malformed receipt still refuses recovery.
+    D558 tracks a historical 5m trade/mark campaign, not the N50 hour-rank.
+    Its terminal 'no_progress' (no explicit 10006 pause) does not itself
+    imply a venue-wide stop. Never change its on-disk state or review.
+    Still validate any existing D592 immutable receipt, preserve D558 lock,
+    respect block_rest/cooldown, and require separate provider journal proof.
     """
     from crypto_intelligence_agent.j3_independent_mark_d592 import (
         read_review, effective_state)
@@ -205,7 +208,23 @@ def reviewed_history_guard(runner, now):
     review = read_review(runner.STATE, state)
     if review is not None:
         state = effective_state(review, state)
-    return (state.mode in ('ready', 'complete')
+    if state.mode in ('ready', 'complete'):
+        return runner.rest_allowed(state, now)
+    if state.mode != 'halted' or state.reason != 'no_progress':
+        return False
+    # A single, root-verified post-failure PAPER GET is supporting evidence
+    # only; it never certifies ranking or resets a historical campaign.
+    # The root arm/execute paths also recheck exact journald timestamps,
+    # original claim, one-shot marker, unit isolation and owner lease.
+    c = state.coverage
+    return (type(now) is int
+            and POST_FAILURE_PROGRESS <= now <= POST_FAILURE_PROGRESS + 24*HOUR
+            and state.block_rest is False
+            and 0 <= state.updated_ms <= now
+            and state.not_before_ms <= now
+            and c.mark_gaps == 0
+            and 0 <= c.trade_saved < c.trade_expected
+            and 0 <= c.mark_saved < c.mark_expected
             and runner.rest_allowed(state, now))
 
 
