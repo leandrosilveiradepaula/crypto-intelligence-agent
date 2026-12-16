@@ -193,6 +193,22 @@ def competitors_empty():
            *COMPETITORS, timeout=15)
     return not z.stdout.strip()
 
+def reviewed_history_guard(runner, now):
+    """Mirror D594's signed D592 review without releasing real provider guards.
+
+    D592 only transitions an EXACT immutable reviewed no_progress state.
+    Any changed, absent or malformed receipt still refuses recovery.
+    """
+    from crypto_intelligence_agent.j3_independent_mark_d592 import (
+        read_review, effective_state)
+    state = runner.read_state()
+    review = read_review(runner.STATE, state)
+    if review is not None:
+        state = effective_state(review, state)
+    return (state.mode in ('ready', 'complete')
+            and runner.rest_allowed(state, now))
+
+
 def owner_program(mode, target):
     # This branch is invoked as cia-probe by the root-only process.
     import pwd
@@ -239,9 +255,10 @@ def owner_program(mode, target):
             claim, old=old, now=now, expected_sha=ORIGINAL_CLAIM,
             not_before=POST_FAILURE_PROGRESS, terminal_ms=ORIGINAL_TERMINAL),
             'original_claim_not_reviewable')
-        state=runner.read_state()
-        require(state.mode in ('ready','complete')
-                and runner.rest_allowed(state,now),
+        # The installed D594 reviewed recovery applies D592 before the REST
+        # permit decision. Keep that exact, immutable receipt verification;
+        # never force a halted provider state into ready unconditionally.
+        require(reviewed_history_guard(runner, now),
                 'market_collection_guard_closed')
         require(mode in ('_owner_probe','_owner_capture'),
                 'unknown_owner_mode')
@@ -277,12 +294,25 @@ def owner(mode, target=None, timeout=30, allow_dataerr=False):
     if target is not None:
         argv+=['--target-ms',str(target)]
     result=call(*argv,timeout=timeout,check=False)
-    require(result.returncode in ((0,65) if allow_dataerr else (0,))
-            and 0 < len(result.stdout) <= 10000,'owner_run_or_output_failed')
+    require(result.returncode in (0, 65)
+            and 0 < len(result.stdout) <= 10000, 'owner_run_or_output_failed')
     try: data=json.loads(result.stdout)
     except ValueError: raise Denied('owner_json_invalid') from None
     require(type(data) is dict and data.get('orders_sent') is False,
             'owner_contract_invalid')
+    if result.returncode == 65 and not allow_dataerr:
+        # Return a bounded, internal denial category, never raw stderr or
+        # owner-file content. Do not reinterpret the failed probe as approval.
+        reason=data.get('reason')
+        if (data.get('status')=='not_confirmed' and type(reason) is str
+                and reason in ('market_collection_guard_closed',
+                               'original_claim_not_reviewable',
+                               'prior_reviewed_recovery_exists',
+                               'owner_pointer_changed',
+                               'owner_identity_required',
+                               'owner_claim_or_market_guard_not_ready')):
+            raise Denied('owner_'+reason)
+        raise Denied('owner_run_or_output_failed')
     return result.returncode,data
 
 def restore_n2():

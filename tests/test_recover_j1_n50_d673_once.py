@@ -107,6 +107,83 @@ class RecoverySafetyTests(unittest.TestCase):
                                   app.D594_ROTATE_BLOB[:-1])
             command.assert_not_called()
 
+    def test_reviewed_history_guard_uses_exact_d592_receipt_and_real_rest_gate(self):
+        from types import ModuleType
+        from unittest.mock import MagicMock, patch
+        import sys
+
+        mod=ModuleType('crypto_intelligence_agent.j3_independent_mark_d592')
+        prior=SimpleNamespace(mode='halted',reason='no_progress')
+        eligible=SimpleNamespace(mode='ready',reason='batch_progress')
+        review=object()
+        mod.read_review=MagicMock(return_value=review)
+        mod.effective_state=MagicMock(return_value=eligible)
+        runner=SimpleNamespace(STATE=object(),read_state=MagicMock(return_value=prior),
+                               rest_allowed=MagicMock(side_effect=lambda st, now: st is eligible))
+        with patch.dict(sys.modules, {'crypto_intelligence_agent.j3_independent_mark_d592':mod}):
+            self.assertTrue(app.reviewed_history_guard(runner,1234567))
+        mod.read_review.assert_called_once_with(runner.STATE, prior)
+        mod.effective_state.assert_called_once_with(review, prior)
+        runner.rest_allowed.assert_called_once_with(eligible,1234567)
+
+    def test_reviewed_history_guard_fails_closed_for_unreviewed_or_blocked_state(self):
+        from types import ModuleType
+        from unittest.mock import MagicMock, patch
+        import sys
+        mod=ModuleType('crypto_intelligence_agent.j3_independent_mark_d592')
+        mod.read_review=MagicMock(return_value=None)
+        mod.effective_state=MagicMock()
+        halted=SimpleNamespace(mode='halted',reason='no_progress')
+        runner=SimpleNamespace(STATE=object(),read_state=lambda:halted,
+                               rest_allowed=MagicMock(return_value=True))
+        with patch.dict(sys.modules, {'crypto_intelligence_agent.j3_independent_mark_d592':mod}):
+            self.assertFalse(app.reviewed_history_guard(runner,42))
+            mod.effective_state.assert_not_called()
+            runner.rest_allowed.assert_not_called()
+            ready=SimpleNamespace(mode='ready',reason='initialized')
+            runner.read_state=lambda:ready
+            runner.rest_allowed.return_value=False
+            self.assertFalse(app.reviewed_history_guard(runner,42))
+            runner.rest_allowed.assert_called_once_with(ready,42)
+
+    def test_reviewed_history_guard_propagates_invalid_receipt(self):
+        from types import ModuleType
+        from unittest.mock import MagicMock, patch
+        import sys
+        mod=ModuleType('crypto_intelligence_agent.j3_independent_mark_d592')
+        mod.read_review=MagicMock(side_effect=ValueError('invalid review'))
+        mod.effective_state=MagicMock()
+        runner=SimpleNamespace(STATE=object(),read_state=lambda:object(),
+                               rest_allowed=MagicMock(return_value=True))
+        with patch.dict(sys.modules, {'crypto_intelligence_agent.j3_independent_mark_d592':mod}):
+            with self.assertRaisesRegex(ValueError, 'invalid review'):
+                app.reviewed_history_guard(runner,42)
+        runner.rest_allowed.assert_not_called()
+
+    def test_owner_probe_exit_65_remains_denied_and_reason_is_sanitized(self):
+        from unittest.mock import patch
+        denied=SimpleNamespace(returncode=65, stdout=json.dumps({
+            'status':'not_confirmed','reason':'market_collection_guard_closed',
+            'orders_sent':False}))
+        with patch.object(app,'call',return_value=denied):
+            with self.assertRaisesRegex(app.Denied,'owner_market_collection_guard_closed'):
+                app.owner('_owner_probe')
+        fake=SimpleNamespace(returncode=65,stdout=json.dumps({
+            'status':'not_confirmed','reason':'secret-file-content',
+            'orders_sent':False}))
+        with patch.object(app,'call',return_value=fake):
+            with self.assertRaisesRegex(app.Denied,'owner_run_or_output_failed'):
+                app.owner('_owner_probe')
+
+    def test_capture_exit_65_remains_data_error_not_success(self):
+        from unittest.mock import patch
+        error=SimpleNamespace(returncode=65,stdout=json.dumps({
+            'status':'not_confirmed','reason':'failed_rank','orders_sent':False}))
+        with patch.object(app,'call',return_value=error):
+            rc,report=app.owner('_owner_capture',123,allow_dataerr=True)
+        self.assertEqual(rc,65)
+        self.assertEqual(report['status'],'not_confirmed')
+
     def test_import_is_pure_and_terminal_version_is_bound(self):
         self.assertEqual(app.ORIGINAL_CLAIM, 'e70b773df6ab62c5bc960e8713abbcfd60550fb16ec4cb88cd81dad0dd827d0c')
         self.assertGreater(app.POST_FAILURE_PROGRESS,app.ORIGINAL_TERMINAL)
