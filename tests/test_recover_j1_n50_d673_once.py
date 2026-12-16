@@ -88,6 +88,25 @@ class RecoverySafetyTests(unittest.TestCase):
             with self.assertRaises(app.Denied):
                 app.owner('_owner_probe')
 
+    def test_d594_repo_component_sha_is_40_hex_and_verified_exactly(self):
+        # Original D673 incorrectly embedded a 39-character SHA and denied
+        # a pristine checkout with misleading repo_component_changed.
+        expected = 'ab54df1d55c5eb9a9597326d8b1cd59df70c3793'
+        self.assertEqual(app.D594_ROTATE_BLOB, expected)
+        for value in (app.D594_PIN, app.D594_ROTATE_BLOB, app.D605_PIN):
+            self.assertIsNotNone(app.SHA40.fullmatch(value))
+        for digest in (app.POINTER, app.ORIGINAL_CLAIM):
+            self.assertRegex(digest, r'\A[0-9a-f]{64}\Z')
+
+    def test_short_component_pin_fails_before_git_or_other_mutation(self):
+        from unittest.mock import patch
+        with patch.object(app, 'call') as command:
+            with self.assertRaisesRegex(app.Denied, 'repo_component_pin_invalid'):
+                app.repo_verified(app.D594, app.D594_PIN,
+                                  'scripts/rotate_j1_n50_ws_epoch_once.py',
+                                  app.D594_ROTATE_BLOB[:-1])
+            command.assert_not_called()
+
     def test_import_is_pure_and_terminal_version_is_bound(self):
         self.assertEqual(app.ORIGINAL_CLAIM, 'e70b773df6ab62c5bc960e8713abbcfd60550fb16ec4cb88cd81dad0dd827d0c')
         self.assertGreater(app.POST_FAILURE_PROGRESS,app.ORIGINAL_TERMINAL)

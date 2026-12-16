@@ -24,7 +24,7 @@ SELF = Path('/usr/local/sbin/cia-j1-n50-d673-once')
 BASE = Path('/opt/cia-collection-supervisor')
 D594 = BASE / 'd594-repo'
 D594_PIN = '47387b17fed372d58c3055a11e6a872f266e56cb'
-D594_ROTATE_BLOB = 'ab54df1d55c5eb9a9597326d8b1cd59d70c3793'
+D594_ROTATE_BLOB = 'ab54df1d55c5eb9a9597326d8b1cd59df70c3793'
 D605 = Path('/opt/cia-n50-d605-repo')
 D605_PIN = '6444567e3e0e4fa82c4f8c0f05d0d429703171c4'
 POINTER = 'c33ae1f9d346064e49d3f1970e890f35f4ce7d64f2134bd40effcd25e1b6aaf6'
@@ -84,6 +84,11 @@ def system(*args):
     return call('/usr/bin/systemctl',*args,timeout=35).stdout.strip()
 
 def repo_verified(path, head, rel=None, blob=None):
+    # Check full 40-character Git object IDs before shelling out. This
+    # catches transcription errors even when CI cannot inspect private VPS.
+    if rel is not None:
+        require(type(blob) is str and SHA40.fullmatch(blob) is not None,
+                'repo_component_pin_invalid')
     require(path.is_dir() and not path.is_symlink(), 'repo_missing')
     require(call('/usr/bin/git','-C',str(path),'rev-parse','HEAD').stdout.strip()==head,
             'repo_revision_changed')
