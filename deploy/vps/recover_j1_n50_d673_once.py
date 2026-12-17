@@ -171,7 +171,7 @@ def recent_public_progress(rows, now, expected_uid):
                 and type(rolled) is int and 0 <= rolled <= 50
                 and rest + rolled == 50
                 and obj.get('orders_sent') is False
-                and ts > ORIGINAL_TERMINAL
+                and ts > POST_FAILURE_PROGRESS
                 and 0 <= now - ts <= RECENT_PUBLIC_MAX_AGE_MS):
             good.append(ts)
     require(bool(good), 'recent_public_progress_not_proven')
@@ -183,7 +183,7 @@ def owner_uid():
     return pwd.getpwnam(OWNER).pw_uid
 
 
-def original_log_archived(boot_table):
+def original_log_archived(boot_table, cutoff=ORIGINAL_TERMINAL):
     """Allow only a fully pruned earlier boot, NEVER a partial failed log.
 
     The original claim and pointer must still pass the owner-side exact SHA
@@ -209,7 +209,10 @@ def original_log_archived(boot_table):
         except ValueError:
             raise Denied('invalid_original_journal_boots') from None
         starts.append(t)
-    return min(starts) > ORIGINAL_TERMINAL and min(starts) <= POST_FAILURE_PROGRESS
+    require(type(cutoff) is int and cutoff >= ORIGINAL_TERMINAL,
+            'invalid_original_journal_cutoff')
+    # Retention can advance beyond the initial public progress as well.
+    return min(starts) > cutoff and min(starts) <= now_ms()
 
 
 def journal_proofs():
@@ -247,6 +250,7 @@ def journal_proofs():
                 and 'Failed with result' in msg
                 and 'exit-code' in msg):
             terminal=True
+    boots=None
     if not (accepted and terminal):
         # An incomplete surviving original log can NEVER be promoted.
         require(not original,'original_rotation_terminal_not_proven')
@@ -269,7 +273,13 @@ def journal_proofs():
                 and j.get('historical_rest_symbols')==1
                 and j.get('orders_sent') is False):
             healthy=True
-    require(healthy, 'post_failure_public_progress_not_proven')
+    if not healthy:
+        # Same retention policy for the historical *first* D644 progress:
+        # never forgive a partial surviving record, and only if the
+        # original ranked-log evidence is ALSO completely archived.
+        require(not progress and boots is not None
+                and original_log_archived(boots,POST_FAILURE_PROGRESS),
+                'post_failure_public_progress_not_proven')
     now=now_ms()
     require(type(now) is int and now >= POST_FAILURE_PROGRESS,
             'recent_public_clock_invalid')

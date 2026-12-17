@@ -129,6 +129,43 @@ class RecoverySafetyTests(unittest.TestCase):
                     with self.assertRaisesRegex(app.Denied,'original_rotation_terminal_not_proven'):
                         app.journal_proofs()
 
+    def test_both_old_events_archived_require_new_authenticated_paper_evidence(self):
+        old={'status':'d644_local_warmup_complete','snapshot_rest_gets':1,
+             'historical_rest_symbols':1,'orders_sent':False}
+        now=app.POST_FAILURE_PROGRESS+30*app.HOUR
+        boot=('IDX BOOT ID                          FIRST ENTRY                 LAST ENTRY\n'
+              '  0 9f04225013ae4c839d208e2e26050bc9 Thu 2026-12-17 04:00:00 UTC '
+              'Thu 2026-12-17 07:00:22 UTC\n')
+        fresh=[{'__REALTIME_TIMESTAMP':str((now-5000)*1000),
+                '_SYSTEMD_UNIT':'cia-paper-research-d498.service',
+                '_TRANSPORT':'stdout','_UID':'999',
+                'MESSAGE':json.dumps({**old,'historical_rolled_symbols':49})}]
+        def outputs(boot_data, valid_recent=True, partial_old=False):
+            old_rows=([{'__REALTIME_TIMESTAMP':str(app.POST_FAILURE_PROGRESS*1000),
+                        'MESSAGE':json.dumps({**old,'snapshot_rest_gets':0})}]
+                     if partial_old else [])
+            fresh_rows=(fresh if valid_recent else [])
+            return [
+                SimpleNamespace(stdout='',returncode=0),
+                SimpleNamespace(stdout=boot_data,returncode=0),
+                SimpleNamespace(stdout='\n'.join(json.dumps(x) for x in old_rows),
+                                returncode=0),
+                SimpleNamespace(stdout='\n'.join(json.dumps(x) for x in fresh_rows),
+                                returncode=0),
+            ]
+        for valid_recent,partial_old,expected in ((True,False,True),
+                                                   (False,False,False),
+                                                   (True,True,False)):
+            with self.subTest(valid_recent=valid_recent,partial_old=partial_old):
+                with patch.object(app,'call',side_effect=outputs(boot,valid_recent,partial_old)), \
+                     patch.object(app,'owner_uid',return_value=999), \
+                     patch.object(app,'now_ms',return_value=now):
+                    if expected:
+                        self.assertEqual(app.journal_proofs(),now-5000)
+                    else:
+                        with self.assertRaises(app.Denied):
+                            app.journal_proofs()
+
     def test_arm_without_tty_never_uses_root_or_network(self):
         with patch.object(app.sys,'stdin',SimpleNamespace(isatty=lambda:False)),\
              patch.object(app,'root_preflight') as guarded:
