@@ -80,6 +80,55 @@ class RecoverySafetyTests(unittest.TestCase):
                             app.journal_proofs()
 
 
+    def test_original_boot_archive_never_fabricates_terminal(self):
+        good=('IDX BOOT ID                          FIRST ENTRY                 LAST ENTRY\n'
+              '  0 9f04225013ae4c839d208e2e26050bc9 Fri 2026-12-11 01:44:51 UTC '
+              'Thu 2026-12-17 19:00:22 UTC\n')
+        self.assertTrue(app.original_log_archived(good))
+        for txt in ('',good.replace('2026-12-11','2026-12-09'),
+                    good.replace('9f04225013ae4c839d208e2e26050bc9','invalid-boot'),
+                    good.replace('2026-12-11','2030-12-11')):
+            with self.subTest(input=txt[:35]):
+                if txt=='' or 'invalid-boot' in txt:
+                    with self.assertRaises(app.Denied):
+                        app.original_log_archived(txt)
+                else:
+                    self.assertFalse(app.original_log_archived(txt))
+
+    def test_journal_expired_original_requires_valid_boot_retention_and_recent_get(self):
+        old={'status':'d644_local_warmup_complete','snapshot_rest_gets':1,
+             'historical_rest_symbols':1,'orders_sent':False}
+        now=app.POST_FAILURE_PROGRESS+app.HOUR
+        boot=('IDX BOOT ID                          FIRST ENTRY                 LAST ENTRY\n'
+              '  0 9f04225013ae4c839d208e2e26050bc9 Fri 2026-12-11 01:44:51 UTC '
+              'Thu 2026-12-17 19:00:22 UTC\n')
+        ancient=[{'__REALTIME_TIMESTAMP':str(app.POST_FAILURE_PROGRESS*1000),
+                  'MESSAGE':json.dumps(old)}]
+        fresh=[{'__REALTIME_TIMESTAMP':str((now-1000)*1000),
+                '_SYSTEMD_UNIT':'cia-paper-research-d498.service',
+                '_TRANSPORT':'stdout','_UID':'999',
+                'MESSAGE':json.dumps({**old,'historical_rolled_symbols':49})}]
+        def fake(boot_data):
+            groups=[[],ancient,fresh]
+            # Journal call order: old rotation, list-boots, old PAPER, recent PAPER.
+            return [
+                SimpleNamespace(stdout='',returncode=0),
+                SimpleNamespace(stdout=boot_data,returncode=0),
+                SimpleNamespace(stdout='\n'.join(json.dumps(x) for x in ancient),
+                                returncode=0),
+                SimpleNamespace(stdout='\n'.join(json.dumps(x) for x in fresh),
+                                returncode=0),
+            ]
+        for data,valid in ((boot,True),(boot.replace('2026-12-11','2026-12-09'),False)):
+            with patch.object(app,'call',side_effect=fake(data)), \
+                 patch.object(app,'owner_uid',return_value=999), \
+                 patch.object(app,'now_ms',return_value=now):
+                if valid:
+                    self.assertEqual(app.journal_proofs(),now-1000)
+                else:
+                    with self.assertRaisesRegex(app.Denied,'original_rotation_terminal_not_proven'):
+                        app.journal_proofs()
+
     def test_arm_without_tty_never_uses_root_or_network(self):
         with patch.object(app.sys,'stdin',SimpleNamespace(isatty=lambda:False)),\
              patch.object(app,'root_preflight') as guarded:

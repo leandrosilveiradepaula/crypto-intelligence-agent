@@ -183,6 +183,35 @@ def owner_uid():
     return pwd.getpwnam(OWNER).pw_uid
 
 
+def original_log_archived(boot_table):
+    """Allow only a fully pruned earlier boot, NEVER a partial failed log.
+
+    The original claim and pointer must still pass the owner-side exact SHA
+    checks. This accounts for journald retention without inventing a failure.
+    """
+    require(type(boot_table) is str and 0 < len(boot_table) <= 8000,
+            'invalid_original_journal_boots')
+    lines=boot_table.strip().splitlines()
+    require(2 <= len(lines) <= 100 and lines[0].startswith('IDX BOOT ID'),
+            'invalid_original_journal_boots')
+    starts=[]
+    for line in lines[1:]:
+        m=re.fullmatch(
+            r'\s*-?\d+\s+[0-9a-f]{32}\s+[A-Z][a-z]{2}\s+'
+            r'(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) UTC\s+'
+            r'[A-Z][a-z]{2}\s+\d{4}-\d{2}-\d{2} '
+            r'\d{2}:\d{2}:\d{2} UTC\s*',line)
+        require(m is not None,'invalid_original_journal_boots')
+        try:
+            t=int(datetime.strptime(
+                m.group(1),'%Y-%m-%d %H:%M:%S'
+            ).replace(tzinfo=timezone.utc).timestamp()*1000)
+        except ValueError:
+            raise Denied('invalid_original_journal_boots') from None
+        starts.append(t)
+    return min(starts) > ORIGINAL_TERMINAL and min(starts) <= POST_FAILURE_PROGRESS
+
+
 def journal_proofs():
     def entries(unit, after, before):
         z=call('/usr/bin/journalctl','--no-pager','-u',unit,'--since',after,
@@ -218,7 +247,16 @@ def journal_proofs():
                 and 'Failed with result' in msg
                 and 'exit-code' in msg):
             terminal=True
-    require(accepted and terminal,'original_rotation_terminal_not_proven')
+    if not (accepted and terminal):
+        # An incomplete surviving original log can NEVER be promoted.
+        require(not original,'original_rotation_terminal_not_proven')
+        boots=call('/usr/bin/journalctl','--no-pager','--list-boots',
+                   timeout=15).stdout
+        require(original_log_archived(boots),
+                'original_rotation_terminal_not_proven')
+        # Owner _owner_probe independently checks the original exact SHA256
+        # claim and pointer, preserves them, and prohibits any prior reviewed
+        # attempt. The initial paper post-failure record remains mandatory.
     progress=entries('cia-paper-research-d498.service',
                      '2026-12-16 02:00:20 UTC','2026-12-16 02:00:44 UTC')
     healthy=False
