@@ -48,25 +48,37 @@ class RecoverySafetyTests(unittest.TestCase):
             'snapshot_rest_gets':1, 'historical_rest_symbols':1,
             'orders_sent':False,
         }
-        def fixture(orig=True, good=True):
-            rank = [
+        now=app.POST_FAILURE_PROGRESS + 2*app.HOUR
+        def fixture(orig=True, good=True, recent=True):
+            rank=[
                 {'__REALTIME_TIMESTAMP':str(1796850084125*1000),
                  'MESSAGE':json.dumps(original if orig else {**original,'rank_network_requests':5})},
                 {'__REALTIME_TIMESTAMP':str(app.ORIGINAL_TERMINAL*1000),
-                 'MESSAGE':'cia-j1-n50-ws-rotate.service: Failed with result \'exit-code\'.'},
+                 'MESSAGE':"cia-j1-n50-ws-rotate.service: Failed with result 'exit-code'."},
             ]
-            paper=[{'__REALTIME_TIMESTAMP':str(app.POST_FAILURE_PROGRESS*1000),
-                    'MESSAGE':json.dumps(health if good else {**health,'snapshot_rest_gets':0})}]
+            old=[{'__REALTIME_TIMESTAMP':str(app.POST_FAILURE_PROGRESS*1000),
+                  'MESSAGE':json.dumps(health if good else {**health,'snapshot_rest_gets':0})}]
+            fresh=[{'__REALTIME_TIMESTAMP':str((now-5000)*1000),
+                    '_SYSTEMD_UNIT':'cia-paper-research-d498.service',
+                    '_TRANSPORT':'stdout','_UID':'999',
+                    'MESSAGE':json.dumps({**health,'historical_rolled_symbols':49,
+                                          'snapshot_rest_gets':1 if recent else 0})}]
             return [SimpleNamespace(stdout='\n'.join(json.dumps(x) for x in data),returncode=0)
-                    for data in (rank,paper)]
-        for orig,good,expected in ((True,True,True),(False,True,False),(True,False,False)):
-            with self.subTest(original_valid=orig,provider_progress=good):
-                with patch.object(app,'call',side_effect=fixture(orig,good)):
+                    for data in (rank,old,fresh)]
+        for orig,good,recent,expected in ((True,True,True,True),
+                                          (False,True,True,False),
+                                          (True,False,True,False),
+                                          (True,True,False,False)):
+            with self.subTest(original_valid=orig,provider_progress=good,recent=recent):
+                with patch.object(app,'call',side_effect=fixture(orig,good,recent)),\
+                     patch.object(app,'owner_uid',return_value=999),\
+                     patch.object(app,'now_ms',return_value=now):
                     if expected:
-                        app.journal_proofs()
+                        self.assertEqual(app.journal_proofs(),now-5000)
                     else:
                         with self.assertRaises(app.Denied):
                             app.journal_proofs()
+
 
     def test_arm_without_tty_never_uses_root_or_network(self):
         with patch.object(app.sys,'stdin',SimpleNamespace(isatty=lambda:False)),\
@@ -214,7 +226,9 @@ class RecoverySafetyTests(unittest.TestCase):
                 runner.rest_allowed.assert_not_called()
             runner.read_state=lambda:fake
             self.assertFalse(app.reviewed_history_guard(runner,app.POST_FAILURE_PROGRESS-1))
-            self.assertFalse(app.reviewed_history_guard(runner,
+            # Age is root-validated using authenticated fresh journald,
+            # not an unrelated fixed deadline on an old historical receipt.
+            self.assertTrue(app.reviewed_history_guard(runner,
                 app.POST_FAILURE_PROGRESS+24*app.HOUR+1))
             runner.rest_allowed.return_value=False
             self.assertFalse(app.reviewed_history_guard(runner,t))
@@ -234,6 +248,70 @@ class RecoverySafetyTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'bad-signed-review'):
                 app.reviewed_history_guard(runner,app.POST_FAILURE_PROGRESS+app.HOUR)
         runner.rest_allowed.assert_not_called()
+
+    def test_recent_progress_requires_source_uid_unit_and_bounded_time(self):
+        import copy
+        now=app.POST_FAILURE_PROGRESS + 30*app.HOUR
+        event={'__REALTIME_TIMESTAMP':str((now-9000)*1000),
+               '_SYSTEMD_UNIT':'cia-paper-research-d498.service',
+               '_TRANSPORT':'stdout','_UID':'999',
+               'MESSAGE':json.dumps({'status':'d644_local_warmup_complete',
+                   'orders_sent':False,'snapshot_rest_gets':12,
+                   'historical_rest_symbols':15,'historical_rolled_symbols':35})}
+        self.assertEqual(app.recent_public_progress([event],now,999),now-9000)
+        for updates in ({'_UID':'0'},{'_TRANSPORT':'syslog'},
+                        {'_SYSTEMD_UNIT':'other.service'},
+                        {'__REALTIME_TIMESTAMP':str((now-13*app.HOUR)*1000)},
+                        {'__REALTIME_TIMESTAMP':str((now+1000)*1000)}):
+            with self.subTest(updates=updates):
+                corrupted={**event,**updates}
+                with self.assertRaisesRegex(app.Denied,'recent_public_progress_not_proven'):
+                    app.recent_public_progress([corrupted],now,999)
+        self.assertEqual(app.recent_public_progress([{
+            **event,'__REALTIME_TIMESTAMP':str((now-200)*1000)
+        },event],now,999),now-200)
+
+    def test_recent_progress_rejects_forged_or_incomplete_gets(self):
+        now=app.POST_FAILURE_PROGRESS+30*app.HOUR
+        data={'status':'d644_local_warmup_complete','orders_sent':False,
+              'snapshot_rest_gets':1,'historical_rest_symbols':1,
+              'historical_rolled_symbols':49}
+        base={'__REALTIME_TIMESTAMP':str((now-1000)*1000),
+              '_SYSTEMD_UNIT':'cia-paper-research-d498.service',
+              '_TRANSPORT':'stdout','_UID':'999'}
+        for bad in ({'snapshot_rest_gets':0},{'orders_sent':True},
+                    {'snapshot_rest_gets':True},{'historical_rest_symbols':0},
+                    {'historical_rolled_symbols':48},
+                    {'historical_rolled_symbols':True},
+                    {'snapshot_rest_gets':51},
+                    {'historical_rest_symbols':False}):
+            with self.subTest(bad=bad):
+                item={**base,'MESSAGE':json.dumps({**data,**bad})}
+                with self.assertRaisesRegex(app.Denied,'recent_public_progress_not_proven'):
+                    app.recent_public_progress([item],now,999)
+
+    def test_historical_halt_owner_guard_not_expired_by_static_snapshot(self):
+        from types import ModuleType
+        from unittest.mock import MagicMock,patch
+        import sys
+        mod=ModuleType('crypto_intelligence_agent.j3_independent_mark_d592')
+        mod.read_review=MagicMock(return_value=None)
+        mod.effective_state=MagicMock()
+        t=app.POST_FAILURE_PROGRESS+100*app.HOUR
+        snapshot=SimpleNamespace(mode='halted',reason='no_progress',
+             block_rest=False,updated_ms=app.POST_FAILURE_PROGRESS-1000,
+             not_before_ms=app.POST_FAILURE_PROGRESS-1000,
+             coverage=SimpleNamespace(trade_expected=100,trade_saved=92,
+                  mark_expected=200,mark_saved=199,mark_gaps=0))
+        supervisor=SimpleNamespace(STATE=object(),read_state=lambda:snapshot,
+                                   rest_allowed=MagicMock(return_value=True))
+        with patch.dict(sys.modules,{'crypto_intelligence_agent.j3_independent_mark_d592':mod}):
+            self.assertTrue(app.reviewed_history_guard(supervisor,t))
+        # Root arm/execute must provide a truly recent independent journal proof;
+        # this owner-only function cannot approve execution by itself.
+        supervisor.rest_allowed.return_value=False
+        with patch.dict(sys.modules,{'crypto_intelligence_agent.j3_independent_mark_d592':mod}):
+            self.assertFalse(app.reviewed_history_guard(supervisor,t))
 
     def test_owner_probe_exit_65_remains_denied_and_reason_is_sanitized(self):
         from unittest.mock import patch

@@ -39,6 +39,7 @@ WS = 'cia-j1-n50-ws'
 ROT = 'cia-j1-n50-ws-rotate'
 OLD = 'cia-j1-n50-managed'
 HOUR = 3_600_000
+RECENT_PUBLIC_MAX_AGE_MS = 12 * HOUR
 SHA40 = re.compile(r'[0-9a-f]{40}\Z')
 COMPETITORS = (
     'cia-collection-supervisor.service',
@@ -137,6 +138,51 @@ def root_preflight(expected_blob, *, strict_services=True):
             and prop('cia-paper-config-d498.service','ActiveState')=='active',
             'paper_or_panel_not_active')
 
+def recent_public_progress(rows, now, expected_uid):
+    """Proof from one authenticated PAPER unit journal, never from disk cache.
+
+    This is evidence of a bounded PUBLIC REST call, not that N50 rank works.
+    Check origin, timestamp, complete accounting and no live orders.
+    """
+    require(type(now) is int and now > ORIGINAL_TERMINAL
+            and type(expected_uid) is int and expected_uid >= 0,
+            'recent_public_witness_parameters_invalid')
+    good=[]
+    for row in rows:
+        require(type(row) is dict, 'invalid_recent_journal_record')
+        raw=row.get('MESSAGE')
+        if (row.get('_SYSTEMD_UNIT')!='cia-paper-research-d498.service'
+                or row.get('_TRANSPORT')!='stdout'
+                or row.get('_UID')!=str(expected_uid)
+                or type(raw) is not str):
+            continue
+        try:
+            obj=json.loads(raw)
+            ts=int(row['__REALTIME_TIMESTAMP'])//1000
+        except (ValueError,TypeError,KeyError):
+            continue
+        if type(obj) is not dict or obj.get('status')!='d644_local_warmup_complete':
+            continue
+        gets=obj.get('snapshot_rest_gets')
+        rest=obj.get('historical_rest_symbols')
+        rolled=obj.get('historical_rolled_symbols')
+        if (type(gets) is int and 1 <= gets <= 50
+                and type(rest) is int and gets <= rest <= 50
+                and type(rolled) is int and 0 <= rolled <= 50
+                and rest + rolled == 50
+                and obj.get('orders_sent') is False
+                and ts > ORIGINAL_TERMINAL
+                and 0 <= now - ts <= RECENT_PUBLIC_MAX_AGE_MS):
+            good.append(ts)
+    require(bool(good), 'recent_public_progress_not_proven')
+    return max(good)
+
+
+def owner_uid():
+    import pwd
+    return pwd.getpwnam(OWNER).pw_uid
+
+
 def journal_proofs():
     def entries(unit, after, before):
         z=call('/usr/bin/journalctl','--no-pager','-u',unit,'--since',after,
@@ -186,6 +232,24 @@ def journal_proofs():
                 and j.get('orders_sent') is False):
             healthy=True
     require(healthy, 'post_failure_public_progress_not_proven')
+    now=now_ms()
+    require(type(now) is int and now >= POST_FAILURE_PROGRESS,
+            'recent_public_clock_invalid')
+    since=datetime.fromtimestamp(
+        max(ORIGINAL_TERMINAL+1,now-RECENT_PUBLIC_MAX_AGE_MS)//1000,
+        timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
+    z=call('/usr/bin/journalctl','--no-pager','-u',
+           'cia-paper-research-d498.service','--since',since,
+           '-o','json',timeout=20)
+    require(0 < len(z.stdout) <= 250_000,
+            'recent_public_journal_unavailable')
+    recent=[]
+    for line in z.stdout.splitlines():
+        try:
+            recent.append(json.loads(line))
+        except (ValueError,TypeError):
+            raise Denied('invalid_recent_journal_record') from None
+    return recent_public_progress(recent,now,owner_uid())
 
 def competitors_empty():
     z=call('/usr/bin/systemctl','list-units','--type=service',
@@ -212,13 +276,15 @@ def reviewed_history_guard(runner, now):
         return runner.rest_allowed(state, now)
     if state.mode != 'halted' or state.reason != 'no_progress':
         return False
-    # A single, root-verified post-failure PAPER GET is supporting evidence
-    # only; it never certifies ranking or resets a historical campaign.
-    # The root arm/execute paths also recheck exact journald timestamps,
+    # The root arm/execute paths require a NEW authenticated PAPER GET
+    # younger than RECENT_PUBLIC_MAX_AGE_MS, in addition to the immutable
+    # historical event. This owner-only guard does not bypass that root proof.
+    # A PAPER GET never certifies N50 rank or resets the historical campaign.
+    # The root paths also recheck exact journald timestamps,
     # original claim, one-shot marker, unit isolation and owner lease.
     c = state.coverage
     return (type(now) is int
-            and POST_FAILURE_PROGRESS <= now <= POST_FAILURE_PROGRESS + 24*HOUR
+            and POST_FAILURE_PROGRESS <= now
             and state.block_rest is False
             and 0 <= state.updated_ms <= now
             and state.not_before_ms <= now
