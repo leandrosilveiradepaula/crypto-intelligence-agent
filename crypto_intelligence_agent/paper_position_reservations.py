@@ -523,6 +523,12 @@ class SQLitePaperPositionJournal:
 
     @staticmethod
     def _read(con: sqlite3.Connection, position_id: str) -> _PaperRecord:
+        record, _ = SQLitePaperPositionJournal._read_with_balance(con, position_id)
+        return record
+
+    @staticmethod
+    def _read_with_balance(con: sqlite3.Connection, position_id: str):
+        """Replay once and return the record and its checked immutable balance."""
         row = con.execute(
             "SELECT * FROM paper_positions WHERE position_id=?", (position_id,),
         ).fetchone()
@@ -545,7 +551,7 @@ class SQLitePaperPositionJournal:
         }
         if indexed != expected:
             raise DataValidationError("paper position order index corrupted")
-        return record
+        return record, view
 
     @staticmethod
     def _update(con: sqlite3.Connection, record: _PaperRecord) -> PaperPositionBalance:

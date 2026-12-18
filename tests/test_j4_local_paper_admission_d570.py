@@ -82,6 +82,7 @@ class D570AdmissionTests(unittest.TestCase):
             conditional_paper_pnls_from_existing_fills,
         )
         from crypto_intelligence_agent.paper_open_health import _verify_locked_order_schema
+        from crypto_intelligence_agent.paper_position_reservations import _balance
         from crypto_intelligence_agent.market_data import DataValidationError
         from scripts.serve_paper_profile_lab_d487 import _project_positions
         self.first()
@@ -95,12 +96,21 @@ class D570AdmissionTests(unittest.TestCase):
             private_paper_directory=self.home, position_id=pid,
         ) for pid in ids)
         with patch("crypto_intelligence_agent.paper_open_health._verify_locked_order_schema",
-                   wraps=_verify_locked_order_schema) as verify:
+                   wraps=_verify_locked_order_schema) as verify, \
+             patch("crypto_intelligence_agent.paper_position_reservations._balance",
+                   wraps=_balance) as replay:
             actual = conditional_paper_pnls_from_existing_fills(
                 private_paper_directory=self.home, position_ids=ids,
             )
         self.assertEqual(verify.call_count, 1)
+        self.assertEqual(replay.call_count, len(ids))
         self.assertEqual(actual, expected)
+        from crypto_intelligence_agent.j4_paper_portfolio_finance_d619 import read_traces
+        with patch("crypto_intelligence_agent.paper_position_reservations._balance",
+                   wraps=_balance) as replay:
+            traces, _ = read_traces(self.home)
+        self.assertEqual(len(traces), len(ids))
+        self.assertEqual(replay.call_count, len(ids))
         projected = _project_positions(directory=self.home, position_ids=ids)
         self.assertEqual([x["cost_breakdown"] for x in projected],
                          [x.sanitized_report()["cost_breakdown"] for x in expected])
@@ -129,6 +139,24 @@ class D570AdmissionTests(unittest.TestCase):
         path.write_text(json.dumps(d))
         self.assertEqual(self.reserve(a).status,"paper_health_denied_paper_local_route_unavailable")
         self.assertEqual(len(load_private_paper_routes(self.home).monitored_symbols),1)
+
+    def test_financial_batch_and_portfolio_refuse_corrupt_position_index(self):
+        import sqlite3
+        from crypto_intelligence_agent.market_data import DataValidationError
+        from crypto_intelligence_agent.j4_paper_conditional_pnl_d454 import (
+            conditional_paper_pnls_from_existing_fills,
+        )
+        from crypto_intelligence_agent.j4_paper_portfolio_finance_d619 import read_traces
+        self.first()
+        ids=tuple(load_private_paper_routes(self.home).monitored_position_ids)
+        self.assertEqual(len(ids),1)
+        with sqlite3.connect(self.pos) as conn:
+            conn.execute("DELETE FROM paper_position_order_ids WHERE position_id=?",(ids[0],))
+        with self.assertRaises(DataValidationError):
+            conditional_paper_pnls_from_existing_fills(
+                private_paper_directory=self.home,position_ids=ids)
+        with self.assertRaises(DataValidationError):
+            read_traces(self.home)
 
     def test_portfolio_recheck_at_fill_blocks_without_new_position(self):
         self.first()
