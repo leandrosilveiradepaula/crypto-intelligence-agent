@@ -53,6 +53,31 @@ def load_core(path):
     return module
 
 
+def add_owner_diagnostics(core):
+    """Expose only safe categories; never change the core's decision."""
+    original=core.call
+    allowed={'BlockingIOError','PermissionError','DataValidationError',
+             'market_collection_guard_closed','owner_pointer_changed',
+             'prior_reviewed_recovery_exists','original_claim_not_reviewable',
+             'owner_identity_required'}
+    def checked_call(*args,**kwargs):
+        result=original(*args,**kwargs)
+        if args and args[0]=='/usr/sbin/runuser' and '_owner_probe' in args:
+            code=getattr(result,'returncode',None)
+            if code!=0:
+                reason='owner_process_error'
+                output=getattr(result,'stdout','')
+                if code==65 and type(output) is str and len(output)<=10000:
+                    try: data=json.loads(output)
+                    except ValueError: data={}
+                    candidate=data.get('reason') if type(data) is dict else None
+                    reason=candidate if type(candidate) is str and candidate in allowed else 'owner_probe_denied'
+                print(json.dumps({'status':'owner_probe_diagnostic','reason':reason,
+                                  'orders_sent':False},sort_keys=True),flush=True)
+        return result
+    core.call=checked_call
+
+
 def prove_prior_failure(core):
     """Fail closed unless the prior invocation stopped before capture."""
     marker_path=core.MARKER
@@ -157,6 +182,7 @@ def main(argv=None):
         verified_source(self_path,args.self_blob)
         verified_source(args.core,args.core_blob)
         core=load_core(args.core)
+        add_owner_diagnostics(core)
         prior=prove_prior_failure(core)
         require(prior['expected_blob']==args.core_blob,'prior_core_pin_changed')
         configure_retry(core)

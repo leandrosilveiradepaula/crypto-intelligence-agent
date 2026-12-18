@@ -111,6 +111,7 @@ class PriorEvidenceTests(TestCase):
              patch.object(app.os,'geteuid',return_value=0), \
              patch.object(app.os,'umask'),patch.object(app,'verified_source'), \
              patch.object(app,'load_core',return_value=fixture()[0]), \
+             patch.object(app,'add_owner_diagnostics'), \
              patch.object(app,'prove_prior_failure',side_effect=app.Denied('no proof')), \
              patch.object(app,'arm') as arm,patch('builtins.print'):
             result=app.main(['arm','--core','/fixture/core','--core-blob',BLOB,
@@ -125,6 +126,7 @@ class PriorEvidenceTests(TestCase):
              patch.object(app.os,'geteuid',return_value=0), \
              patch.object(app.os,'umask'),patch.object(app,'verified_source'), \
              patch.object(app,'load_core',return_value=core), \
+             patch.object(app,'add_owner_diagnostics'), \
              patch.object(app,'prove_prior_failure',return_value=marker) as proof:
             result=app.main(['execute','--core','/fixture/core','--core-blob',BLOB,
                              '--self-blob',BLOB,'--target-ms',str(TARGET)])
@@ -163,3 +165,16 @@ class PriorEvidenceTests(TestCase):
             saved=json.loads(core.MARKER.read_text())
             self.assertEqual(saved['expected_blob'],BLOB)
             self.assertEqual(saved['target_ms'],TARGET+core.HOUR)
+
+    def test_owner_failure_diagnostic_does_not_change_result_or_leak_output(self):
+        for reason,expected in (('BlockingIOError','BlockingIOError'),
+                                ('private content','owner_probe_denied')):
+            result=SimpleNamespace(returncode=65,stdout=json.dumps({'reason':reason}),stderr='secret')
+            core=SimpleNamespace(call=MagicMock(return_value=result))
+            app.add_owner_diagnostics(core)
+            with self.subTest(reason=reason),patch('builtins.print') as printed:
+                actual=core.call('/usr/sbin/runuser','_owner_probe',check=False)
+                self.assertIs(actual,result)
+                payload=json.loads(printed.call_args.args[0])
+                self.assertEqual(payload['reason'],expected)
+                self.assertNotIn('secret',json.dumps(payload))

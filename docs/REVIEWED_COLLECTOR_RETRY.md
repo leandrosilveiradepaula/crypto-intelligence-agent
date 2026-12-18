@@ -11,6 +11,8 @@ Somente uma falha comprovada anterior ao começo da captura é elegível. A
 retomada cria marcador e unidade independentes, preserva o registro anterior
 e não faz repetição automática. As verificações existentes do coletor,
 incluindo proprietário, acesso à fonte, lock e fallback, continuam necessárias.
+Se a verificação de proprietário falhar, a saída adicional informa somente uma
+categoria previamente permitida, sem registrar stderr nem conteúdo privado.
 
 Os testes são offline. Integração do código não implica instalação, execução,
 retorno da coleta ou verificação de continuidade. A implantação e o aceite
