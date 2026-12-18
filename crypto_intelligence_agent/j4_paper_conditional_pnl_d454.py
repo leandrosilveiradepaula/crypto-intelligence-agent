@@ -23,7 +23,7 @@ from .paper_position_inspection import (
     _validate_explicit_position_ids, inspect_paper_position,
 )
 from .paper_position_reservations import (
-    SQLitePaperPositionJournal, _balance, _TABLES as _POSITION_TABLES,
+    SQLitePaperPositionJournal, _TABLES as _POSITION_TABLES,
     _VERSION as _POSITION_VERSION,
 )
 from .synthetic_cost_scenarios import (
@@ -213,8 +213,7 @@ def conditional_paper_pnls_from_existing_fills(
         position_path, _POSITION_TABLES, "paper_position_meta", _POSITION_VERSION,
     ) as positions:
         for pid in position_ids:
-            record = SQLitePaperPositionJournal._read(positions, pid)
-            view = _balance(record)
+            record, view = SQLitePaperPositionJournal._read_with_balance(positions, pid)
             if view.venue is not PaperVenue.BYBIT_V5:
                 raise DataValidationError("D454 expects existing Bybit PAPER position only")
             opening, receipt = _crosscheck_opening(orders, record)

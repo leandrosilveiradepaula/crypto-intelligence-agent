@@ -27,7 +27,7 @@ from .market_data import DataValidationError, interval_duration_ms
 from .paper_order_store import _TABLES as ORDER_TABLES, _VERSION as ORDER_VERSION
 from .paper_position_inspection import _checked_path, _crosscheck_opening, _read_database
 from .paper_position_reservations import (
-    SQLitePaperPositionJournal, _balance, _TABLES as POSITION_TABLES,
+    SQLitePaperPositionJournal, _TABLES as POSITION_TABLES,
     _VERSION as POSITION_VERSION,
 )
 from .synthetic_cost_scenarios import (
@@ -321,8 +321,7 @@ def _inventory_digest(rows):
 
 
 def _trace_from_checked(home,orders,positions,pid):
-    record=SQLitePaperPositionJournal._read(positions,pid)
-    view=_balance(record)
+    record,view=SQLitePaperPositionJournal._read_with_balance(positions,pid)
     opening,receipt=_crosscheck_opening(orders,record)
     trace,plan,_=_trace_from_verified_record(home,record,view,opening,receipt)
     return trace,plan
