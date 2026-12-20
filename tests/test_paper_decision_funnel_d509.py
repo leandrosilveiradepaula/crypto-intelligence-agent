@@ -108,6 +108,37 @@ class PaperDecisionFunnelD509Tests(unittest.TestCase):
             "last_lease_stale",
         )
 
+    def test_risk_details_are_bounded_and_missing_is_unknown(self):
+        from crypto_intelligence_agent.j4_durable_paper_risk_d452 import D639_RISK_COUNTERS
+
+        self.write(self.payload)
+        result = read_paper_decision_funnel(directory=self.home, now_ms=NOW)
+        self.assertIsNone(result["risk_diagnostics_d639"])
+
+        metrics = dict.fromkeys(D639_RISK_COUNTERS, 0)
+        metrics["admission_candidate_mark_missing"] = 7
+        metrics["admission_full_replay_avoided"] = 7
+        metrics["fill_held_mark_missing"] = 2
+        self.payload["risk_diagnostics_d639"] = metrics
+        self.write(self.payload)
+        result = read_paper_decision_funnel(directory=self.home, now_ms=NOW)
+        self.assertEqual(result["risk_diagnostics_d639"], metrics)
+        self.assertNotIn("symbol", str(result["risk_diagnostics_d639"]))
+
+        for bad in ({**metrics, "private": "sensitive"},
+                    {**metrics, "fill_held_mark_missing": True},
+                    {**metrics, "admission_full_replay_avoided": 8}):
+            self.payload["risk_diagnostics_d639"] = bad
+            self.write(self.payload)
+            self.assertIsNone(read_paper_decision_funnel(
+                directory=self.home, now_ms=NOW)["risk_diagnostics_d639"])
+
+        self.payload["risk_diagnostics_d639"] = metrics
+        self.payload.update(primary_result="raised_exception", primary_status="not_reported")
+        self.write(self.payload)
+        self.assertIsNone(read_paper_decision_funnel(
+            directory=self.home, now_ms=NOW)["risk_diagnostics_d639"])
+
     def test_d579_legacy_exception_counts_unknown_and_categories_allowlisted(self):
         self.payload.update(primary_result="raised_exception", primary_status="not_reported")
         self.write(self.payload)
