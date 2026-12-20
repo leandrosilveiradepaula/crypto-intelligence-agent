@@ -16,6 +16,7 @@ from .j4_private_paper_ws_operator_d425 import _private_directory, _owner_file
 from .market_data import DataValidationError
 from .j2_j4_paper_failure_d579 import STAGES, CATEGORIES
 from .j2_kline_receive_buffer_d582 import valid_receive_summary
+from .j4_durable_paper_risk_d452 import bounded_risk_diagnostics
 
 _FILE = "paper-last-public-lease-d459.json"
 _SCHEMA = "d459-operator-public-lease-diagnostic-v1"
@@ -204,6 +205,12 @@ def read_paper_decision_funnel(*, directory: Path, now_ms: int) -> dict:
         # No returned cycle report means the counts are unknown, not zero.
         events = {name: (raw_events.get(name) if value["primary_result"] == "returned" else None)
                   for name in sorted(SAFE_PAPER_EVENT_COUNTS)}
+        # D639 contains only bounded aggregate counters. Older receipts and
+        # invalid optional details remain unknown, never inferred as zero.
+        risk_diagnostics = (
+            bounded_risk_diagnostics(value.get("risk_diagnostics_d639"))
+            if value["primary_result"] == "returned" else None
+        )
         # D459 is the latest completed lease only. 'now' always comes
         # from the separate D456 heartbeat and never from this receipt.
         if age > _MAX_AGE_MS:
@@ -237,6 +244,7 @@ def read_paper_decision_funnel(*, directory: Path, now_ms: int) -> dict:
             "research_cohort_complete": ready,
             "counters": dict(sorted(counts.items())),
             "paper_event_counts": events,
+            "risk_diagnostics_d639": risk_diagnostics,
             "source": "previous_completed_public_lease_only",
             "websocket_live_health_verified": False,
             "exchange_orders_verified": False,
