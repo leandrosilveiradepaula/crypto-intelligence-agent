@@ -15,7 +15,7 @@ import os
 from pathlib import Path
 import threading
 
-from .bybit_public_ticker_state_d385 import BybitTickerQuote, causal_mark_clock
+from .bybit_public_ticker_state_d385 import BybitTickerQuote, BybitPublicTickerBook, causal_mark_clock
 from .j4_private_paper_ws_operator_d425 import (
     _JOURNAL, _private_directory, _owner_file,
 )
@@ -162,6 +162,19 @@ class DurablePaperRiskSource:
         self._limit = max_quote_age_ms
         self._quotes: dict[str, BybitTickerQuote] = {}
         self._lock = threading.RLock()
+        self._ticker_book: BybitPublicTickerBook | None = None
+
+    def bind_ticker_book(self, book: BybitPublicTickerBook) -> None:
+        """Bind the exact acknowledged lease book; no persisted or external state."""
+        if type(book) is not BybitPublicTickerBook:
+            raise DataValidationError("D452 exact public ticker book required")
+        with self._lock:
+            if self._ticker_book is not None and self._ticker_book is not book:
+                if self._ticker_book.session_connected:
+                    raise DataValidationError("D452 ticker book already bound")
+                # Discard quotes from the completed lease before rebinding.
+                self._quotes.clear()
+            self._ticker_book = book
 
     def usable_public_quote_clock(self, quote: BybitTickerQuote) -> bool:
         """A D385 transport-accepted quote may not be usable for PAPER.
@@ -325,7 +338,7 @@ class DurablePaperRiskSource:
                     if (current is None or current.received_at_ms > now
                             or now - current.exchange_at_ms > self._limit
                             or now - current.received_at_ms > self._limit
-                            or causal_mark_clock(current,as_of_ms=now,max_age_ms=self._limit) is None):
+                            or self._admission_mark_clock(current,as_of_ms=now) is None):
                         marks_good = False
                         if mark_detail is None:
                             mark_detail = "held_mark_missing"
@@ -354,10 +367,9 @@ class DurablePaperRiskSource:
                     mark_detail="portfolio_reference_unavailable"
             if traces is not None and trace_available:
                 from .j4_paper_protection_finance_d622 import MarkWitness
-                witness=tuple(MarkWitness(q.symbol,q.mark_price,q.mark_observed_at_ms,q.received_at_ms)
+                witness=tuple(MarkWitness(q.symbol,q.mark_price,mark_at,q.received_at_ms)
                     for q in self._quotes.values()
-                    if type(q.mark_observed_at_ms) is int
-                    and 0<q.mark_observed_at_ms<=q.exchange_at_ms<=q.received_at_ms<=now)
+                    if (mark_at := self._admission_mark_clock(q,as_of_ms=now)) is not None)
                 if not self._candidate_mark_ok(quote):
                     marks_good=False
                     mark_detail="candidate_mark_missing"
@@ -390,8 +402,22 @@ class DurablePaperRiskSource:
     def _candidate_mark_ok(self,quote):
         # The budget path already required an explicit field clock.
         # Preserve the existing legacy offline-fixture fallback otherwise.
-        return causal_mark_clock(quote,as_of_ms=quote.received_at_ms,max_age_ms=self._limit,
-                    allow_legacy_fixture=self._portfolio_budget is None) is not None
+        return self._admission_mark_clock(quote,as_of_ms=quote.received_at_ms) is not None
+
+    def _admission_mark_clock(self, quote, *, as_of_ms):
+        """Fresh explicit mark or current unchanged mark in the bound live book.
+
+        This is solely for PAPER admission/fill risk. Exit and stop logic keep
+        their original explicit mark clock and the same three-second limit.
+        """
+        explicit=causal_mark_clock(quote,as_of_ms=as_of_ms,max_age_ms=self._limit,
+                    allow_legacy_fixture=self._portfolio_budget is None)
+        if explicit is not None:
+            return explicit
+        if self._ticker_book is None:
+            return None
+        return self._ticker_book.confirmed_unchanged_mark_clock(
+            quote,at_ms=as_of_ms,max_age_ms=self._limit)
 
     def _require_candidate_mark_for_admission(self,quote):
         """D639 negative-only fast path under the same post-ACK book lock.
