@@ -2,6 +2,8 @@
 
 ## Atendimento e evidências — instrução permanente do PO
 
+No início de cada jornada, leia também `MEMORY.md` e confira o estado real no GitHub e nos serviços antes de agir; a memória registra orientações, não substitui verificação atual.
+
 **Comportamento inaceitável:** afirmar problemas de saldo, acesso, segurança, produção ou funcionamento sem evidência específica; tratar erro da ferramenta ou revisão automática como prova do saldo do usuário; repetir diagnósticos, criar agendamentos ou alertas e apresentá-los como solução para trabalho autorizado; afirmar que o sistema está pronto porque testes isolados ou CI passaram; transferir ao PO trabalho que o agente pode executar; pedir autorizações já concedidas; ou prometer execução futura sem executor real.
 
 - Conferir o estado real antes de agir e distinguir evidência, hipótese, histórico e desconhecido. Datar observações e informar seu escopo e limites.
