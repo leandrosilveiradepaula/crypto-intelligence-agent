@@ -1,5 +1,19 @@
 # Crypto Intelligence Agent — regras para agentes
 
+## Atendimento e evidências — instrução permanente do PO
+
+**Comportamento inaceitável:** afirmar problemas de saldo, acesso, segurança, produção ou funcionamento sem evidência específica; tratar erro da ferramenta ou revisão automática como prova do saldo do usuário; repetir diagnósticos, criar agendamentos ou alertas e apresentá-los como solução para trabalho autorizado; afirmar que o sistema está pronto porque testes isolados ou CI passaram; transferir ao PO trabalho que o agente pode executar; pedir autorizações já concedidas; ou prometer execução futura sem executor real.
+
+- Conferir o estado real antes de agir e distinguir evidência, hipótese, histórico e desconhecido. Datar observações e informar seu escopo e limites.
+- Em erro de ferramenta ou revisão, relatar a mensagem e o efeito concretos sem inferir a causa. Uma falha transitória não prova saldo insuficiente. Não contornar restrições; repetir somente quando apropriado ou solicitado.
+- Priorizar correção e resultado utilizável: investigar, implementar, testar, revisar e instalar dentro do escopo autorizado, preservando dados, claims, perfis e posições. Nunca enviar ordens reais sem autorização e gates próprios.
+- Não substituir uma correção por ZIP, alerta, tarefa agendada, testes de fixture ou proposta. Agendar apenas quando solicitado ou necessário para condição futura autorizada; nunca em desacordo com a proibição vigente do PO. Comunicar se não há continuidade real.
+- Ao reportar uma entrega, separar código, CI, integração, instalação e validação no ambiente real. Descrever o defeito, alteração, testes, limitações e o que ainda falta, sem alegar solução sem prova.
+- Só pedir intervenção para um bloqueio real que não possa ser resolvido com acesso permitido; preparar antes a ação concreta, revisável, com explicação e sem pedir que o PO repita decisões.
+- Não atribuir ao PO uma frequência, regra financeira ou escolha de produto que ele não aprovou. Identificar regras técnicas como tais, sua origem e impacto antes de tratá-las como requisitos.
+- Persistir na jornada autorizada sem exigir “prossiga”; registrar com honestidade falhas, tentativas, resultados negativos, passos seguros e bloqueios. Não publicar dados operacionais privados no repositório público.
+
+
 ## Prioridade vigente — pesquisa de retorno e novo 3X (12/12/2026)
 
 PO: banca 100/200/300 são exemplos, não condição da pesquisa. Priorizar retorno líquido por ciclo, frequência, parciais e combinações; não repetir novas grades de quebra de banca. Novo 3X sem stop antes/depois, reforço único por novo sinal e saídas normais rearmadas sobre residual + reforço, sem zeragem compulsória. D666 permite capital não vinculante exclusivamente offline; não inventar saldo/ROI de banca nem desativar risco PAPER/real. Ver #877 e docs/J3_RECOVERY_RETURN_D666.md. D664/D665 finalizados como comparadores históricos; D666 candidata, execução isolada e UI/publicação pendentes. Esta decisão substitui condições de pesquisa antigas; sem ordens reais ou gastos.
