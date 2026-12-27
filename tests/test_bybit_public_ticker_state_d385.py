@@ -91,6 +91,15 @@ class BybitTickerStateD385Tests(unittest.TestCase):
         self.assertEqual(b.confirmed_unchanged_mark_clock(q, at_ms=q.received_at_ms,
                                                          max_age_ms=3000), q.exchange_at_ms)
 
+    def test_mark_confirmation_does_not_override_book_depth_policy(self):
+        b = book()
+        b.ingest(ticker(), received_at_ms=NOW)
+        q = b.ingest(ticker(kind="delta", cs=11, ts=NOW+1000,
+                            bid1Size="0"), received_at_ms=NOW+1010)
+        self.assertIsNone(b.current("BTCUSDT", at_ms=q.received_at_ms))
+        self.assertEqual(b.confirmed_unchanged_mark_clock(
+            q, at_ms=q.received_at_ms, max_age_ms=3000), q.exchange_at_ms)
+
     def test_d586_optional_funding_schedule_and_field_clocks(self):
         b = book()
         first = b.ingest(ticker(nextFundingTime=str(NOW + 60000)), received_at_ms=NOW)

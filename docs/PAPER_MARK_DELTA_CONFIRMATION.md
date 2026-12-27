@@ -32,6 +32,8 @@ saídas e o relógio causal existente para gestão de posição não são altera
 Não são adicionadas requisições de rede, ordens reais nem dados persistentes.
 A correção altera apenas o cálculo de risco para novas admissões/fills PAPER;
 posições simuladas existentes continuam incluídas na avaliação da exposição.
+A confirmação de marca não modifica a política de profundidade do livro usada
+para decidir se uma entrada ou preenchimento simulado é executável.
 
 ## Verificação e situação
 

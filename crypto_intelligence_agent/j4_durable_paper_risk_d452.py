@@ -400,8 +400,7 @@ class DurablePaperRiskSource:
             )
 
     def _candidate_mark_ok(self,quote):
-        # The budget path already required an explicit field clock.
-        # Preserve the existing legacy offline-fixture fallback otherwise.
+        # Preserve the legacy offline-fixture fallback only without a budget.
         return self._admission_mark_clock(quote,as_of_ms=quote.received_at_ms) is not None
 
     def _admission_mark_clock(self, quote, *, as_of_ms):

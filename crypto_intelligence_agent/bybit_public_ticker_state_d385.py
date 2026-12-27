@@ -375,8 +375,10 @@ class BybitPublicTickerBook:
             raise DataValidationError("ticker_mark_confirmation_invalid")
         if (quote.symbol not in self._mark_continuity
                 or self._mark_continuity[quote.symbol] > max_age_ms
+                or not self._connected
                 or quote.symbol not in self._acked_symbols
-                or self.current(quote.symbol, at_ms=at_ms) is not quote
+                or self._quotes.get(quote.symbol) is not quote
+                or at_ms < self._universe_at_ms
                 or type(quote.mark_observed_at_ms) is not int
                 or not 0 < quote.mark_observed_at_ms <= quote.exchange_at_ms
                 or not quote.exchange_at_ms <= quote.received_at_ms <= at_ms
