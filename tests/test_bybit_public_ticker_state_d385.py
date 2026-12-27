@@ -49,6 +49,57 @@ def book():
 
 
 class BybitTickerStateD385Tests(unittest.TestCase):
+    def test_unchanged_mark_confirmation_requires_unbroken_acknowledged_state(self):
+        from dataclasses import replace
+        from crypto_intelligence_agent.bybit_public_ticker_state_d385 import causal_mark_clock
+        b = book()
+        snapshot = b.ingest(ticker(ts=NOW-100), received_at_ms=NOW)
+        last = snapshot
+        for i in range(1, 6):
+            last = b.ingest(ticker(kind="delta", cs=10+i, ts=NOW+i*1000,
+                                   bid1Price="99.90"), received_at_ms=NOW+i*1000+10)
+        self.assertEqual(last.mark_observed_at_ms, snapshot.mark_observed_at_ms)
+        self.assertIsNone(causal_mark_clock(last, as_of_ms=last.received_at_ms,
+                                           max_age_ms=3000))
+        self.assertEqual(b.confirmed_unchanged_mark_clock(
+            last, at_ms=last.received_at_ms, max_age_ms=3000), last.exchange_at_ms)
+        self.assertIsNone(b.confirmed_unchanged_mark_clock(
+            replace(last), at_ms=last.received_at_ms, max_age_ms=3000))
+        self.assertIsNone(b.confirmed_unchanged_mark_clock(
+            last, at_ms=last.received_at_ms+3001, max_age_ms=3000))
+
+        # A gap invalidates the chain even when the next BBO is fresh.
+        gap = b.ingest(ticker(kind="delta", cs=20, ts=NOW+9000,
+                              bid1Price="99.80"), received_at_ms=NOW+9010)
+        self.assertIsNone(b.confirmed_unchanged_mark_clock(
+            gap, at_ms=gap.received_at_ms, max_age_ms=3000))
+        restored = b.ingest(ticker(kind="delta", cs=21, ts=NOW+9100,
+                                   markPrice="100.01"), received_at_ms=NOW+9110)
+        self.assertEqual(b.confirmed_unchanged_mark_clock(
+            restored, at_ms=restored.received_at_ms, max_age_ms=3000), restored.exchange_at_ms)
+        b.mark_disconnected()
+        self.assertIsNone(b.confirmed_unchanged_mark_clock(
+            restored, at_ms=restored.received_at_ms, max_age_ms=3000))
+
+    def test_confirmation_respects_stricter_caller_age_budget(self):
+        b = book()
+        b.ingest(ticker(ts=NOW-100), received_at_ms=NOW)
+        q = b.ingest(ticker(kind="delta", cs=11, ts=NOW+1000, bid1Price="99.9"),
+                     received_at_ms=NOW+1010)
+        self.assertIsNone(b.confirmed_unchanged_mark_clock(q, at_ms=q.received_at_ms,
+                                                            max_age_ms=500))
+        self.assertEqual(b.confirmed_unchanged_mark_clock(q, at_ms=q.received_at_ms,
+                                                         max_age_ms=3000), q.exchange_at_ms)
+
+    def test_mark_confirmation_does_not_override_book_depth_policy(self):
+        b = book()
+        b.ingest(ticker(), received_at_ms=NOW)
+        q = b.ingest(ticker(kind="delta", cs=11, ts=NOW+1000,
+                            bid1Size="0"), received_at_ms=NOW+1010)
+        self.assertIsNone(b.current("BTCUSDT", at_ms=q.received_at_ms))
+        self.assertEqual(b.confirmed_unchanged_mark_clock(
+            q, at_ms=q.received_at_ms, max_age_ms=3000), q.exchange_at_ms)
+
     def test_d586_optional_funding_schedule_and_field_clocks(self):
         b = book()
         first = b.ingest(ticker(nextFundingTime=str(NOW + 60000)), received_at_ms=NOW)

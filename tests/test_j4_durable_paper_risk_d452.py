@@ -244,6 +244,92 @@ class DurablePaperRiskTests(unittest.TestCase):
         with self.assertRaises(DataValidationError):
             PaperRiskUnavailable("paper_risk_mark_coverage_missing",mark_detail="held_mark_missing",replay_skipped=True)
 
+    def test_paper_admission_accepts_only_bound_continuous_delta_state(self):
+        from crypto_intelligence_agent.bybit_public_ticker_state_d385 import (
+            BybitPublicTickerBook, causal_mark_clock,
+        )
+        from test_bybit_public_ticker_state_d385 import NOW, ticker
+        b = BybitPublicTickerBook(ranked_symbols=("BTCUSDT",), universe_at_ms=NOW-1000)
+        b.begin_acknowledged_session()
+        b.ingest(ticker(ts=NOW-100), received_at_ms=NOW)
+        for i in range(1,6):
+            quote=b.ingest(ticker(kind="delta",cs=10+i,ts=NOW+i*1000,
+                                  bid1Price="99.9"),received_at_ms=NOW+i*1000+10)
+        self.assertIsNone(causal_mark_clock(quote,as_of_ms=quote.received_at_ms,
+                                            max_age_ms=3000))
+        self.source.observe_public_quote(quote)
+        with self.assertRaises(PaperRiskUnavailable):
+            self.source(quote)  # No bound book remains fail-closed.
+        self.source.bind_ticker_book(b)
+        result=self.source(quote)
+        self.assertEqual(result.mark_price_quote,quote.mark_price)
+        # Cloned/forged quote cannot replace exact object in the bound book.
+        forged=replace(quote)
+        self.source.observe_public_quote(forged)
+        with self.assertRaises(PaperRiskUnavailable):
+            self.source(forged)
+        self.source.reset_market_session()
+        b.mark_disconnected()
+        with self.assertRaises(DataGapError):
+            self.source(quote)
+
+    def test_rebinding_requires_disconnected_book_and_discards_old_quotes(self):
+        from crypto_intelligence_agent.bybit_public_ticker_state_d385 import BybitPublicTickerBook
+        from test_bybit_public_ticker_state_d385 import NOW, ticker
+        first = BybitPublicTickerBook(ranked_symbols=("BTCUSDT",), universe_at_ms=NOW-1000)
+        second = BybitPublicTickerBook(ranked_symbols=("BTCUSDT",), universe_at_ms=NOW-1000)
+        first.begin_acknowledged_session()
+        quote = first.ingest(ticker(), received_at_ms=NOW)
+        self.source.bind_ticker_book(first)
+        self.source.observe_public_quote(quote)
+        with self.assertRaises(DataValidationError):
+            self.source.bind_ticker_book(second)
+        first.mark_disconnected()
+        self.source.bind_ticker_book(second)
+        with self.assertRaises(DataGapError):
+            self.source(quote)
+
+    def test_continuous_delta_covers_existing_paper_position_for_admission(self):
+        from crypto_intelligence_agent.bybit_public_ticker_state_d385 import BybitPublicTickerBook
+        from test_bybit_public_ticker_state_d385 import NOW, ticker
+        intent = self.open_pending()
+        self.simulate_fill(intent)
+        source = self.conditional_source()
+        b = BybitPublicTickerBook(ranked_symbols=("BTCUSDT",), universe_at_ms=NOW-1000)
+        b.begin_acknowledged_session()
+        b.ingest(ticker(), received_at_ms=NOW)
+        for i in range(1, 6):
+            quote = b.ingest(ticker(kind="delta", cs=10+i, ts=NOW+i*1000,
+                                    bid1Price="99.9"), received_at_ms=NOW+i*1000+10)
+        source.observe_public_quote(quote)
+        self.assertFalse(source.inspect(quote).mark_coverage_complete)
+        source.bind_ticker_book(b)
+        state = source.inspect(quote)
+        self.assertTrue(state.mark_coverage_complete)
+        self.assertGreater(state.portfolio_exposure_quote, 0)
+        self.assertGreater(source(quote).portfolio_exposure_quote, 0)
+
+    def test_continuous_delta_is_accepted_for_exact_pending_paper_fill(self):
+        from crypto_intelligence_agent.bybit_public_ticker_state_d385 import BybitPublicTickerBook
+        from test_bybit_public_ticker_state_d385 import NOW, ticker
+        intent_id = self.open_pending()
+        intent = self.orders.load(intent_id).intent
+        source = self.conditional_source()
+        b = BybitPublicTickerBook(ranked_symbols=("BTCUSDT",), universe_at_ms=NOW-1000)
+        b.begin_acknowledged_session()
+        b.ingest(ticker(), received_at_ms=NOW)
+        for i in range(1, 6):
+            quote = b.ingest(ticker(kind="delta", cs=10+i, ts=NOW+i*1000,
+                                    bid1Price="99.9"), received_at_ms=NOW+i*1000+10)
+        source.observe_public_quote(quote)
+        with self.assertRaises(PaperRiskUnavailable):
+            source.for_pending_fill(quote, intent)
+        source.bind_ticker_book(b)
+        observation = source.for_pending_fill(quote, intent)
+        self.assertEqual(observation.mark_price_quote, quote.mark_price)
+        self.assertEqual(observation.pending_open_orders, 0)
+        self.assertEqual(self.orders.load(intent_id).intent, intent)
+
     def test_without_ticker_or_after_session_reset_risk_fails_closed(self):
         with self.assertRaises(DataGapError):
             self.source(self.q)

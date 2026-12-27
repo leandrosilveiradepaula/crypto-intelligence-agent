@@ -121,6 +121,11 @@ class BybitPublicTickerBook:
         self._acked_symbols: set[str] = set()
         self._quotes: dict[str, BybitTickerQuote] = {}
         self._last_data: dict[str, tuple] = {}
+        # A mark can be confirmed unchanged by an accepted Bybit delta only
+        # while same-symbol frames stay within the strict freshness budget.
+        # This ephemeral chain is never a replacement for an explicit clock
+        # in held-position exit management.
+        self._mark_continuity: dict[str, int] = {}
         self._snapshots = 0
         self._deltas = 0
         self._duplicates = 0
@@ -129,6 +134,11 @@ class BybitPublicTickerBook:
     @property
     def topics(self) -> tuple[str, ...]:
         return tuple("tickers." + s for s in sorted(self._monitored))
+
+    @property
+    def session_connected(self) -> bool:
+        """Whether this book currently belongs to an acknowledged session."""
+        return self._connected
 
     def topic_batches(self, *, batch_size: int = 50) -> tuple[tuple[str, ...], ...]:
         if type(batch_size) is not int or not 1 <= batch_size <= 50:
@@ -141,6 +151,7 @@ class BybitPublicTickerBook:
         """The caller must first verify subscribe ACKs for this session."""
         self._quotes.clear()
         self._last_data.clear()
+        self._mark_continuity.clear()
         self._acked_symbols = set(self._monitored)
         self._connected = True
 
@@ -149,6 +160,7 @@ class BybitPublicTickerBook:
         self._acked_symbols.clear()
         self._quotes.clear()
         self._last_data.clear()
+        self._mark_continuity.clear()
         self._invalidations += 1
 
     def rotate_membership(self, *, ranked_symbols: tuple[str, ...],
@@ -165,6 +177,8 @@ class BybitPublicTickerBook:
         removed = tuple("tickers." + s for s in sorted(self._monitored - new_monitored))
         self._quotes = {s: q for s, q in self._quotes.items() if s in new_monitored}
         self._last_data = {s: d for s, d in self._last_data.items() if s in new_monitored}
+        self._mark_continuity = {s: gap for s, gap in self._mark_continuity.items()
+                                 if s in new_monitored}
         self._acked_symbols.intersection_update(new_monitored)
         self._ranked, self._positions = new_ranked, new_positions
         self._monitored = new_monitored
@@ -310,6 +324,22 @@ class BybitPublicTickerBook:
             next_funding_observed_at_ms=next_clock,
             funding_rate_observed_at_ms=rate_clock, mark_observed_at_ms=mark_clock,
         )
+        # The exchange defines an omitted delta field as unchanged. Start or
+        # repair the proof only with an explicit mark; invalidate on silence
+        # longer than the freshness budget. Exact duplicates returned earlier
+        # cannot renew this evidence.
+        if "markPrice" in data:
+            self._mark_continuity[symbol] = 0
+        elif (kind == "delta" and old is not None
+              and symbol in self._mark_continuity
+              and exchange_at - old.exchange_at_ms <= self._max_quote_age_ms
+              and at - old.received_at_ms <= self._max_quote_age_ms):
+            self._mark_continuity[symbol] = max(
+                self._mark_continuity[symbol], exchange_at - old.exchange_at_ms,
+                at - old.received_at_ms,
+            )
+        else:
+            self._mark_continuity.pop(symbol, None)
         self._quotes[symbol] = quote
         self._last_data[symbol] = fingerprint
         if kind == "snapshot":
@@ -330,6 +360,32 @@ class BybitPublicTickerBook:
                 or not quote.has_positive_book_depth):
             return None
         return quote
+
+    def confirmed_unchanged_mark_clock(self, quote: BybitTickerQuote, *,
+                                       at_ms: int, max_age_ms: int) -> int | None:
+        """Same-book, same-session state confirmation for PAPER admission only.
+
+        This clock means the exchange's accepted ticker state still contained
+        the mark; it does not claim that the mark field itself was re-sent.
+        The value is invalidated by a gap, disconnect, changed quote or ACK
+        loss and remains subject to the caller's stricter freshness budget.
+        """
+        if (type(quote) is not BybitTickerQuote or type(at_ms) is not int
+                or type(max_age_ms) is not int or not 100 <= max_age_ms <= 3000):
+            raise DataValidationError("ticker_mark_confirmation_invalid")
+        if (quote.symbol not in self._mark_continuity
+                or self._mark_continuity[quote.symbol] > max_age_ms
+                or not self._connected
+                or quote.symbol not in self._acked_symbols
+                or self._quotes.get(quote.symbol) is not quote
+                or at_ms < self._universe_at_ms
+                or type(quote.mark_observed_at_ms) is not int
+                or not 0 < quote.mark_observed_at_ms <= quote.exchange_at_ms
+                or not quote.exchange_at_ms <= quote.received_at_ms <= at_ms
+                or at_ms - quote.exchange_at_ms > max_age_ms
+                or at_ms - quote.received_at_ms > max_age_ms):
+            return None
+        return quote.exchange_at_ms
 
     def sanitized_report(self, *, at_ms: int) -> dict:
         now = _ms(at_ms, "ticker_report")
