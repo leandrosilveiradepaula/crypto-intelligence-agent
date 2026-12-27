@@ -309,6 +309,27 @@ class DurablePaperRiskTests(unittest.TestCase):
         self.assertGreater(state.portfolio_exposure_quote, 0)
         self.assertGreater(source(quote).portfolio_exposure_quote, 0)
 
+    def test_continuous_delta_is_accepted_for_exact_pending_paper_fill(self):
+        from crypto_intelligence_agent.bybit_public_ticker_state_d385 import BybitPublicTickerBook
+        from test_bybit_public_ticker_state_d385 import NOW, ticker
+        intent_id = self.open_pending()
+        intent = self.orders.load(intent_id).intent
+        source = self.conditional_source()
+        b = BybitPublicTickerBook(ranked_symbols=("BTCUSDT",), universe_at_ms=NOW-1000)
+        b.begin_acknowledged_session()
+        b.ingest(ticker(), received_at_ms=NOW)
+        for i in range(1, 6):
+            quote = b.ingest(ticker(kind="delta", cs=10+i, ts=NOW+i*1000,
+                                    bid1Price="99.9"), received_at_ms=NOW+i*1000+10)
+        source.observe_public_quote(quote)
+        with self.assertRaises(PaperRiskUnavailable):
+            source.for_pending_fill(quote, intent)
+        source.bind_ticker_book(b)
+        observation = source.for_pending_fill(quote, intent)
+        self.assertEqual(observation.mark_price_quote, quote.mark_price)
+        self.assertEqual(observation.pending_open_orders, 0)
+        self.assertEqual(self.orders.load(intent_id).intent, intent)
+
     def test_without_ticker_or_after_session_reset_risk_fails_closed(self):
         with self.assertRaises(DataGapError):
             self.source(self.q)
