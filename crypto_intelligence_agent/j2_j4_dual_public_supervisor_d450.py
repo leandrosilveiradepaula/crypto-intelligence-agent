@@ -173,6 +173,8 @@ def run_finite_n50_paper_streams(
         ranked_symbols=tuple(sorted(expected)), position_symbols=held_extra,
         universe_at_ms=scope.observed_at_ms,
     )
+    if risk_source is not None:
+        risk_source.bind_ticker_book(book)
     funding_capture = FundingObservationCapture(
         symbols=expected | frozenset(held_extra), scope_sha256=scope.registry_sha256,
         data_mode=("injected_offline_protocol_replay" if injections
