@@ -14,6 +14,9 @@ from typing import Any, Mapping
 from .bybit_tradfi_negative_evidence import NEGATIVE_EVIDENCE
 
 SCHEMA = "j1-auto-ranked-research-scope-v1"
+RECOVERY_SCHEMA = "j1-auto-ranked-research-scope-v2"
+RECOVERY_POLICY = "reviewed-current-hour-recovery-v1"
+RECOVERY_MAX_END_AFTER_CLOSE_MS = 55 * 60_000
 STATUS = "current_auto_ranked_perpetual_research_scope_only"
 HOUR_MS = 3_600_000
 MAX_SCOPE_AGE_MS = 48 * HOUR_MS
@@ -38,15 +41,18 @@ def _hash(parts: list) -> str:
 
 
 def _binding(scope: Mapping[str, Any]) -> str:
-    return _hash([
-        SCHEMA, scope["closed_hour_end_ms"],
+    parts = [
+        scope["schema_version"], scope["closed_hour_end_ms"],
         scope["catalog_pre_observed_at_ms"],
         scope["catalog_post_observed_at_ms"],
         scope["pool_candidate_count"],
         scope["candidate_pool_digest_sha256"],
         scope["closed24h_rank_digest_sha256"],
         scope["ranked_research_symbols_only"],
-    ])
+    ]
+    if scope["schema_version"] == RECOVERY_SCHEMA:
+        parts.append(scope["capture_policy"])
+    return _hash(parts)
 
 
 def sanitized_rank_coverage_receipt(report: Mapping[str, Any]) -> dict[str, Any]:
@@ -81,9 +87,13 @@ def sanitized_rank_coverage_receipt(report: Mapping[str, Any]) -> dict[str, Any]
     closed = report.get("decision_closed_hour_end_ms")
     before = report.get("catalog_pre_observed_at_ms")
     after = report.get("catalog_post_observed_at_ms")
+    extended = report.get("recovery_extended_window", False)
+    if type(extended) is not bool:
+        raise ValueError("rank_coverage_policy_invalid")
+    max_delay = RECOVERY_MAX_END_AFTER_CLOSE_MS if extended else 900_000
     if (type(closed) is not int or closed < HOUR_MS or closed % HOUR_MS
             or type(before) is not int or type(after) is not int
-            or not closed + 60_000 <= before <= after <= closed + 900_000
+            or not closed + 60_000 <= before <= after <= closed + max_delay
             or any(type(report.get(key)) is not str
                    or _SHA.fullmatch(report[key]) is None
                    for key in ("catalog_provisional_pool_digest_sha256",
@@ -123,8 +133,11 @@ def build_ranked_research_scope(report: Mapping[str, Any], *, now_ms: int) -> di
             or type(report.get("complete_closed24h_candidates")) is not int
             or report["complete_closed24h_candidates"] < 50):
         raise ValueError("untrusted_current_research_rank")
+    extended = report.get("recovery_extended_window", False)
+    if type(extended) is not bool:
+        raise ValueError("untrusted_current_research_policy")
     data = {
-        "schema_version": SCHEMA, "status": STATUS,
+        "schema_version": RECOVERY_SCHEMA if extended else SCHEMA, "status": STATUS,
         "closed_hour_end_ms": report.get("decision_closed_hour_end_ms"),
         "catalog_pre_observed_at_ms": report.get("catalog_pre_observed_at_ms"),
         "catalog_post_observed_at_ms": report.get("catalog_post_observed_at_ms"),
@@ -140,6 +153,8 @@ def build_ranked_research_scope(report: Mapping[str, Any], *, now_ms: int) -> di
         "independent_crypto_identity_verified": False,
         "live_trading_authorized": False, "orders_sent": False,
     }
+    if extended:
+        data["capture_policy"] = RECOVERY_POLICY
     data["scope_digest_sha256"] = _binding(data)
     validate_ranked_research_scope(data, now_ms=now_ms, max_assets=50)
     return data
@@ -153,8 +168,13 @@ def validate_ranked_research_scope(
     A scope is pinned for at most 48h. A changed cohort MUST use a new
     journal/output epoch; M1's existing scope_digest protection enforces it.
     """
-    if (type(scope) is not dict or set(scope) != _EXPECTED_KEYS
-            or scope.get("schema_version") != SCHEMA
+    if type(scope) is not dict:
+        raise ValueError("current_research_scope_contract_invalid")
+    schema = scope.get("schema_version")
+    allowed = ((schema == SCHEMA and set(scope) == _EXPECTED_KEYS) or
+               (schema == RECOVERY_SCHEMA and set(scope) == _EXPECTED_KEYS | {"capture_policy"}
+                and scope.get("capture_policy") == RECOVERY_POLICY))
+    if (not allowed
             or scope.get("status") != STATUS
             or type(max_assets) is not int or max_assets != 50
             or type(now_ms) is not int
@@ -175,9 +195,10 @@ def validate_ranked_research_scope(
     before = scope["catalog_pre_observed_at_ms"]
     after = scope["catalog_post_observed_at_ms"]
     pool_size = scope["pool_candidate_count"]
+    max_delay = RECOVERY_MAX_END_AFTER_CLOSE_MS if schema == RECOVERY_SCHEMA else 900_000
     if (type(closed) is not int or closed < HOUR_MS or closed % HOUR_MS
             or type(before) is not int or type(after) is not int
-            or not closed + 60_000 <= before <= after <= closed + 900_000
+            or not closed + 60_000 <= before <= after <= closed + max_delay
             or not after <= now_ms <= after + MAX_SCOPE_AGE_MS
             or type(pool_size) is not int or not 50 <= pool_size <= 400
             or any(type(scope.get(k)) is not str

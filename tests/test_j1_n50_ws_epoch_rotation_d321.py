@@ -309,6 +309,72 @@ class N50WSEpochRotationTests(unittest.TestCase):
             self.assertEqual((self.state/epoch.FILE_NAME).read_bytes(),pointer)
             self.assertEqual(len(list(self.state.glob("rotation-reviewed-recovery-*.claim"))),1)
 
+    def test_extended_window_requires_review_and_keeps_original_claim(self):
+        due=T+37*HOUR+75_000
+        late=(T+50*HOUR)//HOUR*HOUR+5*60_000
+        opts=dict(state_directory=self.state,epoch_root=self.root,
+                  allow_private_rotation=True,allow_public_network=True,
+                  confirm_region_and_personal_research=True,
+                  allow_private_manifest_write=True,allow_private_ws_cache_write=True)
+        with patch.object(rotate,'capture_and_seal_current_rank_once',
+                          return_value={'status':'abstain','requests_attempted':1}) as capture:
+            denied=rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:late,
+                                                        recovery_extended_window=True)
+            self.assertEqual(denied['status'],'n50_ws_reviewed_recovery_optin_required')
+            self.assertEqual(capture.call_count,0)
+            rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:due)
+            original=next(self.state.glob('rotation-attempt-*.claim'));raw=original.read_bytes()
+            review=dict(reviewed_recovery_claim_sha256=sha256(raw).hexdigest(),
+                        recovery_not_before_ms=due+600_000,
+                        reviewed_recovery_terminal_ms=due+6_000,
+                        confirm_owner_reviewed_recovery=True)
+            denied=rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:late,**review)
+            self.assertEqual(denied['status'],'n50_ws_rotation_outside_causal_window')
+            from scripts.run_j1_auto_closed24h_rank_once import RECOVERY_LATEST_START_MS
+            too_late=late//HOUR*HOUR+RECOVERY_LATEST_START_MS+1
+            denied=rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:too_late,
+                    recovery_extended_window=True,**review)
+            self.assertEqual(denied['status'],'n50_ws_rotation_outside_causal_window')
+            self.assertFalse(denied['attempt_claimed'])
+            self.assertFalse(list(self.state.glob('rotation-reviewed-recovery-*.claim')))
+            out=rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:late,
+                                                     recovery_extended_window=True,**review)
+            self.assertEqual(out['status'],'n50_ws_rotation_rank_abstain_no_retry')
+            self.assertTrue(out['prior_rotation_claim_preserved'])
+            self.assertEqual(original.read_bytes(),raw)
+            self.assertTrue(capture.call_args.kwargs['recovery_extended_window'])
+
+    def test_extended_recovery_never_activates_after_hour_changes(self):
+        due=T+37*HOUR+75_000;late=(T+50*HOUR)//HOUR*HOUR+5*60_000
+        opts=dict(state_directory=self.state,epoch_root=self.root,
+                  allow_private_rotation=True,allow_public_network=True,
+                  confirm_region_and_personal_research=True,
+                  allow_private_manifest_write=True,allow_private_ws_cache_write=True)
+        with patch.object(rotate,'capture_and_seal_current_rank_once',return_value={'status':'abstain','requests_attempted':1}):
+            rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:due)
+        claim=next(self.state.glob('rotation-attempt-*.claim'));raw=claim.read_bytes()
+        pointer=(self.state/epoch.FILE_NAME).read_bytes();now={'ms':late}
+        review=dict(reviewed_recovery_claim_sha256=sha256(raw).hexdigest(),
+                    recovery_not_before_ms=due+600_000,reviewed_recovery_terminal_ms=due+6_000,
+                    confirm_owner_reviewed_recovery=True,recovery_extended_window=True)
+        rank={'status':'sealed_current_auto_rank_research_scope_only','requests_attempted':52,
+              'recovery_extended_window':True,
+              'rank_closed_hour_end_ms':late//HOUR*HOUR,'rank_candidate_pool_count':50,
+              'rank_complete_positive_24h_candidates':50,'rank_incomplete_24h_candidates':0,
+              'rank_complete_zero_turnover_candidates':0,'rank_all_candidate_windows_complete24h':True,
+              'rank_catalog_census_matches_before_after':True,
+              'rank_candidate_pool_digest_sha256':'a'*64,'rank_digest_sha256':'b'*64}
+        def meta(**kw):
+            now['ms']=(late//HOUR+1)*HOUR
+            return {'status':'ws_metadata_owner_n50_cached_for_ws_research','catalog_gets':1}
+        with patch.object(rotate,'capture_and_seal_current_rank_once',return_value=rank), \
+             patch.object(rotate,'cache_current_n50_ws_metadata_once',side_effect=meta), \
+             patch.object(rotate,'activate_n50_ws_epoch_once',side_effect=AssertionError('must not activate')):
+            out=rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:now['ms'],**review)
+        self.assertEqual(out['status'],'n50_ws_recovery_crossed_hour_before_activation')
+        self.assertEqual((self.state/epoch.FILE_NAME).read_bytes(),pointer)
+        self.assertEqual(claim.read_bytes(),raw)
+
     def test_reviewed_successor_preserves_both_claims_and_cannot_repeat(self):
         due = T + 37*HOUR + 75_000
         second = T + 50*HOUR + 75_000

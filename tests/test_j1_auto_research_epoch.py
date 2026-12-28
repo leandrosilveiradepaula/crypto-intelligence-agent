@@ -75,6 +75,20 @@ def fake_bybit(url, _limit):
 
 
 class RankedScopeContractTests(unittest.TestCase):
+    def test_late_recovery_scope_is_versioned_and_bound(self):
+        from crypto_intelligence_agent.j1_auto_research_epoch import RECOVERY_SCHEMA,RECOVERY_POLICY
+        raw=report();raw['catalog_pre_observed_at_ms']=SELECTED+20*60_000
+        raw['catalog_post_observed_at_ms']=SELECTED+25*60_000
+        with self.assertRaises(ValueError):sanitized_rank_coverage_receipt(raw)
+        raw['recovery_extended_window']=True
+        self.assertEqual(sanitized_rank_coverage_receipt(raw)['rank_closed_hour_end_ms'],SELECTED)
+        scope=build_ranked_research_scope(raw,now_ms=SELECTED+26*60_000)
+        self.assertEqual((scope['schema_version'],scope['capture_policy']),(RECOVERY_SCHEMA,RECOVERY_POLICY))
+        self.assertEqual(len(validate_ranked_research_scope(scope,now_ms=SELECTED+26*60_000,max_assets=50)[0]),50)
+        for change in ({'capture_policy':'unreviewed'}, {'schema_version':'j1-auto-ranked-research-scope-v1'},
+                       {'catalog_post_observed_at_ms':SELECTED+55*60_000+1}):
+            with self.subTest(change=change),self.assertRaises(ValueError):
+                validate_ranked_research_scope({**scope,**change},now_ms=SELECTED+56*60_000,max_assets=50)
     def test_rank_coverage_receipt_counts_and_no_global_promotion(self):
         checked = sanitized_rank_coverage_receipt(report())
         self.assertEqual(checked["rank_candidate_pool_count"], 370)
@@ -267,6 +281,36 @@ class RankedScopePrivateOwnerTests(unittest.TestCase):
         self.assertEqual(failed["rank_attempted_candidate_count"],401)
         self.assertFalse(failed["manifest_written"])
         self.assertFalse((self.manifest / FILE_NAME).exists())
+
+    def test_capture_rejects_unrequested_or_missing_extended_policy(self):
+        module='scripts.run_j1_current_ranked_epoch_once.research_current_closed24h_once'
+        opts=dict(scope_directory=self.manifest,allow_public_network=True,
+                  allow_private_manifest_write=True,confirm_region_and_personal_research=True,
+                  owner_ok=True,clock_ms=lambda:BASE+120_000)
+        spoof={**report(),'recovery_extended_window':True}
+        with patch(module,return_value=spoof):
+            denied=capture_and_seal_current_rank_once(**opts)
+        self.assertEqual(denied['failure_category'],'capture_policy_mismatch')
+        self.assertFalse((self.manifest/FILE_NAME).exists())
+        with patch(module,return_value=report()):
+            denied=capture_and_seal_current_rank_once(**opts,recovery_extended_window=True)
+        self.assertEqual(denied['failure_category'],'capture_policy_mismatch')
+        self.assertFalse((self.manifest/FILE_NAME).exists())
+
+    def test_real_recovery_rank_seals_versioned_scope_offline(self):
+        from test_j1_auto_current_closed24h_once import FakeClient,BASE as RANK_BASE
+        from crypto_intelligence_agent.j1_auto_research_epoch import RECOVERY_SCHEMA
+        late=RANK_BASE+5*60_000
+        out=capture_and_seal_current_rank_once(scope_directory=self.manifest,
+                allow_public_network=True,confirm_region_and_personal_research=True,
+                allow_private_manifest_write=True,owner_ok=True,clock_ms=lambda:late,
+                client=FakeClient(clock=lambda:late),recovery_extended_window=True)
+        self.assertEqual(out['status'],'sealed_current_auto_rank_research_scope_only',out)
+        self.assertTrue(out['recovery_extended_window']);self.assertEqual(out['requests_attempted'],52)
+        scope=load_private_ranked_scope(self.manifest,now_ms=late)
+        self.assertEqual(scope['schema_version'],RECOVERY_SCHEMA)
+        self.assertEqual(scope['closed_hour_end_ms'],RANK_BASE)
+        self.assertEqual(len(scope['ranked_research_symbols_only']),50)
 
     def test_once_sealed_is_immutable_owner_private_and_zero_sql_write(self):
         before = self.report_path.read_bytes()
