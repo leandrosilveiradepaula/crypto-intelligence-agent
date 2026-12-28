@@ -282,6 +282,36 @@ class Closed24hCurrentAutoTests(unittest.TestCase):
         self.assertEqual(out["failure_category"], "current_closed_kline_rejected")
         self.assertEqual(c.requests_attempted, 2)
 
+    def test_reviewed_recovery_can_start_later_without_crossing_hour(self):
+        from scripts.run_j1_auto_closed24h_rank_once import RECOVERY_LATEST_START_MS
+        late=BASE+5*60_000
+        normal,c=call(clock=lambda:late,client=FakeClient(clock=lambda:late))
+        self.assertEqual(normal['status'],'abstain');self.assertEqual(c.requests_attempted,0)
+        recovered,c=call(clock=lambda:late,client=FakeClient(clock=lambda:late),
+                         recovery_extended_window=True)
+        self.assertEqual(recovered['status'],'current_closed24h_provisional_perpetual_rank_research_only')
+        self.assertTrue(recovered['recovery_extended_window'])
+        self.assertEqual(recovered['decision_closed_hour_end_ms'],BASE)
+        self.assertEqual(c.requests_attempted,52)
+        too_late=BASE+RECOVERY_LATEST_START_MS+1
+        denied,c=call(clock=lambda:too_late,client=FakeClient(clock=lambda:too_late),
+                      recovery_extended_window=True)
+        self.assertEqual(denied['status'],'abstain');self.assertEqual(c.requests_attempted,0)
+
+    def test_reviewed_recovery_rejects_catalog_crossing_deadline(self):
+        from scripts.run_j1_auto_closed24h_rank_once import RECOVERY_END_AFTER_CLOSE_MS
+        now={'t':BASE+5*60_000}
+        class Crossed(FakeClient):
+            def get(self,url):
+                answer=super().get(url)
+                if self.klines==1:now['t']=BASE+RECOVERY_END_AFTER_CLOSE_MS+1
+                return answer
+        clock=lambda:now['t']
+        out,c=call(client=Crossed(clock=clock),clock=clock,recovery_extended_window=True)
+        self.assertEqual(out['status'],'abstain')
+        self.assertEqual(out['failure_category'],'current_closed_kline_rejected')
+        self.assertEqual(c.requests_attempted,2)
+
     def test_under_over_budget_and_default_deny_are_inert(self):
         c = FakeClient()
         with patch("socket.create_connection", side_effect=AssertionError("GET")):
