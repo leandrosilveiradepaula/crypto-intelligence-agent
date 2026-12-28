@@ -142,3 +142,8 @@ class RecoveryTests(TestCase):
             with patch.object(recovery.subprocess,'run',return_value=SimpleNamespace(stdout='0'*40+'\n')):
                 with self.assertRaises(DataValidationError):
                     recovery.runtime_pair({'motor_commit':recovery.MARK_MOTOR})
+            def wrong_motor(*args):
+                return str(base/'d663-motor-repo') if args[-1]==recovery.sup.PAPER_SERVICE else command(*args)
+            with patch.object(supervisor,'command',side_effect=wrong_motor):
+                with self.assertRaises(DataValidationError):
+                    recovery.runtime_pair({'motor_commit':recovery.MARK_MOTOR})
