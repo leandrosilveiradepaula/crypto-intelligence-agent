@@ -58,11 +58,14 @@ CONTINUITY_PANEL = "970f54d2cfe9e4b4449bba15b18ccf77f8d29e8e"
 CONTINUITY_PANEL_NAME = "d663-panel-repo"
 RETURN_PANEL = "50d6e0166aebc632c1487b68318b8e1e579c27d6"
 RETURN_PANEL_NAME = "d667-panel-repo"
+MARK_MOTOR = "e11c3df445357061b48ec99d96d42416d2ae4885"
+MARK_MOTOR_NAME = "d674-paper-mark-repo"
 RUNTIME_PAIRS = {
     MOTOR_PIN: (PANEL_PIN, "d650-motor-repo", "d649-panel-repo"),
     SUCCESSOR_MOTOR: (SUCCESSOR_PANEL, "d655-motor-repo", "d655-panel-repo"),
     CROSS_MOTOR: (CROSS_PANEL, "d661-motor-repo", CROSS_PANEL_NAME),
     CONTINUITY_MOTOR: (CONTINUITY_PANEL, "d663-motor-repo", CONTINUITY_PANEL_NAME),
+    MARK_MOTOR: (RETURN_PANEL, MARK_MOTOR_NAME, RETURN_PANEL_NAME),
 }
 PROFILE_HOME = Path("/home/cia-probe/agent/d487-profile-20261123")
 EVIDENCE_HOME = Path("/home/cia-probe/agent/d621-recent-paper-funding")

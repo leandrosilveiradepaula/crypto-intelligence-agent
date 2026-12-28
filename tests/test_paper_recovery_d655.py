@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase,skipUnless
 from unittest.mock import patch
+from types import SimpleNamespace
 import os
 import sqlite3
 
@@ -118,3 +119,26 @@ class RecoveryTests(TestCase):
         self.assertEqual(recovery.RUNTIME_PAIRS[recovery.SUCCESSOR_MOTOR][0],recovery.SUCCESSOR_PANEL)
         with self.assertRaises(DataValidationError):
             recovery.runtime_pair({"motor_commit":"f"*40})
+
+    def test_mark_successor_requires_exact_motor_panel_and_live_interlock(self):
+        from scripts import run_j3_local_supervisor_d558 as supervisor
+        base=Path('/opt/cia-paper-product')
+        def command(*args):
+            prop,unit=args[-2:]
+            if prop=='WorkingDirectory':
+                return str(base/(recovery.RETURN_PANEL_NAME
+                    if unit=='cia-paper-config-d498.service' else recovery.MARK_MOTOR_NAME))
+            if prop=='ExecStart': return 'fixture'
+            raise AssertionError((prop,unit))
+        with patch.object(supervisor,'command',side_effect=command), \
+             patch.object(recovery.sup,'verify_installed_interlock',return_value=True), \
+             patch.object(recovery.sup,'observed_motor_runtime',return_value=True), \
+             patch.object(recovery.subprocess,'run',return_value=SimpleNamespace(stdout=recovery.RETURN_PANEL+'\n')):
+            self.assertEqual(recovery.runtime_pair({'motor_commit':recovery.MARK_MOTOR}),
+                             (recovery.MARK_MOTOR,recovery.RETURN_PANEL))
+            with patch.object(recovery.sup,'verify_installed_interlock',return_value=False):
+                with self.assertRaises(DataValidationError):
+                    recovery.runtime_pair({'motor_commit':recovery.MARK_MOTOR})
+            with patch.object(recovery.subprocess,'run',return_value=SimpleNamespace(stdout='0'*40+'\n')):
+                with self.assertRaises(DataValidationError):
+                    recovery.runtime_pair({'motor_commit':recovery.MARK_MOTOR})
