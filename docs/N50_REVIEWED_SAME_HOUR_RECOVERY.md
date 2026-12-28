@@ -6,8 +6,9 @@ quando ainda há tempo para ler todas as 24 velas fechadas e os dois catálogos.
 
 Esta mudança candidata permite somente à recuperação explicitamente revisada
 começar mais tarde na mesma hora. Antes de criar uma claim nova, reserva-se o
-orçamento de tempo para até 400 contratos, duas passagens completas de
-catálogo, o intervalo mínimo de dois segundos por GET e margem adicional.
+orçamento mínimo pela cadência para até 400 contratos, duas passagens completas
+de catálogo e margem adicional. Isso não garante o tempo de resposta do
+provedor: uma falha ou prazo esgotado continua sem retry automático.
 O ranking termina até cinco minutos antes da próxima hora, reservando tempo
 para metadados; se a hora mudar antes de ativar o ponteiro, a ativação é
 recusada. Uma falha continua terminal para a claim revisada: sem retry
