@@ -212,6 +212,7 @@ def supervise_public_tickers(
     on_session_reset: Callable[[], None] | None = None,
     on_acked_poll: Callable[[], None] | None = None,
     stop_requested: Callable[[], bool] | None = None,
+    request_paper_mark_snapshot: Callable[[], bool] | None = None,
 ) -> TickerLeaseReport:
     """Receive real-time ticker data from injected sessions for a finite lease.
 
@@ -249,6 +250,7 @@ def supervise_public_tickers(
             or (on_quote is not None and not callable(on_quote))
             or (on_session_reset is not None and not callable(on_session_reset))
             or (on_acked_poll is not None and not callable(on_acked_poll))
+            or (request_paper_mark_snapshot is not None and not callable(request_paper_mark_snapshot))
             or (stop_requested is not None and not callable(stop_requested))):
         raise DataValidationError("ticker_ws_injected_dependencies_invalid")
     topics = _topic_args(book)
@@ -259,6 +261,7 @@ def supervise_public_tickers(
     sessions = sends = acks = frames = accepted = preack = pings = pongs = 0
     bootstrap_validated = 0
     last_resync_category: str | None = None
+    paper_mark_resnapshot_used = False
     bins = [0, 0, 0, 0]
     started = _monotonic(clock)
     book.mark_disconnected()
@@ -439,6 +442,19 @@ def supervise_public_tickers(
                             book.mark_disconnected()
                             return report("lease_abstained",
                                           _callback_failure(error))
+                    if (request_paper_mark_snapshot is not None
+                            and not paper_mark_resnapshot_used
+                            and attempt + 1 < budget.max_sessions):
+                        try:
+                            requested = request_paper_mark_snapshot()
+                            if type(requested) is not bool:
+                                raise DataValidationError("ticker_paper_snapshot_request_invalid")
+                        except Exception as error:
+                            book.mark_disconnected()
+                            return report("lease_abstained", _callback_failure(error))
+                        if requested:
+                            paper_mark_resnapshot_used = True
+                            raise _ResnapshotRequired("paper_held_mark_snapshot_requested")
         except _ResnapshotRequired as error:
             # This session has lost causal continuity. No old data crosses
             # into another ACKed connection or the next PAPER fill.
