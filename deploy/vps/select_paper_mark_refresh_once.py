@@ -49,6 +49,20 @@ UNITS=('cia-j1-rest-hourly.service','cia-j1-n50-ws.service',
 class Stop(RuntimeError):pass
 def require(ok, reason):
     if not ok:raise Stop(reason)
+def owner_motor_identity(h):
+    """Read the same process identity as the motor owner, without ptrace."""
+    unit='cia-paper-research-d498.service'
+    pid=h['show'](unit,'MainPID')
+    start=h['show'](unit,'ExecMainStartTimestampMonotonic')
+    require(h['show'](unit,'ActiveState')=='active' and pid.isdecimal()
+            and int(pid)>0 and start.isdecimal() and int(start)>0,
+            'motor_not_active')
+    cwd=h['owner']('/usr/bin/readlink',f'/proc/{pid}/cwd',timeout=10).decode('ascii').strip()
+    argv=h['owner']('/usr/bin/cat',f'/proc/{pid}/cmdline',timeout=10)
+    require(cwd.startswith('/') and h['show'](unit,'MainPID')==pid
+            and h['show'](unit,'ExecMainStartTimestampMonotonic')==start,
+            'natural_rollover_during_check')
+    return pid,start,Path(cwd),argv
 def sha(raw):return hashlib.sha256(raw).hexdigest()
 def replace_once(raw,old,new):
     require(raw.count(old)==1 and new not in raw,'unexpected_unit_content')
@@ -133,6 +147,7 @@ def main(mode='select', *, noninteractive_authorized=False):
         require(os.getuid()==os.geteuid()==0 and noninteractive_authorized is True,'root_and_explicit_authorization_required')
         require(not HLP.is_symlink() and HLP.is_file() and sha(HLP.read_bytes())==HLP_SHA,'helper_changed')
         h=runpy.run_path(str(HLP)); h['root_bytes'](HLP)
+        h['motor_identity']=lambda: owner_motor_identity(h)
         require(sha(h['root_bytes'](h['SELECTOR']))==h['SELECTOR_SHA'],'selector_changed')
         require(not INTENT.exists() and not INTENT.is_symlink()
                 and not RECEIPT.exists() and not RECEIPT.is_symlink(),'existing_intent_requires_review')
