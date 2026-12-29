@@ -1,0 +1,3 @@
+# Renovação de marcas de posições PAPER
+
+Quando uma admissão ou preenchimento constata `held_mark_missing`, solicita-se no máximo uma nova conexão pública de tickers por lease, se houver orçamento de sessões. O processo exige novo ACK e snapshot; preserva a entrada pendente e os diários, não inventa preços, não muda a idade máxima de marca e não envia ordens reais. A reconexão interrompe temporariamente o acompanhamento de todos os ativos dessa sessão, inclusive posições abertas, durante o tempo de reconexão; não representa proteção nativa na corretora. Após gastar o orçamento, o processo mantém a abstenção até marca válida. O candidato exige testes integrados, CI, revisão, instalação coordenada e evidência da VPS antes de ser considerado funcional.
