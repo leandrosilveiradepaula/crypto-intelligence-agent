@@ -182,6 +182,7 @@ def rotate_n50_ws_owner_epoch_once(
     reviewed_previous_recovery_terminal_ms:int|None=None,
     confirm_owner_reviewed_successor:bool=False,
     recovery_extended_window:bool=False,
+    confirm_quiescent_prior_recovery:bool=False,
 ) -> dict[str,Any]:
     out=_report("owner_optin_required")
     if not all((
@@ -205,10 +206,16 @@ def rotate_n50_ws_owner_epoch_once(
     recovery=(successor or reviewed_recovery_claim_sha256 is not None or recovery_not_before_ms is not None
               or reviewed_recovery_terminal_ms is not None
               or confirm_owner_reviewed_recovery is not False)
+    if (type(confirm_quiescent_prior_recovery) is not bool
+            or (confirm_quiescent_prior_recovery and
+                (not recovery or successor or reviewed_recovery_terminal_ms is not None))):
+        out["status"]="n50_ws_reviewed_recovery_optin_required"
+        return out
     if recovery and (confirm_owner_reviewed_recovery is not True
                      or type(reviewed_recovery_claim_sha256) is not str
                      or type(recovery_not_before_ms) is not int
-                     or type(reviewed_recovery_terminal_ms) is not int):
+                     or (not confirm_quiescent_prior_recovery and
+                         type(reviewed_recovery_terminal_ms) is not int)):
         out["status"]="n50_ws_reviewed_recovery_optin_required"
         return out
     if (type(recovery_extended_window) is not bool
@@ -256,18 +263,30 @@ def rotate_n50_ws_owner_epoch_once(
             claim={"started_ms":now,"status":"claimed"}
             if recovery:
                 # Never remove a normal claim or relax the normal no-retry path.
+                # The acquired owner lock is a conservative upper bound on
+                # the previous rotation's protected work, not an exit time.
+                # The caller must independently verify provider clearance,
+                # other collector isolation and hold the history lease.
+                reviewed_bound = now if confirm_quiescent_prior_recovery else reviewed_recovery_terminal_ms
+                effective_not_before = now if confirm_quiescent_prior_recovery else recovery_not_before_ms
+                if confirm_quiescent_prior_recovery and recovery_not_before_ms > now:
+                    out["status"]="n50_ws_reviewed_recovery_preflight_denied_no_get"
+                    return out
                 if old is None or not _reviewed_prior_claim(
                     marker,old=old,now=now,expected_sha=reviewed_recovery_claim_sha256,
-                    not_before=recovery_not_before_ms,
-                    terminal_ms=reviewed_recovery_terminal_ms,
+                    not_before=effective_not_before,
+                    terminal_ms=reviewed_bound,
                 ):
                     out["status"]="n50_ws_reviewed_recovery_preflight_denied_no_get"
                     return out
                 marker=state_directory/(_RECOVERY_PREFIX+cohort_id+".claim")
                 claim.update({"prior_claim_sha256":reviewed_recovery_claim_sha256,
                               "prior_pointer_sha256":old["pointer_sha256"],
-                              "not_before_ms":recovery_not_before_ms,
-                              "reviewed_terminal_ms":reviewed_recovery_terminal_ms})
+                              "not_before_ms":recovery_not_before_ms})
+                if confirm_quiescent_prior_recovery:
+                    claim["prior_rotation_lock_reacquired_at_ms"] = now
+                else:
+                    claim["reviewed_terminal_ms"] = reviewed_recovery_terminal_ms
                 out["reviewed_recovery"]=True
                 out["prior_rotation_claim_preserved"]=True
                 if successor:
