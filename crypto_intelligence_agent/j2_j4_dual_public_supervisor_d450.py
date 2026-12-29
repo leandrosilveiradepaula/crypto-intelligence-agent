@@ -319,6 +319,8 @@ def run_finite_n50_paper_streams(
             on_quote=handle_quote,
             on_session_reset=reset_session,
             stop_requested=stop_stream,
+            **({"request_paper_mark_snapshot":cycle.consume_held_mark_snapshot_request}
+               if risk_source is not None else {}),
             **ticker_clock_args,
         )
         kline_future.add_done_callback(
