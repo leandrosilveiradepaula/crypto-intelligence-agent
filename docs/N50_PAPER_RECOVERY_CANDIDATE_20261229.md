@@ -1,0 +1,7 @@
+# Recuperação candidata de N50 e marcas PAPER
+
+O PAPER registra `held_mark_missing` quando a reavaliação de entrada ou preenchimento não consegue comprovar marca recente de posição existente. O candidato solicita no máximo uma reconexão da sessão de tickers por lease, apenas quando há orçamento de sessão disponível, exigindo novo ACK e snapshot público. Preserva a entrada pendente, não inventa preços, não afrouxa o limite de idade nem modifica posições. A reconexão interrompe temporariamente a recepção de todas as cotações da sessão; não é proteção garantida e não é evidência de retomada ou fill real. Após o orçamento de reconexão, a rotina mantém a abstenção original.
+
+A rotação N50 pode registrar a readquisição do bloqueio como limite superior da atividade protegida anterior, sem afirmar horário exato de término. A opção é interna, não é exposta na CLI e depende de um orquestrador que comprove liberação do provedor, isolamento dos demais coletores, lease de histórico, seleção coordenada do leitor atualizado e rollback. **Esse orquestrador ainda não está implementado.** A tentativa anterior pode ter terminado por causa desconhecida; a ausência de log não prova sucesso nem causa.
+
+Validação local com dados sintéticos não demonstra funcionamento real. Não instalado, nenhum novo GET executado, nenhuma alteração de perfil, posições, claims ou ordens reais. Antes de publicar, CI e revisão do SHA; para N50, implementar e validar o orquestrador e a seleção coordenada antes de qualquer tentativa na VPS.
