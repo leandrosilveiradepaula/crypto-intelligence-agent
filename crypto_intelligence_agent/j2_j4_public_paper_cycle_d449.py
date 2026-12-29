@@ -260,6 +260,7 @@ class PublicPaperCycle:
         self._local_paper_positions = False  # only the durable dynamic builder opts in
         self._counts: dict[str, int] = {}
         self._risk_diagnostics: dict[str,int] = {}
+        self._held_mark_snapshot_requested = False
         # Reuse existing durable order/position files. A bare coordinator
         # never initializes an account, credentials, or N50 ranking service.
         for filename in (_ORDER_FILE, _JOURNAL):
@@ -733,6 +734,15 @@ class PublicPaperCycle:
             raise DataValidationError("D639 unexpected risk diagnostic")
         for key in keys:
             self._risk_diagnostics[key]=self._risk_diagnostics.get(key,0)+1
+            if key in ("admission_held_mark_missing", "fill_held_mark_missing"):
+                self._held_mark_snapshot_requested = True
+
+    def consume_held_mark_snapshot_request(self):
+        """Request a fresh public snapshot without altering positions or marks."""
+        with self._lock:
+            requested = self._held_mark_snapshot_requested
+            self._held_mark_snapshot_requested = False
+            return requested
 
     def sanitized_report(self) -> dict:
         from .j4_durable_paper_risk_d452 import D639_RISK_COUNTERS
