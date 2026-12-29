@@ -1,7 +1,3 @@
-----------------------------------------------------------------------
-Ran 3 tests in 0.000s
-
-OK
 #!/usr/bin/python3
 """Select pinned PAPER motor and backup, without restarting or scheduling."""
 from __future__ import annotations
