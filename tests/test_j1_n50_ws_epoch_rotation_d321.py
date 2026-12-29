@@ -309,6 +309,56 @@ class N50WSEpochRotationTests(unittest.TestCase):
             self.assertEqual((self.state/epoch.FILE_NAME).read_bytes(),pointer)
             self.assertEqual(len(list(self.state.glob("rotation-reviewed-recovery-*.claim"))),1)
 
+    def test_quiescent_recovery_binds_upper_bound_and_preserves_claim(self):
+        due=T+37*HOUR+75_000
+        later=T+50*HOUR+75_000
+        opts=dict(state_directory=self.state,epoch_root=self.root,
+                  allow_private_rotation=True,allow_public_network=True,
+                  confirm_region_and_personal_research=True,
+                  allow_private_manifest_write=True,allow_private_ws_cache_write=True)
+        with patch.object(rotate,'capture_and_seal_current_rank_once',
+                          return_value={'status':'abstain','requests_attempted':1}) as capture:
+            rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:due)
+            original=next(self.state.glob('rotation-attempt-*.claim'))
+            raw=original.read_bytes()
+            review=dict(reviewed_recovery_claim_sha256=sha256(raw).hexdigest(),
+                        recovery_not_before_ms=due+600_000,
+                        confirm_owner_reviewed_recovery=True,
+                        confirm_quiescent_prior_recovery=True)
+            denied=rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:later,
+                    **{**review,'reviewed_recovery_claim_sha256':'0'*64})
+            self.assertFalse(denied['attempt_claimed'])
+            out=rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:later,**review)
+            self.assertEqual(out['status'],'n50_ws_rotation_rank_abstain_no_retry')
+            self.assertEqual(original.read_bytes(),raw)
+            record=json.loads(next(self.state.glob('rotation-reviewed-recovery-*.claim')).read_bytes())
+            self.assertEqual(record['prior_rotation_lock_reacquired_at_ms'],later)
+            self.assertNotIn('reviewed_terminal_ms',record)
+            retry=rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:later,**review)
+            self.assertEqual(retry['status'],'n50_ws_rotation_already_attempted_no_get')
+            self.assertEqual(capture.call_count,2)
+
+    def test_quiescent_recovery_refuses_when_rotation_lock_is_held(self):
+        due=T+37*HOUR+75_000
+        later=T+50*HOUR+75_000
+        opts=dict(state_directory=self.state,epoch_root=self.root,
+                  allow_private_rotation=True,allow_public_network=True,
+                  confirm_region_and_personal_research=True,
+                  allow_private_manifest_write=True,allow_private_ws_cache_write=True)
+        with patch.object(rotate,'capture_and_seal_current_rank_once',
+                          return_value={'status':'abstain','requests_attempted':1}) as capture:
+            rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:due)
+            original=next(self.state.glob('rotation-attempt-*.claim'))
+            review=dict(reviewed_recovery_claim_sha256=sha256(original.read_bytes()).hexdigest(),
+                        recovery_not_before_ms=due+600_000,
+                        confirm_owner_reviewed_recovery=True,
+                        confirm_quiescent_prior_recovery=True)
+            with rotate._lock_rotation(self.state):
+                out=rotate.rotate_n50_ws_owner_epoch_once(**opts,clock_ms=lambda:later,**review)
+            self.assertFalse(out['attempt_claimed'])
+            self.assertEqual(capture.call_count,1)
+            self.assertFalse(list(self.state.glob('rotation-reviewed-recovery-*.claim')))
+
     def test_extended_window_requires_review_and_keeps_original_claim(self):
         due=T+37*HOUR+75_000
         late=(T+50*HOUR)//HOUR*HOUR+5*60_000
