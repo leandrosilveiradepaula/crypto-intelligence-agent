@@ -142,6 +142,7 @@ def capture_and_seal_current_rank_once(
     owner_ok: bool | None = None,
     clock_ms=None,
     client: BoundedBybitPublicClient | None = None,
+    recovery_extended_window: bool = False,
 ) -> dict[str, Any]:
     """Full-current D286 GET rank -> private N50 epoch in a SINGLE owner run.
 
@@ -154,12 +155,14 @@ def capture_and_seal_current_rank_once(
         "network_accessed": False, "requests_attempted": 0,
         "marketwide_top50_verified": False, "orders_sent": False,
         "live_trading_authorized": False,
+        "recovery_extended_window": False,
     }
     owner = ((os.name == "posix" and os.getuid() == os.geteuid()
               and os.geteuid() != 0) if owner_ok is None else owner_ok)
     if (owner is not True or allow_public_network is not True
             or confirm_region_and_personal_research is not True
-            or allow_private_manifest_write is not True):
+            or allow_private_manifest_write is not True
+            or type(recovery_extended_window) is not bool):
         return out
     out["status"] = "abstain"
     try:
@@ -177,6 +180,7 @@ def capture_and_seal_current_rank_once(
             allow_public_network=True,
             confirm_region_and_personal_research=True,
             include_public_symbols=True, owner_ok=owner,
+            **({"recovery_extended_window": True} if recovery_extended_window else {}),
         )
         out["requests_attempted"] = proof.get("requests_attempted", 0)
         out["network_accessed"] = proof.get("network_accessed", False)
@@ -193,6 +197,10 @@ def capture_and_seal_current_rank_once(
                 out["rank_" + key] = proof.get(key)
             out["rank_attempted_candidate_count"] = proof.get("current_catalog_provisional_candidates")
             return out
+        policy = proof.get("recovery_extended_window", False)
+        if type(policy) is not bool or policy is not recovery_extended_window:
+            out["failure_category"] = "capture_policy_mismatch"
+            return out
         # Validate coverage of every catalog candidate before sealing.
         # Incomplete candidates do NOT interrupt the existing provisional
         # research N50; they prevent claiming a fully covered pool.
@@ -208,6 +216,7 @@ def capture_and_seal_current_rank_once(
             "scope_digest_sha256": scope["scope_digest_sha256"],
             "rank_digest_sha256": scope["closed24h_rank_digest_sha256"],
             "scope_must_rotate_after_48h": True,
+            "recovery_extended_window": recovery_extended_window,
         })
     except (CensusAbstain, OSError, ValueError, TypeError, UnicodeError,
             OverflowError):

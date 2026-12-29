@@ -33,6 +33,11 @@ MAX_START_AFTER_CLOSE_MS = 120_000
 MAX_END_AFTER_CLOSE_MS = 900_000
 MAX_CANDIDATES = 400
 MAX_GET_BUDGET = 450
+# Recovery may begin later within the SAME UTC hour, while reserving five
+# minutes after the rank for metadata. Normal scheduled rotation is unchanged.
+RECOVERY_END_AFTER_CLOSE_MS = HOUR_MS - 5 * 60_000
+RECOVERY_MIN_BUDGET_MS = 2_000 * (MAX_CANDIDATES + 2 * MAX_PAGES + 2) + 20_000
+RECOVERY_LATEST_START_MS = RECOVERY_END_AFTER_CLOSE_MS - RECOVERY_MIN_BUDGET_MS
 
 # Safe fixed local failure codes. Provider errors use the existing allowlist.
 _LOCAL_FAILURES = {
@@ -69,6 +74,7 @@ def _blank() -> dict[str, Any]:
         "requests_attempted": 0,
         "database_modified": False,
         "network_accessed": False,
+        "recovery_extended_window": False,
         "rolling_ticker_volume_used": False,
         "current_crypto_identity_independently_verified": False,
         "marketwide_top50_verified": False,
@@ -77,7 +83,8 @@ def _blank() -> dict[str, Any]:
     }
 
 
-def _catalog(*, client: Any, clock: Callable[[], int], decision: int
+def _catalog(*, client: Any, clock: Callable[[], int], decision: int,
+             end_after_close_ms: int = MAX_END_AFTER_CLOSE_MS
              ) -> AutomaticPerpResearchPool:
     pages: list[dict] = []
     cursors: list[str | None] = []
@@ -86,12 +93,12 @@ def _catalog(*, client: Any, clock: Callable[[], int], decision: int
     for _ in range(MAX_PAGES):
         before = clock()
         if (type(before) is not int or not decision + MIN_START_AFTER_CLOSE_MS
-                <= before <= decision + MAX_END_AFTER_CLOSE_MS):
+                <= before <= decision + end_after_close_ms):
             raise DataValidationError("catalog outside closed UTC research window")
         _, payload = client.get(instruments_url(cursor=expected))
         received = clock()
         if (type(received) is not int or not decision + MIN_START_AFTER_CLOSE_MS
-                <= received <= decision + MAX_END_AFTER_CLOSE_MS):
+                <= received <= decision + end_after_close_ms):
             raise DataValidationError("catalog response crossed UTC deadline")
         _response(payload, label="current closed24h catalog", at_ms=received,
                   age_ms=120_000)
@@ -165,11 +172,12 @@ def research_current_closed24h_once(
     include_public_symbols: bool = False,
     owner_ok: bool | None = None,
     max_candidates: int = MAX_CANDIDATES,
+    recovery_extended_window: bool = False,
 ) -> dict[str, Any]:
     """Bounded 2-catalog + N-kline public GET; zero persistent side effects.
 
-    The lower bound on GET cadence is enforced by BoundedBybitPublicClient in
-    production; the clock checks fail closed if that cadence overruns HH:15.
+    The GET cadence is enforced by BoundedBybitPublicClient. The default
+    deadline remains HH:15; explicit recovery reserves time before next hour.
     """
     out = _blank()
     owner = ((os.name == "posix" and os.getuid() == os.geteuid()
@@ -180,6 +188,7 @@ def research_current_closed24h_once(
     if (client is None or not callable(getattr(client, "get", None))
             or not callable(clock_ms) or type(include_public_symbols) is not bool
             or type(max_candidates) is not int
+            or type(recovery_extended_window) is not bool
             or not 50 <= max_candidates <= MAX_CANDIDATES):
         out["status"] = "abstain"
         out["failure_category"] = "invalid_configuration"
@@ -191,16 +200,20 @@ def research_current_closed24h_once(
             raise DataValidationError("invalid observation clock")
         decision = now // HOUR_MS * HOUR_MS
         out["decision_closed_hour_end_ms"] = decision
-        if not MIN_START_AFTER_CLOSE_MS <= now - decision <= MAX_START_AFTER_CLOSE_MS:
+        end_delay = RECOVERY_END_AFTER_CLOSE_MS if recovery_extended_window else MAX_END_AFTER_CLOSE_MS
+        start_limit = RECOVERY_LATEST_START_MS if recovery_extended_window else MAX_START_AFTER_CLOSE_MS
+        if not MIN_START_AFTER_CLOSE_MS <= now - decision <= start_limit:
             raise DataValidationError("not in safe initial closed-hour window")
+        out["recovery_extended_window"] = recovery_extended_window
         stage = "catalog_before"
-        before = _catalog(client=client, clock=clock_ms, decision=decision)
+        before = _catalog(client=client, clock=clock_ms, decision=decision,
+                          end_after_close_ms=end_delay)
         candidates = before.candidate_symbols
         out["current_catalog_provisional_candidates"] = len(candidates)
         if not 50 <= len(candidates) <= max_candidates:
             raise DataValidationError("provisional universe below50 or over budget")
         # Real transport imposes >=2 seconds between GETs, no hidden retry.
-        remaining = decision + MAX_END_AFTER_CLOSE_MS - clock_ms()
+        remaining = decision + end_delay - clock_ms()
         minimum_ms = 2_000 * (len(candidates) + before.catalog_pages + 1) + 20_000
         if type(remaining) is not int or remaining < minimum_ms:
             raise DataValidationError("insufficient safe UTC budget before first kline")
@@ -211,13 +224,13 @@ def research_current_closed24h_once(
             now_get = clock_ms()
             if (type(now_get) is not int
                     or not decision + MIN_START_AFTER_CLOSE_MS
-                    <= now_get <= decision + MAX_END_AFTER_CLOSE_MS):
+                    <= now_get <= decision + end_delay):
                 raise DataValidationError("closed kline request outside safe window")
             _, payload = client.get(kline_url(sym, start, decision))
             receipt = clock_ms()
             if (type(receipt) is not int
                     or not decision + MIN_START_AFTER_CLOSE_MS
-                    <= receipt <= decision + MAX_END_AFTER_CLOSE_MS):
+                    <= receipt <= decision + end_delay):
                 raise DataValidationError("closed kline response crossed deadline")
             bars, gapped = _rank_closed_page(payload, sym, decision)
             out["validated_kline_candidates"] += 1
@@ -227,7 +240,8 @@ def research_current_closed24h_once(
                 for row in reversed(bars)
             )
         stage = "catalog_after"
-        after = _catalog(client=client, clock=clock_ms, decision=decision)
+        after = _catalog(client=client, clock=clock_ms, decision=decision,
+                         end_after_close_ms=end_delay)
         same = (
             before.candidate_symbols == after.candidate_symbols
             and before.scanned_contracts == after.scanned_contracts

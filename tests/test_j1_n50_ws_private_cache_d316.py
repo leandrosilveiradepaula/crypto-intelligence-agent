@@ -121,6 +121,31 @@ class N50WSPrivateCacheTests(unittest.TestCase):
                          "ws_hour_50_observed_local_only_not_marketwide")
         self.assertEqual(evidence["confirmed_contracts"],50)
 
+    def test_recovery_v2_round_trips_and_attests_next_hour(self):
+        from crypto_intelligence_agent.j1_auto_research_epoch import RECOVERY_SCHEMA,RECOVERY_POLICY,_binding,HOUR_MS
+        ranked=sealed(T)
+        ranked.update(schema_version=RECOVERY_SCHEMA,capture_policy=RECOVERY_POLICY,
+                      catalog_pre_observed_at_ms=T+20*60_000,
+                      catalog_post_observed_at_ms=T+25*60_000)
+        ranked['scope_digest_sha256']=_binding(ranked)
+        observed=T+25*60_000+2000
+        metadata=page(tuple(SYMS));metadata['time']=observed-1000
+        created=self.cache(ranked_scope=ranked,instrument_pages=(metadata,),
+                           page_received_at_ms=(observed,),captured_at_ms=observed)
+        self.assertEqual(created.status,'private_n50_ws_admission_cached_immutable')
+        loaded=self.load(current_at_ms=observed+1000,
+                         expected_ranked_scope_sha256=ranked['scope_digest_sha256'])
+        self.assertEqual(loaded.status,'private_n50_ws_admission_loaded_revalidated')
+        journal=SQLiteOfflineClosedStreamJournal.create(self.directory/'recovery-hour.sqlite')
+        for symbol in SYMS:
+            event=parse_offline_confirmed_kline(candle(symbol),scope=loaded.admission.ws_scope,
+                                                received_at_ms=DECISION+2000)
+            self.assertEqual(journal.append(event),'appended')
+        evidence=attest_n50_ws_hour_once(ranked_scope=loaded.ranked_scope,
+                    ws_scope=loaded.admission.ws_scope,journal=journal,
+                    decision_at_ms=T+HOUR_MS,observed_at_ms=T+HOUR_MS+4000)
+        self.assertEqual(evidence['confirmed_contracts'],50)
+
     def test_no_optin_means_no_private_file_or_read(self):
         denied=cache_n50_ws_dynamic_admission_once(**self.args)
         self.assertEqual(denied.status,"owner_optin_required")

@@ -28,6 +28,7 @@ from crypto_intelligence_agent.market_data import DataValidationError
 from scripts.run_j1_current_ranked_epoch_once import (
     capture_and_seal_current_rank_once,
 )
+from scripts.run_j1_auto_closed24h_rank_once import RECOVERY_LATEST_START_MS
 
 _ATTEMPT_PREFIX="rotation-attempt-"
 _RECOVERY_PREFIX="rotation-reviewed-recovery-"
@@ -180,6 +181,7 @@ def rotate_n50_ws_owner_epoch_once(
     reviewed_previous_recovery_sha256:str|None=None,
     reviewed_previous_recovery_terminal_ms:int|None=None,
     confirm_owner_reviewed_successor:bool=False,
+    recovery_extended_window:bool=False,
 ) -> dict[str,Any]:
     out=_report("owner_optin_required")
     if not all((
@@ -209,6 +211,10 @@ def rotate_n50_ws_owner_epoch_once(
                      or type(reviewed_recovery_terminal_ms) is not int):
         out["status"]="n50_ws_reviewed_recovery_optin_required"
         return out
+    if (type(recovery_extended_window) is not bool
+            or (recovery_extended_window and not recovery)):
+        out["status"]="n50_ws_reviewed_recovery_optin_required"
+        return out
     if (os.name!="posix" or os.getuid()!=os.geteuid()
             or os.geteuid()==0 or not callable(clock_ms)):
         return out
@@ -223,10 +229,12 @@ def rotate_n50_ws_owner_epoch_once(
             now=clock_ms()
             if type(now) is not int or now<=0:
                 return out
-            # Only HH:01:00..HH:02:00 UTC, enforced by D286 initial
-            # current closed-hour census. HH:02:15 would ALWAYS fail D286.
+            # The normal window is unchanged. An explicitly reviewed
+            # recovery has a later bounded window, with worst-case GET budget
+            # reserved before creating its immutable claim.
             phase=now%3_600_000
-            if not 60_000<=phase<=120_000:
+            latest = RECOVERY_LATEST_START_MS if recovery_extended_window else 120_000
+            if not 60_000<=phase<=latest:
                 out["status"]="n50_ws_rotation_outside_causal_window"
                 return out
             old=None
@@ -307,6 +315,7 @@ def rotate_n50_ws_owner_epoch_once(
                 confirm_region_and_personal_research=True,
                 allow_private_manifest_write=True,
                 clock_ms=clock_ms,
+                **({"recovery_extended_window":True} if recovery_extended_window else {}),
             )
             out["rank_network_requests"]=rank.get("requests_attempted",0)
             for key in ("rank_validated_kline_candidates", "rank_gapped_closed24h_candidates"):
@@ -316,6 +325,9 @@ def rotate_n50_ws_owner_epoch_once(
                 for key in ("rank_failure_category","rank_diagnostic_category",
                             "rank_diagnostic_code","rank_attempted_candidate_count"):
                     out[key]=rank.get(key)
+                return out
+            if recovery_extended_window and rank.get("recovery_extended_window") is not True:
+                out["status"]="n50_ws_recovery_capture_policy_mismatch"
                 return out
             # Count/digest fields only; no public symbol, private path,
             # turnover or provider payload is sent to journald.
@@ -331,6 +343,11 @@ def rotate_n50_ws_owner_epoch_once(
                 "rank_digest_sha256",
             ):
                 out[key]=rank[key]
+            if (recovery_extended_window and
+                    (type(rank.get("rank_closed_hour_end_ms")) is not int
+                     or clock_ms() // _HOUR_MS * _HOUR_MS != rank["rank_closed_hour_end_ms"])):
+                out["status"]="n50_ws_recovery_crossed_hour_before_metadata"
+                return out
             catalog=cache_current_n50_ws_metadata_once(
                 manifest_directory=man,
                 ws_directory=ws,
@@ -345,6 +362,11 @@ def rotate_n50_ws_owner_epoch_once(
             if catalog.get("status")!="ws_metadata_owner_n50_cached_for_ws_research":
                 out["status"]="n50_ws_rotation_metadata_abstain_no_retry"
                 out["metadata_failure_category"]=catalog.get("failure_category")
+                return out
+            if (recovery_extended_window and
+                    (type(rank.get("rank_closed_hour_end_ms")) is not int
+                     or clock_ms() // _HOUR_MS * _HOUR_MS != rank["rank_closed_hour_end_ms"])):
+                out["status"]="n50_ws_recovery_crossed_hour_before_activation"
                 return out
             done=activate_n50_ws_epoch_once(
                 state_directory=state_directory,
@@ -384,6 +406,7 @@ def main(argv:list[str]|None=None)->int:
     p.add_argument("--recovery-not-before-ms",type=int)
     p.add_argument("--reviewed-recovery-terminal-ms",type=int)
     p.add_argument("--confirm-owner-reviewed-recovery",action="store_true")
+    p.add_argument("--reviewed-recovery-extended-window",action="store_true")
     a=p.parse_args(argv)
     report=rotate_n50_ws_owner_epoch_once(
         state_directory=a.state_directory,epoch_root=a.epoch_root,
@@ -396,6 +419,7 @@ def main(argv:list[str]|None=None)->int:
         recovery_not_before_ms=a.recovery_not_before_ms,
         reviewed_recovery_terminal_ms=a.reviewed_recovery_terminal_ms,
         confirm_owner_reviewed_recovery=a.confirm_owner_reviewed_recovery,
+        recovery_extended_window=a.reviewed_recovery_extended_window,
     )
     print(json.dumps(report,sort_keys=True,separators=(",",":"),ensure_ascii=True))
     return 0 if report["status"] in (
