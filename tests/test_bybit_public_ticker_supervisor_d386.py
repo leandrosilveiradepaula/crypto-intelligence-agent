@@ -106,6 +106,42 @@ def run(book, clock, sessions, *, budget=None, on_quote=None,
 
 
 class PublicTickerSupervisorD386Tests(unittest.TestCase):
+    def test_paper_mark_request_reconnects_once_and_requires_new_ack_snapshot(self):
+        clock = FakeClock()
+        first = Session(clock, [ack(), ticker(cs=10, ts=NOW)])
+        second = Session(clock, [ack(), ticker(cs=1, ts=NOW+5000)])
+        sessions = iter((first, second))
+        quotes = []
+        requested = []
+        def needs_snapshot():
+            requested.append(True)
+            return True
+        result = supervise_public_tickers(
+            session_factory=lambda: next(sessions), book=make_book(),
+            budget=TickerLeaseBudget(max_sessions=2,max_frames=100,max_seconds=14),
+            clock=clock.monotonic,wall_ms=clock.utc,sleeper=clock.advance,
+            on_quote=quotes.append, request_paper_mark_snapshot=needs_snapshot)
+        self.assertEqual(result.status, "lease_completed")
+        self.assertEqual(result.reconnects, 1)
+        self.assertEqual(result.subscriptions_acknowledged, 2)
+        self.assertEqual([q.cross_sequence for q in quotes], [10, 1])
+        self.assertEqual(len(requested), 1)
+        self.assertTrue(first.closed and second.closed)
+        self.assertFalse(result.sanitized_report()["orders_sent"])
+
+    def test_paper_mark_request_does_not_consume_unavailable_session_budget(self):
+        clock=FakeClock()
+        first=Session(clock,[ack(),ticker()])
+        calls=[]
+        result=supervise_public_tickers(
+            session_factory=lambda:first,book=make_book(),
+            budget=TickerLeaseBudget(max_sessions=1,max_frames=100,max_seconds=10),
+            clock=clock.monotonic,wall_ms=clock.utc,sleeper=clock.advance,
+            request_paper_mark_snapshot=lambda:calls.append(True) or True)
+        self.assertEqual(result.status,"lease_completed")
+        self.assertEqual(result.reconnects,0)
+        self.assertEqual(calls,[])
+
     def test_one_subscribe_ack_and_real_ticker_callback_without_orders(self):
         clock = FakeClock()
         session = Session(clock, [ack(req_id=""), ticker()])
