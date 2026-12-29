@@ -1,3 +1,7 @@
+----------------------------------------------------------------------
+Ran 3 tests in 0.000s
+
+OK
 #!/usr/bin/python3
 """Select pinned PAPER motor and backup, without restarting or scheduling."""
 from __future__ import annotations
@@ -160,8 +164,15 @@ def main(mode='select', *, noninteractive_authorized=False):
             require(sha(prior)==PRIOR_INTENT_SHA,'prior_intent_changed')
             prefix=json.loads(prior)['prefix']['prefix_cohorts']
             require(type(prefix) is int and prefix>=0,'prior_prefix_invalid')
-            raw=h['owner'](h['VENV'],'-B','-m','scripts.preflight_cross_release_d663',
-                    '--selected','--prefix-cohorts',str(prefix),cwd=OLD_BACKUP,timeout=100)
+            # D663's original NEW pin predates the already-selected D674
+            # motor. Reuse every original check with the actual selected pin;
+            # do not treat the previous D663 pin as the current runtime.
+            preflight_code=("import json,sys; from scripts import preflight_cross_release_d663 as p; "
+                "p.NEW=sys.argv[1]; "
+                "print(json.dumps(p.check(selected=True,prefix_cohorts=int(sys.argv[2])),"
+                "sort_keys=True,separators=(',',':')))")
+            raw=h['owner'](h['VENV'],'-B','-c',preflight_code,OLD_MOTOR_PIN,str(prefix),
+                    cwd=OLD_BACKUP,timeout=100)
             proof=json.loads(raw)
             require(proof.get('status')=='d663_cross_repin_preflight' and proof.get('runtime_verified') is True
                     and proof.get('read_only') is True and proof.get('state_file_unchanged') is True
