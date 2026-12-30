@@ -23,6 +23,9 @@ MAX_MONITORED = 100
 MAX_EVENT_LAG_MS = 30_000
 MAX_CLOCK_SKEW_MS = 5_000
 MAX_QUOTE_AGE_MS = 3_000
+# A fresh ordered delta on the same ACKed socket can confirm unchanged
+# fields after short silence. Longer silence still requires a new snapshot.
+MAX_MARK_SILENCE_MS = 20_000
 MAX_UTC_MS = 4_102_444_800_000
 SOURCE = "bybit_v5_public_linear_ticker_unverified"
 _REQUIRED = (
@@ -121,8 +124,8 @@ class BybitPublicTickerBook:
         self._acked_symbols: set[str] = set()
         self._quotes: dict[str, BybitTickerQuote] = {}
         self._last_data: dict[str, tuple] = {}
-        # A mark can be confirmed unchanged by an accepted Bybit delta only
-        # while same-symbol frames stay within the strict freshness budget.
+        # A mark can be confirmed unchanged by an accepted Bybit delta on the
+        # same ACKed connection, including after bounded same-symbol silence.
         # This ephemeral chain is never a replacement for an explicit clock
         # in held-position exit management.
         self._mark_continuity: dict[str, int] = {}
@@ -324,20 +327,21 @@ class BybitPublicTickerBook:
             next_funding_observed_at_ms=next_clock,
             funding_rate_observed_at_ms=rate_clock, mark_observed_at_ms=mark_clock,
         )
-        # The exchange defines an omitted delta field as unchanged. Start or
-        # repair the proof only with an explicit mark; invalidate on silence
-        # longer than the freshness budget. Exact duplicates returned earlier
-        # cannot renew this evidence.
+        # Bybit documents omitted delta fields as unchanged. An accepted fresh
+        # ordered delta after bounded silence confirms that session's state;
+        # silence alone, delayed frames, duplicates and reconnects never do.
+        # https://bybit-exchange.github.io/docs/v5/websocket/public/ticker
         if "markPrice" in data:
             self._mark_continuity[symbol] = 0
-        elif (kind == "delta" and old is not None
-              and symbol in self._mark_continuity
-              and exchange_at - old.exchange_at_ms <= self._max_quote_age_ms
-              and at - old.received_at_ms <= self._max_quote_age_ms):
-            self._mark_continuity[symbol] = max(
-                self._mark_continuity[symbol], exchange_at - old.exchange_at_ms,
-                at - old.received_at_ms,
-            )
+        elif kind == "delta" and old is not None and symbol in self._mark_continuity:
+            gap = max(exchange_at-old.exchange_at_ms, at-old.received_at_ms)
+            if gap <= self._max_quote_age_ms:
+                self._mark_continuity[symbol] = max(self._mark_continuity[symbol], gap)
+            elif (gap <= MAX_MARK_SILENCE_MS
+                  and 0 <= at-exchange_at <= self._max_quote_age_ms):
+                self._mark_continuity[symbol] = 0
+            else:
+                self._mark_continuity.pop(symbol, None)
         else:
             self._mark_continuity.pop(symbol, None)
         self._quotes[symbol] = quote
@@ -367,8 +371,9 @@ class BybitPublicTickerBook:
 
         This clock means the exchange's accepted ticker state still contained
         the mark; it does not claim that the mark field itself was re-sent.
-        The value is invalidated by a gap, disconnect, changed quote or ACK
-        loss and remains subject to the caller's stricter freshness budget.
+        Silence alone never renews the value; a fresh ordered same-session
+        delta may confirm it after bounded silence. Disconnect, changed quote
+        or ACK loss invalidate it; the caller's freshness budget still applies.
         """
         if (type(quote) is not BybitTickerQuote or type(at_ms) is not int
                 or type(max_age_ms) is not int or not 100 <= max_age_ms <= 3000):

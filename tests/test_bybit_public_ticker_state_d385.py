@@ -68,11 +68,12 @@ class BybitTickerStateD385Tests(unittest.TestCase):
         self.assertIsNone(b.confirmed_unchanged_mark_clock(
             last, at_ms=last.received_at_ms+3001, max_age_ms=3000))
 
-        # A gap invalidates the chain even when the next BBO is fresh.
+        # Silence is not a price observation. A fresh, ordered same-session
+        # delta confirms the exchange's explicitly unchanged mark state.
         gap = b.ingest(ticker(kind="delta", cs=20, ts=NOW+9000,
                               bid1Price="99.80"), received_at_ms=NOW+9010)
-        self.assertIsNone(b.confirmed_unchanged_mark_clock(
-            gap, at_ms=gap.received_at_ms, max_age_ms=3000))
+        self.assertEqual(b.confirmed_unchanged_mark_clock(
+            gap, at_ms=gap.received_at_ms, max_age_ms=3000), gap.exchange_at_ms)
         restored = b.ingest(ticker(kind="delta", cs=21, ts=NOW+9100,
                                    markPrice="100.01"), received_at_ms=NOW+9110)
         self.assertEqual(b.confirmed_unchanged_mark_clock(
@@ -80,6 +81,20 @@ class BybitTickerStateD385Tests(unittest.TestCase):
         b.mark_disconnected()
         self.assertIsNone(b.confirmed_unchanged_mark_clock(
             restored, at_ms=restored.received_at_ms, max_age_ms=3000))
+
+    def test_long_silence_or_delayed_delta_never_renews_mark(self):
+        b = book()
+        b.ingest(ticker(ts=NOW-100), received_at_ms=NOW)
+        late = b.ingest(ticker(kind='delta', cs=11, ts=NOW+21000,
+                               bid1Price='99.9'), received_at_ms=NOW+21010)
+        self.assertIsNone(b.confirmed_unchanged_mark_clock(
+            late, at_ms=late.received_at_ms, max_age_ms=3000))
+        b = book()
+        b.ingest(ticker(ts=NOW-100), received_at_ms=NOW)
+        delayed = b.ingest(ticker(kind='delta', cs=11, ts=NOW+4000,
+                                  bid1Price='99.9'), received_at_ms=NOW+7500)
+        self.assertIsNone(b.confirmed_unchanged_mark_clock(
+            delayed, at_ms=delayed.received_at_ms, max_age_ms=3000))
 
     def test_confirmation_respects_stricter_caller_age_budget(self):
         b = book()
