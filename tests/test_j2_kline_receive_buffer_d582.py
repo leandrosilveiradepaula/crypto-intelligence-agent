@@ -15,6 +15,7 @@ from crypto_intelligence_agent.bybit_closed_stream_cache import SQLiteOfflineClo
 from crypto_intelligence_agent.bybit_ws_supervisor import supervise_ws_research, WSRunBudget
 from crypto_intelligence_agent.j2_kline_receive_buffer_d582 import (
     BufferedKlineSession, KlineFrameAllowance, CAPACITY, MAX_QUEUE_AGE_MS,
+    discard_valid_open_only,
 )
 from crypto_intelligence_agent.market_data import DataValidationError
 from test_j2_j4_public_paper_cycle_d449 import scope_and_symbols, frame, RECEIPT
@@ -46,6 +47,32 @@ class Burst:
 
 
 class BufferTests(unittest.TestCase):
+    def test_filter_validates_open_and_preserves_confirmed_and_control_frames(self):
+        scope, _ = scope_and_symbols()
+        raw, at = frame('ETHUSDT', 24)
+        payload = json.loads(raw)
+        journal = SQLiteOfflineClosedStreamJournal('/nonexistent/no-write.sqlite')
+        payload['data'][0]['confirm'] = False
+        opened = json.dumps(payload)
+        self.assertTrue(discard_valid_open_only(opened, at, scope=scope, journal=journal))
+        self.assertFalse(discard_valid_open_only(raw, at, scope=scope, journal=journal))
+        self.assertFalse(discard_valid_open_only(ack(), at, scope=scope, journal=journal))
+        payload['data'][0]['interval'] = '5'
+        with self.assertRaises(DataValidationError):
+            discard_valid_open_only(json.dumps(payload), at, scope=scope, journal=journal)
+        self.assertFalse(Path('/nonexistent/no-write.sqlite').exists())
+
+    def test_close_burst_over_previous_capacity_stays_ordered(self):
+        frames = [str(i) for i in range(300)]
+        src = Burst(frames)
+        s = BufferedKlineSession(src, KlineFrameAllowance(len(frames)), wall_ms=lambda: 123)
+        self.addCleanup(s.close)
+        first = s.recv_timed(1)
+        self.assertTrue(src.drained.wait(1))
+        actual = [first] + [s.recv_timed(1) for _ in range(len(frames)-1)]
+        self.assertEqual(actual, [(frame, 123) for frame in frames])
+        self.assertLessEqual(s.sanitized_report()['peak_queued_frames'], CAPACITY)
+
     def test_count_only_buffer_summary(self):
         from crypto_intelligence_agent.j2_kline_receive_buffer_d582 import summarize_receive_buffers, valid_receive_summary
         one={"received_frames":51,"peak_queued_frames":50,"max_queue_wait_ms":4100,"reader_stopped":True}
