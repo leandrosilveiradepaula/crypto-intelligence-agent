@@ -62,6 +62,23 @@ class BufferTests(unittest.TestCase):
             discard_valid_open_only(json.dumps(payload), at, scope=scope, journal=journal)
         self.assertFalse(Path('/nonexistent/no-write.sqlite').exists())
 
+    def test_open_burst_does_not_obscure_confirmed_close(self):
+        scope, _ = scope_and_symbols()
+        raw, at = frame('ETHUSDT', 24)
+        payload = json.loads(raw)
+        payload['data'][0]['confirm'] = False
+        opened = json.dumps(payload)
+        journal = SQLiteOfflineClosedStreamJournal('/nonexistent/no-write.sqlite')
+        src = Burst([ack()] + [opened] * 300 + [raw])
+        s = BufferedKlineSession(
+            src, KlineFrameAllowance(302), wall_ms=lambda: at,
+            discard_open=lambda data, received: discard_valid_open_only(
+                data, received, scope=scope, journal=journal))
+        self.addCleanup(s.close)
+        self.assertEqual(s.recv_timed(2), (ack(), at))
+        self.assertEqual(s.recv_timed(5), (raw, at))
+        self.assertEqual(s.sanitized_report()['received_frames'], 302)
+
     def test_close_burst_over_previous_capacity_stays_ordered(self):
         frames = [str(i) for i in range(300)]
         src = Burst(frames)
