@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from .j2_j4_paper_shutdown_d575 import check_paper_stop, paper_stop_requested
 from .j2_j4_paper_failure_d579 import PaperPrimaryProgress
-from .j2_kline_receive_buffer_d582 import BufferedKlineSession, KlineFrameAllowance
+from .j2_kline_receive_buffer_d582 import (
+    BufferedKlineSession, KlineFrameAllowance, discard_valid_open_only,
+)
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -151,7 +153,11 @@ def run_finite_n50_paper_streams(
         allowance = KlineFrameAllowance(budget.kline.max_frames)
 
         def kline_session_factory():
-            session = BufferedKlineSession(_real_session_factory(), allowance)
+            session = BufferedKlineSession(
+                _real_session_factory(), allowance,
+                discard_open=lambda raw, at: discard_valid_open_only(
+                    raw, at, scope=scope, journal=journal),
+            )
             receive_buffers.append(session)
             return session
 
