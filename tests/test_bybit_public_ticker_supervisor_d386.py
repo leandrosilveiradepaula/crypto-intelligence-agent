@@ -106,6 +106,35 @@ def run(book, clock, sessions, *, budget=None, on_quote=None,
 
 
 class PublicTickerSupervisorD386Tests(unittest.TestCase):
+    def test_missing_paper_marks_allow_second_bounded_resnapshot_after_cooldown(self):
+        clock = FakeClock()
+
+        class DelayedSession(Session):
+            def recv(self, timeout):
+                if self.responses and self.responses[0] == 'advance-10s':
+                    self.responses.pop(0)
+                    self.clock.advance(10)
+                return super().recv(timeout)
+
+        first = Session(clock, [ack(), ticker(cs=10, ts=NOW)])
+        second = DelayedSession(clock, [ack(), ticker(cs=1, ts=NOW+5000),
+                                        'advance-10s', ticker(cs=2, ts=NOW+15000,
+                                                             kind='delta', bid1Price='99.9')])
+        third = Session(clock, [ack(), ticker(cs=1, ts=NOW+25000)])
+        sessions = iter((first, second, third))
+        requests = []
+        result = supervise_public_tickers(
+            session_factory=lambda: next(sessions), book=make_book(),
+            budget=TickerLeaseBudget(max_sessions=3, max_frames=100, max_seconds=35),
+            clock=clock.monotonic, wall_ms=clock.utc, sleeper=clock.advance,
+            request_paper_mark_snapshot=lambda: requests.append(clock.monotonic()) or True)
+        self.assertEqual(result.status, 'lease_completed')
+        self.assertEqual(result.reconnects, 2)
+        self.assertEqual(result.subscriptions_acknowledged, 3)
+        self.assertEqual(requests, [0, 15])
+        self.assertTrue(all(s.closed for s in (first, second, third)))
+        self.assertFalse(result.sanitized_report()['orders_sent'])
+
     def test_paper_mark_request_reconnects_once_and_requires_new_ack_snapshot(self):
         clock = FakeClock()
         first = Session(clock, [ack(), ticker(cs=10, ts=NOW)])

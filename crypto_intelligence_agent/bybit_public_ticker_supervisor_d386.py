@@ -38,6 +38,8 @@ PING_EVERY_SECONDS = 20.0
 PONG_DEADLINE_SECONDS = 45.0
 RECEIVE_TIMEOUT_SECONDS = 5.0
 RECONNECT_WAIT_SECONDS = 5.0
+PAPER_MARK_RESNAPSHOT_LIMIT = 2
+PAPER_MARK_RESNAPSHOT_COOLDOWN_SECONDS = 15.0
 
 # Fixed categories from our own code only, never include provider payloads.
 _FAILURE_CLASSES = {
@@ -261,9 +263,10 @@ def supervise_public_tickers(
     sessions = sends = acks = frames = accepted = preack = pings = pongs = 0
     bootstrap_validated = 0
     last_resync_category: str | None = None
-    paper_mark_resnapshot_used = False
+    paper_mark_resnapshots = 0
     bins = [0, 0, 0, 0]
     started = _monotonic(clock)
+    paper_mark_resnapshot_after = started
     book.mark_disconnected()
 
     def report(status: str, failure: str | None = None) -> TickerLeaseReport:
@@ -443,7 +446,8 @@ def supervise_public_tickers(
                             return report("lease_abstained",
                                           _callback_failure(error))
                     if (request_paper_mark_snapshot is not None
-                            and not paper_mark_resnapshot_used
+                            and paper_mark_resnapshots < PAPER_MARK_RESNAPSHOT_LIMIT
+                            and _monotonic(clock) >= paper_mark_resnapshot_after
                             and attempt + 1 < budget.max_sessions):
                         try:
                             requested = request_paper_mark_snapshot()
@@ -453,7 +457,9 @@ def supervise_public_tickers(
                             book.mark_disconnected()
                             return report("lease_abstained", _callback_failure(error))
                         if requested:
-                            paper_mark_resnapshot_used = True
+                            paper_mark_resnapshots += 1
+                            paper_mark_resnapshot_after = (
+                                _monotonic(clock) + PAPER_MARK_RESNAPSHOT_COOLDOWN_SECONDS)
                             raise _ResnapshotRequired("paper_held_mark_snapshot_requested")
         except _ResnapshotRequired as error:
             # This session has lost causal continuity. No old data crosses
