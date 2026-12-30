@@ -1,6 +1,7 @@
 """Offline proof, isolation, selection and fallback failure tests."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -12,6 +13,7 @@ spec=importlib.util.spec_from_file_location('after_boot',Path(__file__).resolve(
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
 
+@unittest.skipUnless(os.name=='posix', 'requires POSIX owner locks and systemd')
 class CoordinatorTests(unittest.TestCase):
     def test_progress_requires_actual_post_boot_authenticated_public_get(self):
         boot=m.STARTED+10000;now=boot+30000
