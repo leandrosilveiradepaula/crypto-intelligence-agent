@@ -1,5 +1,10 @@
 # Estado operacional — D667 publicada; D666 e D669 importadas e verificadas no painel
 
+## 30/12/2026 UTC — primeiro fechamento N50 confirmado
+
+O ciclo encerrado às 04:00 UTC coletou e gravou 50 fechamentos confirmados de 50 contratos, sem faltas ou ordens reais; o processo terminou com sucesso. O timer N50 e o timer de rotação permanecem ativos; o fallback REST permanece disponível em caso de falha. Essa evidência comprova uma hora local, não 24 horas contínuas, autenticação da fonte ou elegibilidade para sinais.
+
+
 ## 30/12/2026 UTC — recuperação N50 selecionada; primeiro fechamento pendente
 
 PR #903 integrada: o ranking público foi capturado (349 consultas), a claim anterior preservada e o novo leitor N50 validado e selecionado, sem ordens reais. O primeiro início encontrou o serviço REST antigo parado, mas ainda marcado pelo systemd como falho; o guard bloqueou o início WS e o fallback voltou. A marca de falha foi limpa após confirmar que não havia processo ativo; o mesmo guard passou, e os temporizadores N50 existentes foram reabilitados com fallback configurado. Nenhum fechamento pelo novo leitor foi comprovado ainda: observar o próximo fechamento natural e somente então medir a cobertura; 24 horas de continuidade não estão comprovadas. O PAPER permanece ativo; o ciclo mais recente observado recebeu 50 fechamentos e registrou uma posição simulada, com zero ocorrências de falta de cobertura de marcas no contador, mas isso não comprova todos os cenários de saída. Sem novas ordens reais ou agendamento.
