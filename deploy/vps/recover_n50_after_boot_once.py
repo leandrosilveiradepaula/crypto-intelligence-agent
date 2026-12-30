@@ -178,6 +178,9 @@ def verify_reader_epoch(result):
 def preflight():
     require(os.getuid()==os.geteuid()==0,'root_required')
     require(os.uname().nodename=='srv1319424','wrong_host')
+    # git status must not rewrite the root-owned staged index with the
+    # broker's group-writable umask before the owner verifies the tree.
+    os.environ['GIT_OPTIONAL_LOCKS']='0'
     now=time.time_ns()//1_000_000; boot=boot_ms()
     require(STARTED<boot<=now,'post_claim_reboot_unverified')
     uptime=float(Path('/proc/uptime').read_text().split()[0])
