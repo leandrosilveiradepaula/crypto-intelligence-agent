@@ -361,7 +361,6 @@ class Provisional50PaperCycleTests(unittest.TestCase):
         self.assertEqual(counts["paper_risk_mark_coverage_missing"],1)
         detail=self.cycle.sanitized_report()["risk_diagnostics_d639"]
         self.assertEqual(detail["admission_held_mark_missing"],1)
-        self.assertTrue(self.cycle.consume_held_mark_snapshot_request())
         self.assertFalse(self.cycle.consume_held_mark_snapshot_request())
         self.assertEqual(detail["admission_full_replay_avoided"],0)
         self.assertEqual(self.cycle._router.monitored_symbols,frozenset({"ETHUSDT",second}))
@@ -400,7 +399,9 @@ class Provisional50PaperCycleTests(unittest.TestCase):
             self.assertEqual(send(stale(RECEIPT+1500,13)),"paper_entry_fill_risk_unavailable")
             self.assertEqual(read.call_count,1)
             self.assertEqual(self.cycle.sanitized_report()["pending_paper_open_count"],1)
-            self.assertEqual(send(ticker(at=RECEIPT+2000,seq=14)),
+            self.assertEqual(send(stale(RECEIPT+1600,14)),"paper_pending_mark_retry_deferred")
+            self.assertEqual(read.call_count,1)
+            self.assertEqual(send(ticker(at=RECEIPT+2000,seq=15)),
                              "paper_position_routed_for_continuous_held_monitor")
             self.assertEqual(read.call_count,2)
         report=self.cycle.sanitized_report()
@@ -411,6 +412,20 @@ class Provisional50PaperCycleTests(unittest.TestCase):
             self.assertEqual(report["risk_diagnostics_d639"][stage+"_full_replay_avoided"],1)
         self.assertNotIn("admission_candidate_mark_missing",report["event_counts"])
         self.assertFalse(report["orders_sent"])
+        self.assertFalse(self.cycle.consume_held_mark_snapshot_request())
+
+    def test_persistent_missing_marks_resnapshot_only_after_pending_open_finishes(self):
+        missing=("fill_held_mark_missing",)
+        self.cycle._pending["ETHUSDT"]="pending-id"
+        for _ in range(3):
+            self.cycle._count_risk_diagnostics(missing)
+            self.assertFalse(self.cycle.consume_held_mark_snapshot_request())
+        del self.cycle._pending["ETHUSDT"]
+        self.assertTrue(self.cycle.consume_held_mark_snapshot_request())
+        self.assertFalse(self.cycle.consume_held_mark_snapshot_request())
+        self.cycle._clear_mark_snapshot_request()
+        self.cycle._count_risk_diagnostics(missing)
+        self.assertFalse(self.cycle.consume_held_mark_snapshot_request())
 
     def test_d499_held_noncausal_quote_abstains_without_stopping_50_symbol_research(self):
         self.all_closes()
