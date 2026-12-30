@@ -283,11 +283,18 @@ def apply(expected_sha):
                 raw=call('/usr/sbin/runuser','-u',OWNER,'--',PY,'-I','-B',
                          str(script),'owner',timeout=3450)
                 owner_completed=True
-            except subprocess.CalledProcessError:
+            except subprocess.CalledProcessError as exc:
                 # runuser waited for the owner program; its nonzero exit is
                 # terminal, even though no capture success can be inferred.
                 owner_completed=True
-                raise
+                try:
+                    detail=json.loads(exc.stdout)
+                    status=detail.get('status') if type(detail) is dict else None
+                    if type(status) is not str or not re.fullmatch('[a-z0-9_]{1,100}',status):
+                        status='owner_failure_unclassified'
+                except (ValueError,TypeError):
+                    status='owner_failure_unclassified'
+                raise Stop('owner_capture_failed_'+status) from None
         finally:
             quiet_confirmed=owner_completed
             if not quiet_confirmed:
