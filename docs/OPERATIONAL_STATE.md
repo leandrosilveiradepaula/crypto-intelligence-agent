@@ -1,5 +1,12 @@
 # Estado operacional — D667 publicada; D666 e D669 importadas e verificadas no painel
 
+## 30/12/2026 UTC — motor PAPER ativo; evidência adicional N50
+
+O processo PAPER ativo foi lido pelo proprietário em `/opt/cia-paper-product/d675-paper-mark-repo`, commit `d8c6e01fcdee8351e4951b5a313730f2322fe793`; a VPS reiniciou e carregou a seleção sem nova intervenção. O último ciclo observado recebeu 50 fechamentos, armou uma entrada pendente e registrou zero recusas `paper_entry_fill_risk_unavailable` e zero ordens reais; não houve posição nova nesse ciclo, portanto não comprova a recuperação de marcas em todas as circunstâncias ou o ciclo de saída. Uma posição anterior recebeu cotações em ciclo posterior à inicialização. Não confundir com homologação completa.
+
+A VPS reiniciou em 30/12 depois da claim N50 de 21/12. Como cia-probe, readquirido o bloqueio da rotação e confirmados o ponteiro e a claim originais, sem GET, alterações ou ordens. Isso fornece limite superior para atividade anterior, não prova sua causa. A implementação de bloqueio está no checkout staged e nos testes, mas falta o orquestrador de captura e seleção/rollback; N50 permanece não recuperada. Sem novo agendamento.
+
+
 ## 30/12/2026 UTC — PAPER selecionado, ainda não ativo
 
 PR #902 integrada em `3d60880113f2500d60d8a8cc4acc3178ff9e2f89`, com CI aprovada. Motor `d8c6e01fcdee8351e4951b5a313730f2322fe793` e backup `57f0650729a396b8e2fb9f996a215f09963323eb` preparados e testados como owner; seleção coordenada `PAPER_SELECTION=PASS`, sem reinício e sem ordens reais. Recibo `selected_pending_rollover`: a unit aponta para a nova versão, mas o processo antigo permanece ativo. A revisão automática recusou o reinício imediato pelo intervalo sem acompanhamento das posições PAPER; não contornar. Validar PID, código carregado e nova sessão antes de declarar a correção funcional.
