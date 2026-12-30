@@ -75,6 +75,33 @@ class CoordinatorTests(unittest.TestCase):
             self.assertEqual(commands[-1],('start',m.SUP+'.timer'))
             self.assertFalse(ws.exists());self.assertFalse(rot.exists())
 
+    def test_success_enables_n50_before_disabling_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);commands=[]
+            proof=root/'proof';ws=root/'ws.conf';rot=root/'rot.conf'
+            values={'boot_ms':1,'progress_ms':2,'created_ms':3,'pointer':'p','claim':'c'}
+            def show(unit,key):
+                if key=='WorkingDirectory': return str(m.READER if unit==m.WS+'.service' else m.REPO)
+                if key=='MainPID': return '0'
+                if key=='UnitFileState': return 'disabled' if unit==m.N2+'.timer' else 'enabled'
+                if key=='ActiveState': return 'active' if unit in (m.WS+'.timer',m.ROT+'.timer') else 'inactive'
+                raise AssertionError(key)
+            result={'status':'n50_ws_epoch_rotation_complete','new_epoch_activated':True,
+                    'prior_rotation_claim_preserved':True,'orders_sent':False}
+            def call(*args,**kwargs):
+                return json.dumps(result) if args[0]=='/usr/sbin/runuser' else ''
+            with (patch.object(m,'verify_self',return_value=Path('/tmp/approved')),
+                  patch.object(m,'preflight',return_value=values),patch.object(m,'secure_parent'),
+                  patch.object(m,'PROOF',proof),patch.object(m,'DROP_WS',ws),patch.object(m,'DROP_ROT',rot),
+                  patch.object(m,'sysctl',side_effect=lambda *a:commands.append(a)),
+                  patch.object(m,'show',side_effect=show),patch.object(m,'call',side_effect=call),
+                  patch.object(m,'verify_reader_epoch')):
+                self.assertEqual(m.apply('a'*64),result)
+            self.assertLess(commands.index(('enable','--now',m.WS+'.timer',m.ROT+'.timer')),
+                            commands.index(('disable','--now',m.N2+'.timer')))
+            self.assertEqual(commands[-1],('start',m.SUP+'.timer'))
+            self.assertTrue(ws.exists() and rot.exists())
+
     def test_unconfirmed_owner_after_timeout_stops_fallback_and_supervisor(self):
         with tempfile.TemporaryDirectory() as directory:
             proof=Path(directory)/'proof';commands=[]
