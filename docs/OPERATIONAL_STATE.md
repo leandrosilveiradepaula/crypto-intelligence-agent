@@ -1,5 +1,9 @@
 # Estado operacional — D667 publicada; D666 e D669 importadas e verificadas no painel
 
+## 30/12/2026 UTC — recuperação N50 selecionada; primeiro fechamento pendente
+
+PR #903 integrada: o ranking público foi capturado (349 consultas), a claim anterior preservada e o novo leitor N50 validado e selecionado, sem ordens reais. O primeiro início encontrou o serviço REST antigo parado, mas ainda marcado pelo systemd como falho; o guard bloqueou o início WS e o fallback voltou. A marca de falha foi limpa após confirmar que não havia processo ativo; o mesmo guard passou, e os temporizadores N50 existentes foram reabilitados com fallback configurado. Nenhum fechamento pelo novo leitor foi comprovado ainda: observar o próximo fechamento natural e somente então medir a cobertura; 24 horas de continuidade não estão comprovadas. O PAPER permanece ativo e seu último ciclo observado tinha uma entrada simulada pendente, sem fill comprovado. Sem novas ordens reais ou agendamento.
+
 ## 30/12/2026 UTC — motor PAPER ativo; evidência adicional N50
 
 O processo PAPER ativo foi lido pelo proprietário em `/opt/cia-paper-product/d675-paper-mark-repo`, commit `d8c6e01fcdee8351e4951b5a313730f2322fe793`; a VPS reiniciou e carregou a seleção sem nova intervenção. O último ciclo observado recebeu 50 fechamentos, armou uma entrada pendente e registrou zero recusas `paper_entry_fill_risk_unavailable` e zero ordens reais; não houve posição nova nesse ciclo, portanto não comprova a recuperação de marcas em todas as circunstâncias ou o ciclo de saída. Uma posição anterior recebeu cotações em ciclo posterior à inicialização. Não confundir com homologação completa.
