@@ -13,9 +13,9 @@ import time
 from .bybit_public_ws_once import MAX_FRAME_BYTES, _bounded_json
 from .market_data import DataValidationError
 
-# Allow a bounded close burst across the cohort while the consumer commits
-# confirmed candles; keep the existing 10-second age and per-frame limits.
-CAPACITY = 1024
+# Preserve the deployed panel's bounded-summary contract. The validated
+# open-only filter prevents open bursts from consuming this FIFO capacity.
+CAPACITY = 256
 MAX_QUEUE_AGE_MS = 10_000
 POLL_SECONDS = 0.25
 
