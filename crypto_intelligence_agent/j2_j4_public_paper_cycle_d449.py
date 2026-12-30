@@ -63,6 +63,8 @@ _ORDER_FILE = "paper-orders.sqlite"
 _MAX_OPEN = 4096
 _MAX_COHORT = 50
 _MARK_RETRY_MS = 1_000
+_PENDING_MARK_RETRY_MS = 250
+_MARK_RESNAPSHOT_FAILURES = 3
 
 
 @dataclass(frozen=True)
@@ -260,6 +262,8 @@ class PublicPaperCycle:
         self._local_paper_positions = False  # only the durable dynamic builder opts in
         self._counts: dict[str, int] = {}
         self._risk_diagnostics: dict[str,int] = {}
+        self._mark_missing_streak = 0
+        self._pending_mark_retry_at_ms: dict[str, int] = {}
         self._held_mark_snapshot_requested = False
         # Reuse existing durable order/position files. A bare coordinator
         # never initializes an account, credentials, or N50 ranking service.
@@ -556,6 +560,8 @@ class PublicPaperCycle:
             # It may fill only after the explicit D448 latency and rechecks.
             pending_id = self._pending.get(quote.symbol)
             if pending_id is not None:
+                if quote.received_at_ms < self._pending_mark_retry_at_ms.get(quote.symbol, 0):
+                    return "paper_pending_mark_retry_deferred"
                 outcome = materialize_observed_paper_entry(
                     private_paper_directory=self._home,
                     intent_id=pending_id, quote=quote,
@@ -567,14 +573,20 @@ class PublicPaperCycle:
                 )
                 if outcome["status"] == "paper_position_routed_for_continuous_held_monitor":
                     del self._pending[quote.symbol]
+                    self._pending_mark_retry_at_ms.pop(quote.symbol, None)
+                    self._clear_mark_snapshot_request()
                     self._reload_held()
                     self._count("paper_position_created")
                 elif outcome["status"] == "paper_open_expired_cancelled":
                     del self._pending[quote.symbol]
+                    self._pending_mark_retry_at_ms.pop(quote.symbol, None)
                     self._count("paper_open_expired_cancelled")
                 else:
                     self._count(outcome["status"])
-                    self._count_risk_diagnostics(outcome.get("d639_risk_diagnostics",()))
+                    details = outcome.get("d639_risk_diagnostics",())
+                    self._count_risk_diagnostics(details)
+                    if any(k in details for k in ("fill_held_mark_missing", "fill_candidate_mark_missing")):
+                        self._pending_mark_retry_at_ms[quote.symbol] = quote.received_at_ms + _PENDING_MARK_RETRY_MS
                 return outcome["status"]
             if quote.symbol not in self._symbols:
                 return "held_only_quote_processed"
@@ -655,6 +667,7 @@ class PublicPaperCycle:
                         or contract.venue is not PaperVenue.BYBIT_V5):
                     raise DataValidationError("D449 forged public contract or PAPER risk")
                 self._count("paper_risk_observation_ready")
+                self._clear_mark_snapshot_request()
                 if risk.realized_loss_today_quote >= self._config.limits.max_realized_loss_today_quote:
                     self._count("paper_risk_daily_loss_limit_seen")
                 size = _effective_size(quote.mark_price, contract, self._config)
@@ -732,17 +745,32 @@ class PublicPaperCycle:
         if (type(keys) is not tuple or len(keys)!=len(set(keys))
                 or any(k not in D639_RISK_COUNTERS for k in keys)):
             raise DataValidationError("D639 unexpected risk diagnostic")
+        missing = False
         for key in keys:
             self._risk_diagnostics[key]=self._risk_diagnostics.get(key,0)+1
             if key in ("admission_held_mark_missing", "fill_held_mark_missing",
                        "admission_candidate_mark_missing", "fill_candidate_mark_missing"):
+                missing = True
+        if missing:
+            self._mark_missing_streak += 1
+            if self._mark_missing_streak >= _MARK_RESNAPSHOT_FAILURES:
                 self._held_mark_snapshot_requested = True
+
+    def _clear_mark_snapshot_request(self):
+        self._mark_missing_streak = 0
+        self._held_mark_snapshot_requested = False
 
     def consume_held_mark_snapshot_request(self):
         """Request a fresh public snapshot for missing marks, without altering positions."""
         with self._lock:
+            # Do not discard all healthy quotes while an OPEN is awaiting its
+            # fill. Keep the request and let the existing ticker session recover.
+            if self._pending:
+                return False
             requested = self._held_mark_snapshot_requested
             self._held_mark_snapshot_requested = False
+            if requested:
+                self._mark_missing_streak = 0
             return requested
 
     def sanitized_report(self) -> dict:
