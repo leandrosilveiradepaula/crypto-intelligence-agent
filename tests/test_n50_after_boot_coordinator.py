@@ -8,9 +8,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-spec=importlib.util.spec_from_file_location('after_boot',Path(__file__).resolve().parents[1]/
-                                         'deploy/vps/recover_n50_after_boot_once.py')
-m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+if os.name=='posix':
+    spec=importlib.util.spec_from_file_location('after_boot',Path(__file__).resolve().parents[1]/
+                                             'deploy/vps/recover_n50_after_boot_once.py')
+    m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+else:
+    m=None
 
 
 @unittest.skipUnless(os.name=='posix', 'requires POSIX owner locks and systemd')
@@ -66,6 +69,7 @@ class CoordinatorTests(unittest.TestCase):
                   patch.object(m,'preflight',return_value=values),patch.object(m,'secure_parent'),
                   patch.object(m,'PROOF',proof),patch.object(m,'DROP_WS',ws),patch.object(m,'DROP_ROT',rot),
                   patch.object(m,'sysctl',side_effect=ctl),patch.object(m,'show',side_effect=show),
+                  patch.object(m.time,'time_ns',return_value=600_000_000_000),
                   patch.object(m,'call',side_effect=call),patch.object(m,'verify_reader_epoch'),
                   patch.object(m,'history_is_quiet',return_value=True)):
                 with self.assertRaisesRegex(m.Stop,'simulated_disable_failure'):m.apply('a'*64)
@@ -95,6 +99,7 @@ class CoordinatorTests(unittest.TestCase):
                   patch.object(m,'PROOF',proof),patch.object(m,'DROP_WS',ws),patch.object(m,'DROP_ROT',rot),
                   patch.object(m,'sysctl',side_effect=lambda *a:commands.append(a)),
                   patch.object(m,'show',side_effect=show),patch.object(m,'call',side_effect=call),
+                  patch.object(m.time,'time_ns',return_value=600_000_000_000),
                   patch.object(m,'verify_reader_epoch')):
                 self.assertEqual(m.apply('a'*64),result)
             self.assertLess(commands.index(('enable','--now',m.WS+'.timer',m.ROT+'.timer')),
