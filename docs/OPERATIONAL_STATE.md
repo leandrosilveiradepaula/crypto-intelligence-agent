@@ -1,5 +1,12 @@
 # Estado operacional — D667 publicada; D666 e D669 importadas e verificadas no painel
 
+## 30/12/2026 UTC — PAPER selecionado, ainda não ativo
+
+PR #902 integrada em `3d60880113f2500d60d8a8cc4acc3178ff9e2f89`, com CI aprovada. Motor `d8c6e01fcdee8351e4951b5a313730f2322fe793` e backup `57f0650729a396b8e2fb9f996a215f09963323eb` preparados e testados como owner; seleção coordenada `PAPER_SELECTION=PASS`, sem reinício e sem ordens reais. Recibo `selected_pending_rollover`: a unit aponta para a nova versão, mas o processo antigo permanece ativo. A revisão automática recusou o reinício imediato pelo intervalo sem acompanhamento das posições PAPER; não contornar. Validar PID, código carregado e nova sessão antes de declarar a correção funcional.
+
+N50: prova por bloqueio readquirido preparada e testada offline; falta orquestração, seleção do leitor e recuperação real. Claim original preservada; sem novas ordens ou coleta nesta etapa.
+
+
 Atualização: 15/12/2026. Repositório `leandrosilveiradepaula/crypto-intelligence-agent`. Jornada J3/J5; execução/integração #877, achados #809. PR #885 concluiu D669; PR #886 integrou o importador D671 em `cd792004cfb57d2b429664fefa0cf38a6e800135`, árvore `2a19403b92db3a0d729a450243c46c80481ef9c9`. CI pós-merge 49606485524 e browser 49606485558 foram confirmadas completed/success na retomada anterior. O novo registro documental não altera código, workflow ou runtime; seu SHA e validação devem ser conferidos no GitHub, sem herdar CI de outro commit.
 
 O estado anterior está preservado byte a byte em [OPERATIONAL_STATE_PRE_D667_PUBLICATION_20261215.md](OPERATIONAL_STATE_PRE_D667_PUBLICATION_20261215.md), blob `a696a2579351ece6f2c3b0a214742bc46387a7d6`. Históricos, resultados negativos e divergências anteriores permanecem intactos. Evidências completas desta entrega: [D667_D671_PUBLICATION_IMPORT_20261215.md](D667_D671_PUBLICATION_IMPORT_20261215.md).
