@@ -361,6 +361,8 @@ class Provisional50PaperCycleTests(unittest.TestCase):
         self.assertEqual(counts["paper_risk_mark_coverage_missing"],1)
         detail=self.cycle.sanitized_report()["risk_diagnostics_d639"]
         self.assertEqual(detail["admission_held_mark_missing"],1)
+        self.assertTrue(self.cycle.consume_held_mark_snapshot_request())
+        self.assertFalse(self.cycle.consume_held_mark_snapshot_request())
         self.assertEqual(detail["admission_full_replay_avoided"],0)
         self.assertEqual(self.cycle._router.monitored_symbols,frozenset({"ETHUSDT",second}))
         self.assertEqual(self.cycle._router._last["ETHUSDT"],retained)

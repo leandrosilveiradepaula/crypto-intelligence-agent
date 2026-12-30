@@ -117,6 +117,8 @@ class RecoveryTests(TestCase):
             recovery.create_snapshot(profile_home=profile,evidence_home=evidence,state_home=state,destination=dst)
 
     def test_only_reviewed_runtime_pairs_can_be_backed_up(self):
+        self.assertEqual(recovery.RUNTIME_PAIRS[recovery.REFRESH_MARK_MOTOR],
+                         (recovery.RETURN_PANEL, "d675-paper-mark-repo", recovery.RETURN_PANEL_NAME))
         self.assertEqual(recovery.RUNTIME_PAIRS[recovery.MOTOR_PIN][0],recovery.PANEL_PIN)
         self.assertEqual(recovery.RUNTIME_PAIRS[recovery.SUCCESSOR_MOTOR][0],recovery.SUCCESSOR_PANEL)
         with self.assertRaises(DataValidationError):
