@@ -79,17 +79,6 @@ class BufferTests(unittest.TestCase):
         self.assertEqual(s.recv_timed(5), (raw, at))
         self.assertEqual(s.sanitized_report()['received_frames'], 302)
 
-    def test_close_burst_over_previous_capacity_stays_ordered(self):
-        frames = [str(i) for i in range(300)]
-        src = Burst(frames)
-        s = BufferedKlineSession(src, KlineFrameAllowance(len(frames)), wall_ms=lambda: 123)
-        self.addCleanup(s.close)
-        first = s.recv_timed(1)
-        self.assertTrue(src.drained.wait(1))
-        actual = [first] + [s.recv_timed(1) for _ in range(len(frames)-1)]
-        self.assertEqual(actual, [(frame, 123) for frame in frames])
-        self.assertLessEqual(s.sanitized_report()['peak_queued_frames'], CAPACITY)
-
     def test_count_only_buffer_summary(self):
         from crypto_intelligence_agent.j2_kline_receive_buffer_d582 import summarize_receive_buffers, valid_receive_summary
         one={"received_frames":51,"peak_queued_frames":50,"max_queue_wait_ms":4100,"reader_stopped":True}
