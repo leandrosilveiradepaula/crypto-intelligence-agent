@@ -359,6 +359,18 @@ def apply(expected_sha):
         sysctl('disable','--now',N2+'.timer')
         require(show(N2+'.timer','ActiveState')=='inactive'
                 and show(N2+'.timer','UnitFileState')=='disabled', 'fallback_not_quiesced')
+        # A stopped unit may retain an old systemd failure marker. The WS
+        # preflight requires inactive, so clear only that marker after proving
+        # the process is gone, then execute the exact installed guard.
+        require(show(N2+'.service','MainPID')=='0'
+                and show(N2+'.service','ActiveState') in ('inactive','failed'),
+                'fallback_service_not_quiesced')
+        sysctl('reset-failed',N2+'.service')
+        code=("import sys;sys.path.insert(0,sys.argv[1]);"
+              "from scripts.preflight_j1_n50_ws_systemd import main;"
+              "sys.exit(main(['--require-old-collectors-quiesced']))")
+        call('/usr/sbin/runuser','-u',OWNER,'--',PY,'-I','-B','-c',code,
+             str(READER),timeout=30)
         n50_selected=True
         return result
     finally:
