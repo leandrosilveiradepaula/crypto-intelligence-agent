@@ -230,6 +230,43 @@ class DurablePaperRiskTests(unittest.TestCase):
         with self.assertRaises(DataGapError):
             self.source(fresh)
 
+    def test_known_missing_held_mark_skips_replay_but_never_authorizes(self):
+        from unittest.mock import patch
+        intent_id = self.open_pending()
+        held = self.simulate_fill(intent_id)
+        self.source.observe_public_quote(held)
+        self.source.inspect(held)  # validated inventory seeds a negative-only hint
+        self.source.reset_market_session()
+        candidate = replace(held, symbol='ETHUSDT',
+                            exchange_at_ms=held.exchange_at_ms+1000,
+                            received_at_ms=held.received_at_ms+1000,
+                            cross_sequence=held.cross_sequence+1)
+        self.source.observe_public_quote(candidate)
+        original = self.source._read_local
+        with patch.object(self.source, '_read_local', wraps=original) as read:
+            with self.assertRaises(PaperRiskUnavailable) as exc:
+                self.source(candidate)
+            self.assertEqual(exc.exception.mark_detail, 'held_mark_missing')
+            read.assert_not_called()
+            # A changed journal invalidates the hint: the full replay is
+            # mandatory, even when the earlier negative looked conclusive.
+            before = self.position_file.stat().st_mtime_ns
+            os.utime(self.position_file, ns=(before+1_000_000, before+1_000_000))
+            with self.assertRaises(PaperRiskUnavailable):
+                self.source(candidate)
+            read.assert_called_once_with(candidate)
+
+    def test_fresh_held_mark_still_requires_complete_risk_replay(self):
+        from unittest.mock import patch
+        intent_id = self.open_pending()
+        held = self.simulate_fill(intent_id)
+        self.source.observe_public_quote(held)
+        self.source.inspect(held)
+        with patch.object(self.source, '_read_local', wraps=self.source._read_local) as read:
+            with self.assertRaises(DataGapError):
+                self.source(held)  # local PnL remains unavailable; no shortcut
+            read.assert_called_once_with(held)
+
     def test_d639_diagnostic_schema_never_includes_provider_text(self):
         from crypto_intelligence_agent.j4_durable_paper_risk_d452 import (
             D639_RISK_COUNTERS,bounded_risk_diagnostics,

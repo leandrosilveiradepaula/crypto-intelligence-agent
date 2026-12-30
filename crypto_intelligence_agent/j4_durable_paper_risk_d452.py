@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_CEILING, localcontext
 import os
+import stat
 from pathlib import Path
 import threading
 
@@ -163,6 +164,47 @@ class DurablePaperRiskSource:
         self._quotes: dict[str, BybitTickerQuote] = {}
         self._lock = threading.RLock()
         self._ticker_book: BybitPublicTickerBook | None = None
+        self._held_hint_symbols: frozenset[str] = frozenset()
+        self._held_hint_signature = None
+        self._held_hint_at_ms = None
+
+    def _position_source_signature(self):
+        """Cheap change detector only; never evidence for an affirmative risk decision."""
+        try:
+            result = []
+            for path in (self._position_path, Path(str(self._position_path) + '-wal')):
+                try:
+                    item = path.lstat()
+                except FileNotFoundError:
+                    if path == self._position_path:
+                        return None
+                    result.append(None)
+                    continue
+                if (not stat.S_ISREG(item.st_mode) or item.st_uid != os.geteuid()
+                        or item.st_nlink != 1 or stat.S_IMODE(item.st_mode) & 0o077):
+                    return None
+                result.append((item.st_dev, item.st_ino, item.st_size,
+                               item.st_mtime_ns, item.st_ctime_ns))
+            return tuple(result)
+        except (OSError, ValueError):
+            return None
+
+    def _reject_known_missing_held_mark(self, quote):
+        """Skip replay only for a known negative; fresh marks still replay fully."""
+        now = quote.received_at_ms
+        if (self._held_hint_at_ms is None or not self._held_hint_symbols
+                or not 0 <= now-self._held_hint_at_ms <= self._limit
+                or self._held_hint_signature is None
+                or self._position_source_signature() != self._held_hint_signature):
+            return
+        for symbol in self._held_hint_symbols:
+            current = self._quotes.get(symbol)
+            if (current is None or current.received_at_ms > now
+                    or now-current.exchange_at_ms > self._limit
+                    or now-current.received_at_ms > self._limit
+                    or self._admission_mark_clock(current, as_of_ms=now) is None):
+                raise PaperRiskUnavailable('paper_risk_mark_coverage_missing',
+                                           mark_detail='held_mark_missing')
 
     def bind_ticker_book(self, book: BybitPublicTickerBook) -> None:
         """Bind the exact acknowledged lease book; no persisted or external state."""
@@ -221,6 +263,7 @@ class DurablePaperRiskSource:
     def _read_local(self, quote: BybitTickerQuote, *,
                     fill_intent: PaperOrderIntent | None = None) -> DurablePaperRiskSnapshot:
         now = quote.received_at_ms
+        held_hint_signature = self._position_source_signature()
         cashflow = Decimal(0) if self._conditional_daily_loss else None
         traces=[] if self._portfolio_budget is not None else None
         trace_available=True
@@ -383,6 +426,16 @@ class DurablePaperRiskSource:
                         marks_good=False
                         if mark_detail is None:
                             mark_detail="portfolio_reference_unavailable"
+            if (held_hint_signature is not None and
+                    held_hint_signature == self._position_source_signature()):
+                self._held_hint_symbols = frozenset(
+                    p.symbol for p in positions if p.confirmed_remaining_units > 0)
+                self._held_hint_signature = held_hint_signature
+                self._held_hint_at_ms = now
+            else:
+                self._held_hint_symbols = frozenset()
+                self._held_hint_signature = None
+                self._held_hint_at_ms = None
             return DurablePaperRiskSnapshot(
                 symbol_exposure_quote=symbol_total,
                 portfolio_exposure_quote=portfolio,
@@ -508,6 +561,7 @@ class DurablePaperRiskSource:
             if self._quotes.get(quote.symbol)!=quote:
                 raise DataGapError("D452 no current post-ACK public ticker for risk")
             self._require_candidate_mark_for_admission(quote)
+            self._reject_known_missing_held_mark(quote)
             return self._observation(quote,self._read_local(quote))
 
     def for_pending_fill(self, quote: BybitTickerQuote,
@@ -523,6 +577,7 @@ class DurablePaperRiskSource:
                     or intent.venue is not PaperVenue.BYBIT_V5):
                 raise DataValidationError("D570 fill risk must match local PAPER quote")
             self._require_candidate_mark_for_admission(quote)
+            self._reject_known_missing_held_mark(quote)
             state = self._read_local(quote, fill_intent=intent)
             return self._observation(quote, state)
 
