@@ -411,6 +411,8 @@ class Provisional50PaperCycleTests(unittest.TestCase):
             self.assertEqual(report["risk_diagnostics_d639"][stage+"_full_replay_avoided"],1)
         self.assertNotIn("admission_candidate_mark_missing",report["event_counts"])
         self.assertFalse(report["orders_sent"])
+        self.assertTrue(self.cycle.consume_held_mark_snapshot_request())
+        self.assertFalse(self.cycle.consume_held_mark_snapshot_request())
 
     def test_d499_held_noncausal_quote_abstains_without_stopping_50_symbol_research(self):
         self.all_closes()
