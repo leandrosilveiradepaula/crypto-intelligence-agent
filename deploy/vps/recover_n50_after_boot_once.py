@@ -198,9 +198,21 @@ def preflight():
                 'fallback_or_supervisor_not_active')
     require(n2_next_ms()>((now//3_600_000+1)*3_600_000),
             'fallback_timer_may_overlap')
+    require(show(N2+'.timer','Persistent')=='no'
+            and show(N2+'.timer','AccuracyUSec')=='1s'
+            and show(N2+'.timer','RandomizedDelayUSec')=='0'
+            and show(N2+'.timer','TimersCalendar').startswith(
+                '{ OnCalendar=*-*-* *:02:00 UTC ; next_elapse='),
+            'fallback_timer_contract_changed')
     for timer in (WS+'.timer',ROT+'.timer'):
         require(show(timer,'ActiveState')=='inactive' and show(timer,'UnitFileState')=='disabled',
                 'n50_already_selected')
+    for timer,calendar in ((WS+'.timer','*-*-* *:59:30 UTC'),
+                           (ROT+'.timer','*-*-* *:01:15 UTC')):
+        require(show(timer,'Persistent')=='no' and show(timer,'AccuracyUSec')=='1s'
+                and show(timer,'RandomizedDelayUSec')=='0'
+                and show(timer,'TimersCalendar')=='{ OnCalendar='+calendar+' ; next_elapse=(null) }',
+                'n50_timer_contract_changed')
     for service in (N2+'.service',SUP+'.service',WS+'.service',ROT+'.service',
                     'cia-j1-n50-managed.service'):
         require(show(service,'ActiveState') in ('inactive','failed') and show(service,'MainPID')=='0',
@@ -320,6 +332,9 @@ def apply(expected_sha):
                 and result.get('prior_rotation_claim_preserved') is True
                 and result.get('orders_sent') is False,'capture_not_confirmed')
         verify_reader_epoch(result)
+        # Leave at least one minute before the existing 59:30 WS timer.
+        require(time.time_ns()//1_000_000%3_600_000 < 3_510_000,
+                'cutover_too_close_to_ws_timer')
         # Select the two v2 readers before starting their existing timers.
         for path,target in ((DROP_WS,READER),(DROP_ROT,REPO)):
             secure_parent(path)
