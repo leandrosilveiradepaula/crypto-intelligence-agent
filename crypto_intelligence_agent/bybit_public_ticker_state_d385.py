@@ -23,9 +23,9 @@ MAX_MONITORED = 100
 MAX_EVENT_LAG_MS = 30_000
 MAX_CLOCK_SKEW_MS = 5_000
 MAX_QUOTE_AGE_MS = 3_000
-# A fresh ordered delta on the same ACKed socket can confirm unchanged
-# fields after short silence. Longer silence still requires a new snapshot.
-MAX_MARK_SILENCE_MS = 20_000
+# A fresh ordered delta on the same ACKed socket confirms unchanged fields
+# for the duration of one bounded public lease. Silence alone never does.
+MAX_MARK_SILENCE_MS = 3_600_000
 MAX_UTC_MS = 4_102_444_800_000
 SOURCE = "bybit_v5_public_linear_ticker_unverified"
 _REQUIRED = (
