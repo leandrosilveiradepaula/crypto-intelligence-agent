@@ -82,11 +82,19 @@ class BybitTickerStateD385Tests(unittest.TestCase):
         self.assertIsNone(b.confirmed_unchanged_mark_clock(
             restored, at_ms=restored.received_at_ms, max_age_ms=3000))
 
-    def test_long_silence_or_delayed_delta_never_renews_mark(self):
+    def test_long_same_session_silence_requires_a_fresh_ordered_delta(self):
         b = book()
         b.ingest(ticker(ts=NOW-100), received_at_ms=NOW)
         late = b.ingest(ticker(kind='delta', cs=11, ts=NOW+21000,
                                bid1Price='99.9'), received_at_ms=NOW+21010)
+        self.assertEqual(b.confirmed_unchanged_mark_clock(
+            late, at_ms=late.received_at_ms, max_age_ms=3000), late.exchange_at_ms)
+        self.assertIsNone(b.confirmed_unchanged_mark_clock(
+            late, at_ms=late.received_at_ms+3001, max_age_ms=3000))
+        b = book()
+        b.ingest(ticker(ts=NOW-100), received_at_ms=NOW)
+        late = b.ingest(ticker(kind='delta', cs=11, ts=NOW+3600001,
+                               bid1Price='99.9'), received_at_ms=NOW+3600010)
         self.assertIsNone(b.confirmed_unchanged_mark_clock(
             late, at_ms=late.received_at_ms, max_age_ms=3000))
         b = book()
