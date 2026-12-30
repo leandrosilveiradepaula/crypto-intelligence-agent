@@ -292,9 +292,15 @@ def apply(expected_sha):
                     status=detail.get('status') if type(detail) is dict else None
                     if type(status) is not str or not re.fullmatch('[a-z0-9_]{1,100}',status):
                         status='owner_failure_unclassified'
+                    reason=detail.get('reason') if type(detail) is dict else None
+                    if reason is None and type(detail) is dict:
+                        reason=detail.get('rank_failure_category')
+                    if type(reason) is not str or not re.fullmatch('[A-Za-z0-9_]{1,100}',reason):
+                        reason='not_reported'
                 except (ValueError,TypeError):
                     status='owner_failure_unclassified'
-                raise Stop('owner_capture_failed_'+status) from None
+                    reason='not_reported'
+                raise Stop('owner_capture_failed_'+status+'_'+reason) from None
         finally:
             quiet_confirmed=owner_completed
             if not quiet_confirmed:
