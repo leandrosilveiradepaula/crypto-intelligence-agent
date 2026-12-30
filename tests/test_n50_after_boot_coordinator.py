@@ -104,6 +104,7 @@ class CoordinatorTests(unittest.TestCase):
                 self.assertEqual(m.apply('a'*64),result)
             self.assertLess(commands.index(('enable','--now',m.WS+'.timer',m.ROT+'.timer')),
                             commands.index(('disable','--now',m.N2+'.timer')))
+            self.assertIn(('reset-failed',m.N2+'.service'),commands)
             self.assertEqual(commands[-1],('start',m.SUP+'.timer'))
             self.assertTrue(ws.exists() and rot.exists())
 
@@ -123,6 +124,37 @@ class CoordinatorTests(unittest.TestCase):
             self.assertIn(('stop',m.N2+'.timer'),commands)
             self.assertNotIn(('start',m.SUP+'.timer'),commands)
             self.assertNotIn(('enable','--now',m.N2+'.timer'),commands)
+
+    def test_guard_failure_after_reset_restores_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);commands=[];calls=[]
+            result={'status':'n50_ws_epoch_rotation_complete','new_epoch_activated':True,
+                    'prior_rotation_claim_preserved':True,'orders_sent':False}
+            def show(unit,key):
+                if key=='WorkingDirectory': return str(m.READER if unit==m.WS+'.service' else m.REPO)
+                if key=='MainPID': return '0'
+                if key=='UnitFileState': return 'disabled' if unit==m.N2+'.timer' else 'enabled'
+                if key=='ActiveState': return 'active' if unit in (m.WS+'.timer',m.ROT+'.timer') else 'inactive'
+                raise AssertionError(key)
+            def call(*args,**kwargs):
+                if args[0]=='/usr/sbin/runuser':
+                    calls.append(args)
+                    if len(calls)==1: return json.dumps(result)
+                    raise subprocess.CalledProcessError(65,args)
+                return ''
+            with (patch.object(m,'verify_self',return_value=Path('/tmp/approved')),
+                  patch.object(m,'preflight',return_value={'created_ms':3}),
+                  patch.object(m,'secure_parent'),patch.object(m,'PROOF',root/'proof'),
+                  patch.object(m,'DROP_WS',root/'ws'),patch.object(m,'DROP_ROT',root/'rot'),
+                  patch.object(m,'sysctl',side_effect=lambda *a:commands.append(a)),
+                  patch.object(m,'show',side_effect=show),patch.object(m,'call',side_effect=call),
+                  patch.object(m.time,'time_ns',return_value=600_000_000_000),
+                  patch.object(m,'verify_reader_epoch')):
+                with self.assertRaises(subprocess.CalledProcessError): m.apply('a'*64)
+            self.assertIn(('reset-failed',m.N2+'.service'),commands)
+            self.assertLess(commands.index(('stop',m.ROT+'.service',m.WS+'.service')),
+                            commands.index(('enable','--now',m.N2+'.timer')))
+            self.assertEqual(commands[-1],('start',m.SUP+'.timer'))
 
 
 if __name__=='__main__': unittest.main()
