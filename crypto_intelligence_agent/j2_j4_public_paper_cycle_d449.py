@@ -734,11 +734,12 @@ class PublicPaperCycle:
             raise DataValidationError("D639 unexpected risk diagnostic")
         for key in keys:
             self._risk_diagnostics[key]=self._risk_diagnostics.get(key,0)+1
-            if key in ("admission_held_mark_missing", "fill_held_mark_missing"):
+            if key in ("admission_held_mark_missing", "fill_held_mark_missing",
+                       "admission_candidate_mark_missing", "fill_candidate_mark_missing"):
                 self._held_mark_snapshot_requested = True
 
     def consume_held_mark_snapshot_request(self):
-        """Request a fresh public snapshot without altering positions or marks."""
+        """Request a fresh public snapshot for missing marks, without altering positions."""
         with self._lock:
             requested = self._held_mark_snapshot_requested
             self._held_mark_snapshot_requested = False
