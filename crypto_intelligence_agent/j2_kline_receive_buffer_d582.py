@@ -10,12 +10,33 @@ import math
 import threading
 import time
 
-from .bybit_public_ws_once import MAX_FRAME_BYTES
+from .bybit_public_ws_once import MAX_FRAME_BYTES, _bounded_json
 from .market_data import DataValidationError
 
-CAPACITY = 256
+# Allow a bounded close burst across the cohort while the consumer commits
+# confirmed candles; keep the existing 10-second age and per-frame limits.
+CAPACITY = 1024
 MAX_QUEUE_AGE_MS = 10_000
 POLL_SECONDS = 0.25
+
+
+def discard_valid_open_only(raw, received_ms, *, scope, journal):
+    """Validate an open-only update fully before omitting it from the FIFO.
+
+    ACKs, heartbeats, mixed frames, and confirmed candles stay in the FIFO.
+    A malformed open update raises rather than silently hiding bad data.
+    """
+    payload = _bounded_json(raw)
+    rows = payload.get('data')
+    if not (type(rows) is list and rows and
+            all(type(row) is dict and row.get('confirm') is False for row in rows)):
+        return False
+    from .bybit_ws_offline_pipeline import ingest_offline_ws_batch
+    result = ingest_offline_ws_batch(frames=((raw, received_ms),), scope=scope,
+                                     journal=journal, require_ack=False)
+    if result.appended or result.identical_replays:
+        raise DataValidationError('D582 open-only filter unexpectedly wrote a candle')
+    return True
 
 
 class KlineFrameAllowance:
@@ -43,12 +64,15 @@ class BufferedKlineSession:
     No injected clocks are used by the real D450 factory. The optional clock
     is a test seam and never changes transport timestamps to match a candle.
     """
-    def __init__(self, source, allowance, *, wall_ms=None):
+    def __init__(self, source, allowance, *, wall_ms=None, discard_open=None):
         if type(allowance) is not KlineFrameAllowance:
             raise DataValidationError("D582 typed allowance required")
+        if discard_open is not None and not callable(discard_open):
+            raise DataValidationError("D582 invalid open-only filter")
         self._source = source
         self._allowance = allowance
         self._wall = wall_ms if wall_ms is not None else lambda: time.time_ns() // 1_000_000
+        self._discard_open = discard_open
         self._condition = threading.Condition()
         self._queue = deque()
         self._thread = None
@@ -84,14 +108,20 @@ class BufferedKlineSession:
                 mono = time.monotonic_ns()
                 at = self._wall()
                 self._allowance.consume()
+                if (type(raw) not in (str, bytes) or not 1 <= len(raw) <= MAX_FRAME_BYTES
+                        or type(at) is not int or at <= 0):
+                    with self._condition:
+                        self._fail_locked("D582 invalid buffered frame")
+                    return
+                discard = self._discard_open is not None and self._discard_open(raw, at)
+                if type(discard) is not bool:
+                    raise DataValidationError("D582 invalid open-only filter result")
                 with self._condition:
                     self._received += 1
                     if self._closed:
                         return
-                    if (type(raw) not in (str, bytes) or not 1 <= len(raw) <= MAX_FRAME_BYTES
-                            or type(at) is not int or at <= 0):
-                        self._fail_locked("D582 invalid buffered frame")
-                        return
+                    if discard:
+                        continue
                     if len(self._queue) >= CAPACITY:
                         self._fail_locked("D582 receive buffer overflow")
                         return
