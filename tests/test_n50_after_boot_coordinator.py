@@ -40,7 +40,7 @@ class CoordinatorTests(unittest.TestCase):
                   patch.object(m,'sysctl',side_effect=lambda *a:commands.append(a)),
                   patch.object(m,'show',return_value='inactive'),patch.object(m,'call',side_effect=fail),
                   patch.object(m,'history_is_quiet',return_value=True)):
-                with self.assertRaises(subprocess.CalledProcessError): m.apply('a'*64)
+                with self.assertRaisesRegex(m.Stop,'owner_capture_failed_'): m.apply('a'*64)
             self.assertEqual(commands,[('stop',m.SUP+'.timer'),('start',m.SUP+'.timer')])
 
     def test_cutover_failure_stops_new_collectors_before_restoring_n2(self):
