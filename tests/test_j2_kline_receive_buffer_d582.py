@@ -145,6 +145,19 @@ class BufferTests(unittest.TestCase):
             with self.assertRaisesRegex(DataValidationError, "buffer expired"):
                 s.recv_timed(1)
 
+    def test_closed_frame_survives_processing_backlog_without_changing_receipt(self):
+        src = Burst(["one", "two"])
+        s = BufferedKlineSession(src, KlineFrameAllowance(2), wall_ms=lambda: 123456)
+        self.addCleanup(s.close)
+        self.assertEqual(s.recv_timed(1), ("one", 123456))
+        self.assertTrue(src.drained.wait(1))
+        until = time.monotonic()+1
+        while s.sanitized_report()["received_frames"] < 2 and time.monotonic() < until:
+            time.sleep(0.001)
+        with patch("crypto_intelligence_agent.j2_kline_receive_buffer_d582.time.monotonic_ns",
+                   return_value=time.monotonic_ns()+30_000_000_000):
+            self.assertEqual(s.recv_timed(1), ("two", 123456))
+
     def test_transport_failure_is_explicit_and_reader_stops(self):
         trigger = threading.Event()
         class Broken(Burst):
