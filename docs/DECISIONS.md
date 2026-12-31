@@ -1,5 +1,14 @@
 # Decisões do produto
 
+## Condução ágil com entrega comprovada — decisão do PO (30/12/2026)
+
+- Priorizar a solução utilizável: investigar apenas o suficiente para agir, implementar e levar a correção até a instalação e validação possíveis dentro da autorização existente. Não transformar uma jornada em sequência de microtarefas ou diagnósticos sem entrega.
+- Executar somente os testes e verificações proporcionais ao risco e necessários para a mudança. Depois que passarem, não repetir por rotina; ampliar ou repetir apenas diante de mudança, falha ou dúvida concreta. Não substituir correção por testes ou CI.
+- Agrupar leituras e verificações independentes, reaproveitar evidências atuais e evitar consultas, revisões e relatórios de status repetidos. Atualizações devem informar descobertas, decisões ou bloqueios relevantes, sem narrar cada espera.
+- Quando uma validação depender de fechamento ou outro evento futuro, identificar a hora e concluir antes o trabalho independente. Acompanhar de fato quando solicitado, sem criar agendamento proibido e sem simular trabalho após o fim da sessão.
+- Distinguir tempo de espera externo de trabalho efetivo. Não atribuir duração, consumo de tokens, saldo ou causa de erro sem dados verificáveis. Informar o resultado, o que falta e qualquer bloqueio real, sem exigir novo “prossiga”.
+- Manter os limites já autorizados: preservar dados e posições, não enviar ordens reais sem autorização específica e não divulgar informações operacionais privadas no repositório público.
+
 ## D666 — retorno e continuidade de lucro 3X (12/12/2026)
 
 PO: sem stop inicial/posterior na variante nova; sem encerrar no equilíbrio, usar parciais normais após recalcular preço médio. Banca é configurável, não obrigação de pesquisa; modo não vinculante mede PnL sem saldo fictício e sem limite de conta arbitrário, mantém exposição/capital requerido como diagnóstico secundário e não representa execução real. Preservar modos antigos. Reforço único e rearmar porções sobre saldo pós-reforço são hipóteses técnicas documentadas. Ver #877 e docs/J3_RECOVERY_RETURN_D666.md.
