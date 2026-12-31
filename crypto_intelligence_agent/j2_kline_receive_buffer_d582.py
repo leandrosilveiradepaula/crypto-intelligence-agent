@@ -32,8 +32,19 @@ def discard_valid_open_only(raw, received_ms, *, scope, journal):
             all(type(row) is dict and row.get('confirm') is False for row in rows)):
         return False
     from .bybit_ws_offline_pipeline import ingest_offline_ws_batch
-    result = ingest_offline_ws_batch(frames=((raw, received_ms),), scope=scope,
-                                     journal=journal, require_ack=False)
+    try:
+        result = ingest_offline_ws_batch(frames=((raw, received_ms),), scope=scope,
+                                         journal=journal, require_ack=False)
+    except DataValidationError as error:
+        if str(error) != "offline WS batch server clock invalid":
+            raise
+        from .j1_n50_ws_temporal_quarantine import classify_non_evidence_server_clock_frame
+        # An open-only frame with bounded provider clock skew is not evidence.
+        # Discard it only after the existing strict structural/member checks.
+        if classify_non_evidence_server_clock_frame(
+                payload, scope=scope, received_at_ms=received_ms) is not None:
+            return True
+        raise
     if result.appended or result.identical_replays:
         raise DataValidationError('D582 open-only filter unexpectedly wrote a candle')
     return True
