@@ -57,6 +57,12 @@ class BufferTests(unittest.TestCase):
         self.assertTrue(discard_valid_open_only(opened, at, scope=scope, journal=journal))
         self.assertFalse(discard_valid_open_only(raw, at, scope=scope, journal=journal))
         self.assertFalse(discard_valid_open_only(ack(), at, scope=scope, journal=journal))
+        payload['ts'] = at + 500
+        self.assertTrue(discard_valid_open_only(json.dumps(payload), at, scope=scope, journal=journal))
+        payload['ts'] = at + 1001
+        with self.assertRaises(DataValidationError):
+            discard_valid_open_only(json.dumps(payload), at, scope=scope, journal=journal)
+        payload['ts'] = at - 1000
         payload['data'][0]['interval'] = '5'
         with self.assertRaises(DataValidationError):
             discard_valid_open_only(json.dumps(payload), at, scope=scope, journal=journal)
@@ -190,6 +196,30 @@ class BufferTests(unittest.TestCase):
             self.assertEqual(out.closed_events_appended,1)
             self.assertEqual(callbacks,[(second,RECEIPT)])
             self.assertTrue(s.sanitized_report()["reader_stopped"])
+
+    def test_fast_filter_defers_invalid_open_frame_to_ack_aware_consumer(self):
+        scope, symbols = scope_and_symbols()
+        closed, at = frame(symbols[0], 24)
+        row = json.loads(closed)
+        row["data"][0]["confirm"] = False
+        row["data"][0]["interval"] = "5"
+        invalid_open = json.dumps(row)
+        for pre_ack in (True, False):
+            with self.subTest(pre_ack=pre_ack), tempfile.TemporaryDirectory() as root:
+                journal = SQLiteOfflineClosedStreamJournal.create(Path(root)/"closed.sqlite")
+                frames = ([invalid_open, ack(), closed] if pre_ack
+                          else [ack(), invalid_open, closed])
+                s = BufferedKlineSession(Burst(frames), KlineFrameAllowance(3),
+                    wall_ms=lambda: at, discard_open=lambda raw, received:
+                        discard_valid_open_only(raw, received, scope=scope, journal=journal))
+                out = supervise_ws_research(session_factory=lambda: s, scope=scope, journal=journal,
+                    budget=WSRunBudget(max_sessions=1, max_frames=3, max_seconds=5))
+                if pre_ack:
+                    self.assertEqual(out.preack_frames_discarded, 1)
+                    self.assertEqual(out.closed_events_appended, 1)
+                else:
+                    self.assertEqual(out.closed_events_appended, 0)
+                    self.assertEqual(out.failure_category, "ws_open_candle_clock_invalid")
 
     def test_50_closes_survive_slow_serial_processing_with_exact_receipts(self):
         """Deterministic lag reproduction: +100ms after each durable callback."""
