@@ -113,7 +113,14 @@ class BufferedKlineSession:
                     with self._condition:
                         self._fail_locked("D582 invalid buffered frame")
                     return
-                discard = self._discard_open is not None and self._discard_open(raw, at)
+                try:
+                    discard = self._discard_open is not None and self._discard_open(raw, at)
+                except DataValidationError:
+                    # The optimization runs before the consumer knows whether
+                    # subscribe was acknowledged. Preserve ordering and let
+                    # the authoritative supervisor quarantine pre-ACK data
+                    # or reject malformed post-ACK frames with its own reason.
+                    discard = False
                 if type(discard) is not bool:
                     raise DataValidationError("D582 invalid open-only filter result")
                 with self._condition:
