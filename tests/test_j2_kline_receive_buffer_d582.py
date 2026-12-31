@@ -57,6 +57,12 @@ class BufferTests(unittest.TestCase):
         self.assertTrue(discard_valid_open_only(opened, at, scope=scope, journal=journal))
         self.assertFalse(discard_valid_open_only(raw, at, scope=scope, journal=journal))
         self.assertFalse(discard_valid_open_only(ack(), at, scope=scope, journal=journal))
+        payload['ts'] = at + 500
+        self.assertTrue(discard_valid_open_only(json.dumps(payload), at, scope=scope, journal=journal))
+        payload['ts'] = at + 1001
+        with self.assertRaises(DataValidationError):
+            discard_valid_open_only(json.dumps(payload), at, scope=scope, journal=journal)
+        payload['ts'] = at - 1000
         payload['data'][0]['interval'] = '5'
         with self.assertRaises(DataValidationError):
             discard_valid_open_only(json.dumps(payload), at, scope=scope, journal=journal)
