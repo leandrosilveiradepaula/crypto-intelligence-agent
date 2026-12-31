@@ -11,12 +11,15 @@ import threading
 import time
 
 from .bybit_public_ws_once import MAX_FRAME_BYTES, _bounded_json
+from .bybit_closed_stream_cache import MAX_WS_LAG_MS
 from .market_data import DataValidationError
 
 # Preserve the deployed panel's bounded-summary contract. The validated
 # open-only filter prevents open bursts from consuming this FIFO capacity.
 CAPACITY = 256
-MAX_QUEUE_AGE_MS = 10_000
+# Keep the original receipt time and allow the existing closed-candle
+# evidence window to absorb a burst; entry and mark freshness remain separate.
+MAX_QUEUE_AGE_MS = MAX_WS_LAG_MS
 POLL_SECONDS = 0.25
 
 
