@@ -208,7 +208,8 @@ def rotate_n50_ws_owner_epoch_once(
               or reviewed_recovery_terminal_ms is not None
               or confirm_owner_reviewed_recovery is not False)
     if (type(resume_rate_limited_rank) is not bool or
-            (resume_rate_limited_rank and (not successor or not recovery_extended_window))):
+            (resume_rate_limited_rank and recovery and
+             (not successor or not recovery_extended_window))):
         out["status"]="n50_ws_rank_resume_optin_required"
         return out
     if (type(confirm_quiescent_prior_recovery) is not bool

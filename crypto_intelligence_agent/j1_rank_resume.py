@@ -91,10 +91,10 @@ def capture_with_resume(*, scope_directory, allow_public_network=False,
     """
     from .bybit_public_j1_transport import BoundedBybitPublicClient
     from scripts.run_j1_current_ranked_epoch_once import capture_and_seal_current_rank_once
-    from scripts.run_j1_auto_closed24h_rank_once import RECOVERY_END_AFTER_CLOSE_MS
+    from scripts.run_j1_auto_closed24h_rank_once import RECOVERY_END_AFTER_CLOSE_MS, MAX_END_AFTER_CLOSE_MS
 
     clock = clock_ms or (lambda: time.time_ns() // 1_000_000)
-    if (recovery_extended_window is not True or not callable(clock)
+    if (type(recovery_extended_window) is not bool or not callable(clock)
             or not callable(sleeper) or allow_public_network is not True
             or confirm_region_and_personal_research is not True
             or allow_private_manifest_write is not True):
@@ -110,7 +110,7 @@ def capture_with_resume(*, scope_directory, allow_public_network=False,
             scope_directory=scope_directory, allow_public_network=True,
             confirm_region_and_personal_research=True,
             allow_private_manifest_write=True, owner_ok=owner_ok,
-            clock_ms=clock, client=resumed, recovery_extended_window=True,
+            clock_ms=clock, client=resumed, recovery_extended_window=recovery_extended_window,
         )
         result["rate_limit_retries"] = attempt
         result["reused_validated_klines"] = resumed.cache_hits
@@ -127,7 +127,7 @@ def capture_with_resume(*, scope_directory, allow_public_network=False,
         now = clock()
         if (type(now) is not int or now // HOUR_MS * HOUR_MS != decision
                 or now + pause * 1000 + 30_000
-                >= decision + RECOVERY_END_AFTER_CLOSE_MS):
+                >= decision + (RECOVERY_END_AFTER_CLOSE_MS if recovery_extended_window else MAX_END_AFTER_CLOSE_MS)):
             return result
         sleeper(pause)
     raise AssertionError("unreachable")

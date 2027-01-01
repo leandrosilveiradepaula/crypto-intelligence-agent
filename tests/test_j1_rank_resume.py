@@ -115,9 +115,21 @@ class RankResumeTests(unittest.TestCase):
             epoch_root=Path('/tmp/never-root'), allow_private_rotation=True,
             allow_public_network=True, confirm_region_and_personal_research=True,
             allow_private_manifest_write=True, allow_private_ws_cache_write=True,
+            reviewed_recovery_claim_sha256="a"*64,
             resume_rate_limited_rank=True)
         self.assertEqual(out["status"], "n50_ws_rank_resume_optin_required")
         self.assertEqual(out["rank_network_requests"], 0)
+
+    def test_normal_rotation_stops_retrying_at_its_original_deadline(self):
+        self.now = self.hour + 850_000
+        with patch("scripts.run_j1_current_ranked_epoch_once.capture_and_seal_current_rank_once",
+                   return_value={"status":"abstain", "rank_diagnostic_code":"provider_rate_limit_no_retry"}) as capture:
+            out = capture_with_resume(scope_directory=None, allow_public_network=True,
+                confirm_region_and_personal_research=True, allow_private_manifest_write=True,
+                clock_ms=lambda:self.now, recovery_extended_window=False,
+                owner_ok=True, client=self.provider, sleeper=lambda _:self.fail("deadline exceeded"))
+        self.assertEqual(out["rate_limit_retries"], 0)
+        capture.assert_called_once()
 
     @unittest.skipUnless(os.name == "posix", "private owner manifests require POSIX")
     def test_full_rank_resumes_after_one_provider_limit(self):

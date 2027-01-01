@@ -203,11 +203,10 @@ def research_current_closed24h_once(
         end_delay = RECOVERY_END_AFTER_CLOSE_MS if recovery_extended_window else MAX_END_AFTER_CLOSE_MS
         start_limit = RECOVERY_LATEST_START_MS if recovery_extended_window else MAX_START_AFTER_CLOSE_MS
         from crypto_intelligence_agent.j1_rank_resume import ResumeClient
-        if (recovery_extended_window and type(client) is ResumeClient
-                and client.has_cached_klines):
+        if type(client) is ResumeClient and client.has_cached_klines:
             # A later pass may use only already-validated bars from this same
             # hour; the actual outstanding network budget is checked below.
-            start_limit = RECOVERY_END_AFTER_CLOSE_MS - 30_000
+            start_limit = end_delay - 30_000
         if not MIN_START_AFTER_CLOSE_MS <= now - decision <= start_limit:
             raise DataValidationError("not in safe initial closed-hour window")
         out["recovery_extended_window"] = recovery_extended_window
