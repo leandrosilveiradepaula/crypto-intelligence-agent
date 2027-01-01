@@ -154,20 +154,22 @@ class RankResumeTests(unittest.TestCase):
                         self.last_provider_retcode = 10006
                         raise J1BybitCaptureError("provider_rate_limit_no_retry")
                 return super().get(url)
-        provider = LimitedOnce()
-        with TemporaryDirectory() as tmp:
-            result = capture_with_resume(scope_directory=Path(tmp),
-                allow_public_network=True, confirm_region_and_personal_research=True,
-                allow_private_manifest_write=True, recovery_extended_window=True,
-                owner_ok=True, client=provider, clock_ms=lambda:now[0],
-                sleeper=lambda seconds:now.__setitem__(0, now[0]+seconds*1000))
-            self.assertEqual(result["status"], "sealed_current_auto_rank_research_scope_only", result)
-            self.assertTrue((Path(tmp)/FILE_NAME).is_file())
-            self.assertEqual(result["rate_limit_retries"], 1)
-            self.assertEqual(result["reused_validated_klines"], 11)
-            self.assertEqual(len(provider.kline_symbols), 51)
-            self.assertEqual(len(set(provider.kline_symbols)), 50)
-            self.assertEqual(provider.catalog_calls, 3)
+        for extended in (False, True):
+            with self.subTest(extended=extended), TemporaryDirectory() as tmp:
+                now[0] = NOW
+                provider = LimitedOnce()
+                result = capture_with_resume(scope_directory=Path(tmp),
+                    allow_public_network=True, confirm_region_and_personal_research=True,
+                    allow_private_manifest_write=True, recovery_extended_window=extended,
+                    owner_ok=True, client=provider, clock_ms=lambda:now[0],
+                    sleeper=lambda seconds:now.__setitem__(0, now[0]+seconds*1000))
+                self.assertEqual(result["status"], "sealed_current_auto_rank_research_scope_only", result)
+                self.assertTrue((Path(tmp)/FILE_NAME).is_file())
+                self.assertEqual(result["rate_limit_retries"], 1)
+                self.assertEqual(result["reused_validated_klines"], 11)
+                self.assertEqual(len(provider.kline_symbols), 51)
+                self.assertEqual(len(set(provider.kline_symbols)), 50)
+                self.assertEqual(provider.catalog_calls, 3)
 
     @unittest.skipUnless(os.name == "posix", "private owner manifests require POSIX")
     def test_catalog_drift_after_resume_does_not_seal(self):
