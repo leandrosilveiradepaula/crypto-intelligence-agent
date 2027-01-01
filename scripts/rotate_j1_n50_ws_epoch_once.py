@@ -183,6 +183,7 @@ def rotate_n50_ws_owner_epoch_once(
     confirm_owner_reviewed_successor:bool=False,
     recovery_extended_window:bool=False,
     confirm_quiescent_prior_recovery:bool=False,
+    resume_rate_limited_rank:bool=False,
 ) -> dict[str,Any]:
     out=_report("owner_optin_required")
     if not all((
@@ -206,6 +207,11 @@ def rotate_n50_ws_owner_epoch_once(
     recovery=(successor or reviewed_recovery_claim_sha256 is not None or recovery_not_before_ms is not None
               or reviewed_recovery_terminal_ms is not None
               or confirm_owner_reviewed_recovery is not False)
+    if (type(resume_rate_limited_rank) is not bool or
+            (resume_rate_limited_rank and recovery and
+             (not successor or not recovery_extended_window))):
+        out["status"]="n50_ws_rank_resume_optin_required"
+        return out
     if (type(confirm_quiescent_prior_recovery) is not bool
             or (confirm_quiescent_prior_recovery and
                 (not recovery or successor or reviewed_recovery_terminal_ms is not None))):
@@ -328,7 +334,11 @@ def rotate_n50_ws_owner_epoch_once(
             ws.mkdir(mode=0o700)
             _owner_path(man)
             _owner_path(ws)
-            rank=capture_and_seal_current_rank_once(
+            capture_rank = capture_and_seal_current_rank_once
+            if resume_rate_limited_rank:
+                from crypto_intelligence_agent.j1_rank_resume import capture_with_resume
+                capture_rank = capture_with_resume
+            rank=capture_rank(
                 scope_directory=man,
                 allow_public_network=True,
                 confirm_region_and_personal_research=True,
@@ -337,6 +347,9 @@ def rotate_n50_ws_owner_epoch_once(
                 **({"recovery_extended_window":True} if recovery_extended_window else {}),
             )
             out["rank_network_requests"]=rank.get("requests_attempted",0)
+            if resume_rate_limited_rank:
+                out["rank_rate_limit_retries"] = rank.get("rate_limit_retries", 0)
+                out["rank_reused_validated_klines"] = rank.get("reused_validated_klines", 0)
             for key in ("rank_validated_kline_candidates", "rank_gapped_closed24h_candidates"):
                 out[key]=rank.get(key)
             if rank.get("status")!="sealed_current_auto_rank_research_scope_only":
@@ -426,6 +439,10 @@ def main(argv:list[str]|None=None)->int:
     p.add_argument("--reviewed-recovery-terminal-ms",type=int)
     p.add_argument("--confirm-owner-reviewed-recovery",action="store_true")
     p.add_argument("--reviewed-recovery-extended-window",action="store_true")
+    p.add_argument("--reviewed-previous-recovery-sha256")
+    p.add_argument("--reviewed-previous-recovery-terminal-ms",type=int)
+    p.add_argument("--confirm-owner-reviewed-successor",action="store_true")
+    p.add_argument("--resume-rate-limited-rank",action="store_true")
     a=p.parse_args(argv)
     report=rotate_n50_ws_owner_epoch_once(
         state_directory=a.state_directory,epoch_root=a.epoch_root,
@@ -439,6 +456,10 @@ def main(argv:list[str]|None=None)->int:
         reviewed_recovery_terminal_ms=a.reviewed_recovery_terminal_ms,
         confirm_owner_reviewed_recovery=a.confirm_owner_reviewed_recovery,
         recovery_extended_window=a.reviewed_recovery_extended_window,
+        reviewed_previous_recovery_sha256=a.reviewed_previous_recovery_sha256,
+        reviewed_previous_recovery_terminal_ms=a.reviewed_previous_recovery_terminal_ms,
+        confirm_owner_reviewed_successor=a.confirm_owner_reviewed_successor,
+        resume_rate_limited_rank=a.resume_rate_limited_rank,
     )
     print(json.dumps(report,sort_keys=True,separators=(",",":"),ensure_ascii=True))
     return 0 if report["status"] in (

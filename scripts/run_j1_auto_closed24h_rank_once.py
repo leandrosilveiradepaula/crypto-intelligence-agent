@@ -202,6 +202,11 @@ def research_current_closed24h_once(
         out["decision_closed_hour_end_ms"] = decision
         end_delay = RECOVERY_END_AFTER_CLOSE_MS if recovery_extended_window else MAX_END_AFTER_CLOSE_MS
         start_limit = RECOVERY_LATEST_START_MS if recovery_extended_window else MAX_START_AFTER_CLOSE_MS
+        from crypto_intelligence_agent.j1_rank_resume import ResumeClient
+        if type(client) is ResumeClient and client.has_cached_klines:
+            # A later pass may use only already-validated bars from this same
+            # hour; the actual outstanding network budget is checked below.
+            start_limit = end_delay - 30_000
         if not MIN_START_AFTER_CLOSE_MS <= now - decision <= start_limit:
             raise DataValidationError("not in safe initial closed-hour window")
         out["recovery_extended_window"] = recovery_extended_window
@@ -214,7 +219,14 @@ def research_current_closed24h_once(
             raise DataValidationError("provisional universe below50 or over budget")
         # Real transport imposes >=2 seconds between GETs, no hidden retry.
         remaining = decision + end_delay - clock_ms()
-        minimum_ms = 2_000 * (len(candidates) + before.catalog_pages + 1) + 20_000
+        # A bounded, same-hour recovery client may already hold validated
+        # closed-candle responses. The second catalog is always fetched anew.
+        remaining_klines = len(candidates)
+        if type(client) is ResumeClient:
+            remaining_klines = client.remaining_klines(candidates, decision)
+            if type(remaining_klines) is not int or not 0 <= remaining_klines <= len(candidates):
+                raise DataValidationError("invalid observation clock")
+        minimum_ms = 2_000 * (remaining_klines + before.catalog_pages + 1) + 20_000
         if type(remaining) is not int or remaining < minimum_ms:
             raise DataValidationError("insufficient safe UTC budget before first kline")
         turnovers: dict[str, tuple] = {}
