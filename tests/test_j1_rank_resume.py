@@ -1,4 +1,5 @@
 import unittest
+import os
 from unittest.mock import patch
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -118,6 +119,7 @@ class RankResumeTests(unittest.TestCase):
         self.assertEqual(out["status"], "n50_ws_rank_resume_optin_required")
         self.assertEqual(out["rank_network_requests"], 0)
 
+    @unittest.skipUnless(os.name == "posix", "private owner manifests require POSIX")
     def test_full_rank_resumes_after_one_provider_limit(self):
         from test_j1_auto_current_closed24h_once import FakeClient, BASE, NOW
         from crypto_intelligence_agent.bybit_public_j1_transport import J1BybitCaptureError
@@ -155,6 +157,7 @@ class RankResumeTests(unittest.TestCase):
             self.assertEqual(len(set(provider.kline_symbols)), 50)
             self.assertEqual(provider.catalog_calls, 3)
 
+    @unittest.skipUnless(os.name == "posix", "private owner manifests require POSIX")
     def test_catalog_drift_after_resume_does_not_seal(self):
         from test_j1_auto_current_closed24h_once import FakeClient, NOW
         from crypto_intelligence_agent.bybit_public_j1_transport import J1BybitCaptureError
